@@ -178,10 +178,9 @@ func (c *check) quantity(key statekey.Key) bool {
 	if _, is := c.hw.Signals[id]; is || strings.Contains(id, "#") {
 		return true
 	}
-	if part, is := key.Identified(); is {
-		if _, is := c.hw.Components[part]; is {
-			return true
-		}
+	part, _, _ := key.Identity()
+	if _, is := c.hw.Components[part]; is {
+		return true
 	}
 	for _, s := range c.sets {
 		for _, row := range s.Stated {
