@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -39,7 +38,7 @@ const (
 
 const restartPause = time.Second // so that a node which cannot stay up is not started without end at full speed
 
-// Config is a site to run. Fleet's Tokens and Logins come from AttachTokens, and its Log is Log.
+// Config is a site to run. Fleet's Tokens and Logins come from AttachTokens, and its InsecureFiles and Log are those here.
 type Config struct {
 	Fleet        fleet.Config
 	SiteFile     string // the whole path of the one file that the run directory is of, "" for any
@@ -139,13 +138,10 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		}
 	}
 	if cfg.Fleet.Accounts != "" {
-		given := cfg.Fleet.Accounts
-		if cfg.Fleet.Accounts, err = closedAccounts(given, cfg.Fleet.Dir, cfg.InsecureFiles); err != nil {
+		if _, err := readSecret(cfg.Fleet.Accounts, cfg.InsecureFiles); err != nil {
 			return err
 		}
-		if cfg.Fleet.Accounts != given {
-			defer os.Remove(cfg.Fleet.Accounts)
-		}
+		cfg.Fleet.InsecureFiles = cfg.InsecureFiles
 	}
 	of, err := snapshot.OfSite(cfg.Fleet.Site, cfg.Fleet.Name, cfg.Fleet.Accounts)
 	if err != nil {
@@ -231,7 +227,7 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		served := make(chan error, 1)
 		wg.Go(func() {
 			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, Keeper: s.keeper, Timing: s.timing,
-				Log: s.log, Site: s.snapshots, Records: f.Records, BMCClocks: s.clocks, Start: s.asked,
+				Log: s.log, Site: s.snapshots, Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks, Start: s.asked,
 				Clock: cfg.Fleet.Clock, Errors: &handshakes{log: cfg.Log}, Networks: s.shown, StartNetwork: s.startNetwork})
 		})
 		all, err := s.dial(slices.Collect(maps.Keys(s.turns))...)
@@ -306,14 +302,14 @@ type running struct {
 func logSize(s *site.Site) int {
 	// A feed and a bus are a fact each, an enclosure's AC and a link are one too and are keys of their nodes besides.
 	things := len(s.Feeds) + len(s.Buses) + 3*len(s.Links)
-	for _, e := range s.Enclosures {
+	for name, e := range s.Enclosures {
 		k := s.Kinds[e.Kind]
-		things += 2 + len(k.Powered) + len(k.Delivers)
-		if k.Load != "" {
-			things++
-		}
+		things += 2 + len(k.Keys())
 		if k.Share != "" {
 			things++
+		}
+		if s.TellsPerst(name) {
+			things += 2 // a fact and a key
 		}
 	}
 	// Each goes off and on, and the third is for what is late or changes once more on the way.

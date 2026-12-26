@@ -32,6 +32,8 @@ type Model struct {
 	gives map[string][]string // by enclosure, the buses that it feeds, sorted
 	cools map[string][]string // by enclosure, the loops that serve it
 	at    map[string]int      // where in facts each of the site's own is
+	holds map[string][]string // by enclosure, those in it that are told of its PERST, sorted
+	perst map[string]int      // where in facts the PERST of each of these is
 	index map[string]int      // where in the site's order each link is, by name
 
 	// What acts and readings set. What is not in them is as at the start.
@@ -39,6 +41,7 @@ type Model struct {
 	loops, leaks     map[string]string
 	readings         map[string]Reading
 	gone             map[string]bool // the enclosures whose node left or stopped answering
+	outdated         map[string]bool // those whose reading is of before their AC fell
 	loss             map[string]float64
 	delay            map[string]duration.Duration
 	cables           []site.Link    // the site's, each with the port that its plug is in or on its way to as its B end
@@ -48,7 +51,7 @@ type Model struct {
 	links  map[string][]site.Link // by enclosure, those of cables that end at it, in the site's order
 	peers  map[site.End]string    // by an end without its width, the enclosure at the other
 	ac, up map[string]bool
-	cause  map[string]string // why an enclosure has no power at its ports, "" where it has
+	cause  map[string]string // why an enclosure has no power at the ports that go by its kind's Powered, "" where it has
 	lies   []lie             // of each cable, in the site's order
 	facts  []Change
 	stale  bool // Settle has something to do
@@ -84,6 +87,7 @@ const (
 	KeyLeak     = "leak"        // a size, at an enclosure
 	KeyPosition = "position"    // in, out
 	KeyAC       = "ac"          // on, off
+	KeyPerst    = "perst"       // asserted, released, unknown, of an enclosure that is told of it
 )
 
 // New is the model of a site with every feed on, every cable and enclosure in, nothing broken or leaking, and nothing read yet.
@@ -91,20 +95,16 @@ func New(s *site.Site) *Model {
 	m := &Model{
 		site: s, keys: map[string][]string{}, paths: map[string]bool{},
 		takes: map[string][]string{}, gives: map[string][]string{}, cools: map[string][]string{},
-		at: map[string]int{}, index: map[string]int{},
+		at: map[string]int{}, holds: map[string][]string{}, perst: map[string]int{}, index: map[string]int{},
 		off: map[string]bool{}, broken: map[string]bool{}, out: map[string]bool{},
 		loops: map[string]string{}, leaks: map[string]string{}, readings: map[string]Reading{}, gone: map[string]bool{},
-		loss: map[string]float64{}, delay: map[string]duration.Duration{}, cables: slices.Clone(s.Links),
+		outdated: map[string]bool{},
+		loss:     map[string]float64{}, delay: map[string]duration.Duration{}, cables: slices.Clone(s.Links),
 		moving: map[string]int{}, touched: map[string]bool{},
 	}
 	for name, e := range s.Enclosures {
 		k := s.Kinds[e.Kind]
-		keys := slices.AppendSeq(slices.Collect(maps.Keys(k.Powered)), maps.Keys(k.Delivers))
-		if k.Load != "" {
-			keys = append(keys, k.Load)
-		}
-		slices.Sort(keys)
-		m.keys[name] = slices.Compact(keys)
+		m.keys[name] = k.Keys()
 	}
 	for i, l := range s.Links {
 		m.paths[pathOf(l)] = false
@@ -114,6 +114,10 @@ func New(s *site.Site) *Model {
 	for _, name := range sorted(s.Enclosures) {
 		for _, source := range s.Enclosures[name].From {
 			m.takes[source] = append(m.takes[source], name)
+		}
+		if s.TellsPerst(name) {
+			in := s.Enclosures[name].In
+			m.holds[in] = append(m.holds[in], name)
 		}
 	}
 	for _, name := range sorted(s.Buses) {
@@ -132,6 +136,8 @@ func New(s *site.Site) *Model {
 	for i, f := range m.facts {
 		if f.Enclosure == "" {
 			m.at[f.Key] = i
+		} else if f.Key == KeyPerst {
+			m.perst[f.Enclosure] = i
 		}
 	}
 	return m
@@ -187,6 +193,7 @@ func (m *Model) Check(a Act) error {
 }
 
 // Read takes what was last read of an enclosure's node, in place of what was read before, and gives every fact that this changed.
+// Where its AC fell, that may be of before it did until Confirm.
 // Where the enclosure delivers and did not, or the other way, it gives none: Settle does, for all such readings since the last.
 func (m *Model) Read(enclosure string, r Reading) ([]Change, error) {
 	delivered := m.saysDelivers(enclosure)
@@ -198,6 +205,20 @@ func (m *Model) Read(enclosure string, r Reading) ([]Change, error) {
 		return nil, nil
 	}
 	return m.settleOne(enclosure), nil
+}
+
+// Outdated says whether what was read of an enclosure last may be of before its AC fell. It then releases nobody from reset, and
+// no port is ready by it. A bus goes by it all the same: with a feed all that hangs on it has its power back at one instant, and
+// for a node that is gone there would never be a bus again.
+func (m *Model) Outdated(enclosure string) bool { return m.outdated[enclosure] }
+
+// Confirm says that what was read of an enclosure last is of after its AC fell, and gives every fact that this changed.
+func (m *Model) Confirm(enclosure string) []Change {
+	if !m.outdated[enclosure] {
+		return nil
+	}
+	delete(m.outdated, enclosure)
+	return m.settleOne(enclosure)
 }
 
 // Settle gives every fact that changed by the readings that Read left to it. It is work for the whole site, which many readings
@@ -250,6 +271,11 @@ func (m *Model) Want(enclosure string) Want {
 	}
 	for _, component := range m.kind(enclosure).Flows {
 		w.Conditions[component] = word(m.flows(enclosure), "ok", "critical")
+	}
+	if m.site.TellsPerst(enclosure) {
+		if perst := m.perstAt(enclosure); perst != PerstUnknown {
+			w.Perst = perst
+		}
 	}
 	for port := range m.kind(enclosure).Ports {
 		w.Ports[port] = Port{Out: true}
@@ -445,11 +471,12 @@ func (m *Model) lay(i int) lie {
 // settle works out what follows and gives what is new in it.
 func (m *Model) settle() []Change {
 	// It starts from no power at all: a ring of enclosures and buses would else go on when nothing feeds it.
+	had := m.ac
 	m.ac, m.up, m.stale = map[string]bool{}, map[string]bool{}, false
 	for again := true; again; {
 		again = false
 		for name, e := range m.site.Enclosures {
-			if !m.ac[name] && !m.out[name] && (len(e.From) == 0 || enough(e.From, e.Need, m.supplies)) {
+			if !m.ac[name] && !m.isOut(name) && (len(e.From) == 0 || enough(e.From, e.Need, m.supplies)) {
 				m.ac[name], again = true, true
 			}
 		}
@@ -459,9 +486,14 @@ func (m *Model) settle() []Change {
 			}
 		}
 	}
+	for name := range m.site.Enclosures {
+		if had[name] && !m.ac[name] {
+			m.outdated[name] = true
+		}
+	}
 	m.cause = make(map[string]string, len(m.site.Enclosures))
 	for name := range m.site.Enclosures {
-		m.cause[name] = m.powerless(name)
+		m.cause[name] = m.powerless(name, m.kind(name).Powered)
 	}
 	before := m.facts
 	m.facts = m.list()
@@ -483,13 +515,17 @@ func (m *Model) settle() []Change {
 	return changes
 }
 
-// settleOne is settle after a reading, or the loss, of an enclosure that delivers as before. So no other gains or loses power,
-// and only its own links and what its sources are drawn can change. A large site has hundreds of such readings in a second.
+// settleOne is settle after a reading, a Confirm or the loss of an enclosure that delivers as before. So no other gains or loses
+// power, and only its own links, the PERST of what is in it and what its sources are drawn can change. A large site has hundreds
+// of such readings in a second.
 func (m *Model) settleOne(enclosure string) []Change {
-	m.cause[enclosure] = m.powerless(enclosure)
+	m.cause[enclosure] = m.powerless(enclosure, m.kind(enclosure).Powered)
 	now := map[int]string{}
 	for _, l := range m.links[enclosure] {
 		now[m.at[KeyLink+nameOf(l)]] = word(m.lay(m.index[nameOf(l)]).up(), "up", "down")
+	}
+	for _, name := range m.holds[enclosure] {
+		now[m.perst[name]] = m.perstAt(name)
 	}
 	for _, name := range m.site.Enclosures[enclosure].From {
 		if f, ok := m.site.Feeds[name]; ok {
@@ -503,6 +539,9 @@ func (m *Model) settleOne(enclosure string) []Change {
 		if m.facts[i].Value != now[i] {
 			m.facts[i].Value = now[i]
 			changes = append(changes, m.facts[i])
+			if name := m.facts[i].Enclosure; name != "" {
+				m.touched[name] = true
+			}
 		}
 	}
 	return changes
@@ -531,7 +570,7 @@ func (m *Model) list() []Change {
 	}
 	for _, name := range enclosures {
 		all = append(all, Change{Enclosure: name, Key: KeyLeak, Value: m.leak(name)},
-			Change{Enclosure: name, Key: KeyPosition, Value: word(m.out[name], "out", "in")})
+			Change{Enclosure: name, Key: KeyPosition, Value: word(m.isOut(name), "out", "in")})
 	}
 
 	for _, name := range buses {
@@ -539,6 +578,9 @@ func (m *Model) list() []Change {
 	}
 	for _, name := range enclosures {
 		all = append(all, Change{Enclosure: name, Key: KeyAC, Value: word(m.ac[name], "on", "off")})
+		if m.site.TellsPerst(name) {
+			all = append(all, Change{Enclosure: name, Key: KeyPerst, Value: m.perstAt(name)})
+		}
 	}
 	for i, l := range m.cables {
 		all = append(all, Change{Key: KeyLink + nameOf(l), Value: word(m.lay(i).up(), "up", "down"), Cable: m.cable(i)})
@@ -563,6 +605,9 @@ func enough(from []string, need int, delivers func(string) bool) bool {
 	return n >= need
 }
 
+// isOut says whether an enclosure is out of its position, by itself or with the one that it sits in.
+func (m *Model) isOut(name string) bool { return m.out[name] || m.out[m.site.Enclosures[name].In] }
+
 // supplies says whether a feed or a bus gives power.
 func (m *Model) supplies(name string) bool {
 	if _, ok := m.site.Feeds[name]; ok {
@@ -580,7 +625,29 @@ func (m *Model) saysDelivers(name string) bool {
 	return !read || r.matches(m.kind(name).Delivers)
 }
 
-func (r Reading) matches(texts map[string]string) bool {
+// perstAt is what the enclosure that one sits in does with PERST. As for a bus, the end of a simulator is no news of the
+// hardware, so one whose node is gone does what it said last, unless its AC fell since: it began anew then, and holds PERST until
+// it is read to let go.
+func (m *Model) perstAt(name string) string {
+	in := m.site.Enclosures[name].In
+	r, read := m.readings[in]
+	switch {
+	case !m.ac[in]:
+		return PerstAsserted
+	case !read:
+		return PerstUnknown
+	case m.outdated[in]:
+		return PerstAsserted
+	}
+	return word(r.matches(m.kind(in).ReleasesPerst), PerstReleased, PerstAsserted)
+}
+
+// matches says whether one of the states holds, as it does where there are none.
+func (r Reading) matches(states site.States) bool {
+	return len(states) == 0 || slices.ContainsFunc(states, r.holds)
+}
+
+func (r Reading) holds(texts map[string]string) bool {
 	for key, want := range texts {
 		if text, ok := r[key]; !ok || text != want {
 			return false

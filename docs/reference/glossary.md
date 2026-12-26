@@ -31,7 +31,7 @@ there, as `lost`, hold for as long as it is so. For either a run is not [valid](
 **Enclosure.** One simulated box of the site, as a server, a tray, a shelf or a switch. It has one node.
 
 **Fact.** What is so now of something that parliament holds: a feed, a bus, a loop, a path, a link and what its cable loses or
-delays, a leak, and whether an enclosure is in its place and has AC.
+delays, a leak, whether an enclosure is in its place and has AC, and whether it holds in reset what sits in it.
 
 **Feed.** Power from outside of the site.
 
@@ -81,6 +81,9 @@ a node simulates.
 **OpenSM.** A subnet manager: the program that finds the switches of an InfiniBand network and gives them their routes.
 
 **Path.** The links that one act pulls and puts back together.
+
+**PERST.** The line of PCI Express by which a server holds in reset what is in its slots. See [an enclosure in
+another](site-file.md#an-enclosure-in-another).
 
 **Place.** Where something sits: a rack, a row, a position in a rack.
 

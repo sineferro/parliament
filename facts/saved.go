@@ -13,6 +13,8 @@ type Saved struct {
 	Gone map[string]Reading `json:"gone"`
 	// Plugs is those that a move took from the port that the site has them in, or has out now.
 	Plugs []Plug `json:"plugs,omitempty"`
+	// Outdated is the enclosures of which nothing was read since their AC fell.
+	Outdated []string `json:"outdated,omitempty"`
 }
 
 // Plug is the port that the plug of a link's B end is in or on its way to, and the moves of it that have not ended.
@@ -67,6 +69,7 @@ func (m *Model) Save() Saved {
 			add(Act{Enclosure: &EnclosureAct{Enclosure: name, Out: true}})
 		}
 	}
+	s.Outdated = sorted(m.outdated)
 	for name := range m.gone {
 		s.Gone[name] = maps.Clone(m.readings[name])
 	}
@@ -98,7 +101,16 @@ func (m *Model) Restore(s Saved, readings map[string]Reading) ([]Change, error) 
 	for name := range s.Gone {
 		next.gone[name] = true
 	}
+	for _, name := range s.Outdated {
+		if _, ok := m.site.Enclosures[name]; !ok {
+			return nil, ErrUnknown
+		}
+		if _, read := readings[name]; !read {
+			next.outdated[name] = true
+		}
+	}
 	next.facts, next.lies, next.touched = m.facts, m.lies, m.touched
+	next.ac = nil // what is off in s was so when it was saved, and does not fall now
 	changes := next.settle()
 	*m = *next
 	return changes, nil

@@ -1,18 +1,15 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-3-Clause
-# QEMU with the one accelerator that the lab file says: tyto asks for KVM and then for none, and does not say which it got.
-# Emulation keeps the code that it made in memory, a GiB of it by default, for which the pod has no room
+# QEMU without KVM. It keeps the code that it made in memory, a GiB of it by default, for which the pod has no room. tyto has no
+# setting for that, so the accelerator that it names is given anew
 set -eu
-. /etc/lab/env
-# A second serial port that leads nowhere: installers write to ttyS1, as servers have it, and Linux can wait for ever on a console
-# without a port. Where the platform has its console at ttyS1, tyto gives the one that leads nowhere itself, before all else
-first='' second='-serial null'
-if [ "$1 $2" = "$second" ]; then
-  first=$second second=''
-  shift 2
-fi
-[ "$1" = -machine ] || { echo "lab-qemu: tyto gives its arguments in another order than this knows" >&2; exit 1; }
-machine=${2%%,accel=*}
-shift 2
-# shellcheck disable=SC2086 # each is an option and its value, or nothing
-exec qemu-system-x86_64 $first -machine "$machine" -accel "$([ -n "$KVM" ] && echo kvm || echo tcg,tb-size=256)" "$@" $second
+known=''
+for arg; do
+  shift
+  case $arg in
+    q35,accel=tcg) known=yes; set -- "$@" q35 -accel tcg,tb-size=256 ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+[ -n "$known" ] || { echo "lab-qemu: tyto names the machine and its accelerator in another way than this knows" >&2; exit 1; }
+exec qemu-system-x86_64 "$@"

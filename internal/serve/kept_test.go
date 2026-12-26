@@ -218,7 +218,9 @@ func TestNothingBeforeTheClaim(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			there := 1
 			if c.held {
+				there++ // the other's lock
 				dir, err := fleet.Claim(t.Context(), clock.Real(), cfg.Fleet.Dir)
 				if err != nil {
 					t.Fatal(err)
@@ -231,7 +233,7 @@ func TestNothingBeforeTheClaim(t *testing.T) {
 			if _, err := os.Lstat(elsewhere); err == nil {
 				t.Error("it wrote a token to where a link led")
 			}
-			if in, err := os.ReadDir(cfg.Fleet.Dir); err != nil || len(in) != 1 {
+			if in, err := os.ReadDir(cfg.Fleet.Dir); err != nil || len(in) != there {
 				t.Errorf("it left %v, %v", in, err)
 			}
 		})

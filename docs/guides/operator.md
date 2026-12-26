@@ -64,7 +64,7 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 | `--token-file` | The file of the API's token | `token` in the run directory |
 | `--from` | A [snapshot](#snapshots) of the site, for it to begin as that | It begins with every fact in order |
 | `--networks` | The [networks](#networks-inside) that run inside, as a YAML file. `run` takes it too | None runs |
-| `--insecure-files` | Take files of tokens, keys and accounts that others than their owner can read. The nodes get a closed copy of the accounts from the run directory, which itself has to be closed all the same | They are refused with code 4 |
+| `--insecure-files` | Take files of tokens, keys and accounts that others than their owner can read, and have the nodes take the accounts so. The run directory has to be closed all the same | They are refused with code 4 |
 | `--attach-tokens` | The [operator tokens](#nodes-that-run-already) of the attached enclosures, and the logins of their BMCs | None can be attached |
 
 An option that is given and empty, as by a variable that is not set, is refused with code 2, in every command.
@@ -85,6 +85,7 @@ The run directory holds the nodes' secrets, so it is closed to others:
 | `kept` | With `--dir`: the facts, and what else the next `serve` [goes on](#after-parliament-ended) from |
 | `networks/NAME` | What a [network that runs inside](#networks-inside) keeps and writes |
 | `networks-kept` | What those of `kept` had, while or after another run [began anew](#after-parliament-ended) |
+| `lock` | Empty. Whoever holds a lock on it has the directory |
 | `site` | A link to the site file that the directory is of, where neither `--name` nor `--dir` was given |
 | `ENCLOSURE.log` | What the node says of itself, and `ENCLOSURE.log.1` what it said before, each up to 1 MiB |
 | `ENCLOSURE.json` | The node's own inventory |
@@ -118,7 +119,8 @@ tyto serve --roost ./roost --accounts ./accounts --platform tray --deployment-id
   --addr 0.0.0.0:10002 --admin-addr 0.0.0.0:20002
 ```
 
-The operator API of a node is plain HTTP. Whoever can read what goes to it has its token, so keep it on a network of its own.
+Parliament speaks plain HTTP to the operator API of a node, and so to none that has a certificate. Whoever can read what goes to
+it has its token, so keep it on a network of its own.
 
 **Where their BMCs are** a node does not say, so the site file does, beside `attach`:
 
@@ -156,8 +158,7 @@ scenario asks a BMC with no login.
 The file has the mode 0600, or is root's and its group may read it. Kubernetes mounts a Secret like that for a pod with an
 `fsGroup`, where its `defaultMode` is 0440. So parliament reads it where it is mounted, and sees it change, without being root.
 
-White space at the end of a token is dropped, as many a Secret has a newline there. tyto keeps it in `TYTO_ADMIN_TOKEN`, and then
-takes no token at all: give it one without.
+White space at the end of a token is dropped, as many a Secret has a newline there. tyto drops it from its own too.
 
 **A node that refuses its token**, by 401 or 403, is `token-refused` in the status and in `why`, and so is the value of its `lost`
 event. stderr names it too. It is told of after three readings, where one that does not answer is [`lost`](#when-a-run-is-valid)
@@ -196,9 +197,8 @@ parliament serve site.yaml --tyto ./tyto --roost ./roost --accounts ./accounts -
 With `--address` only one BMC could be, so there [a name](#a-name-for-each-bmc) for each leads from these ports to its own.
 
 Linux keeps the ports below 1024 from an ordinary user. `sysctl net.ipv4.ip_unprivileged_port_start=443`, as root, opens those
-from 443 up to all users. Each network namespace has its own, so a container or a pod can have it set for itself alone. Do that
-and not `setcap` on tyto: the system does not end a program that has capabilities of its own with its parent, so such nodes run on
-after a SIGKILL of parliament. Without the ports open no node starts, and `serve` ends with the address and the system's reason:
+from 443 up to all users. Each network namespace has its own, so a container or a pod can have it set for itself alone.
+Without the ports open no node starts, and `serve` ends with the address and the system's reason:
 
 ```
 parliament serve: fleet: tray-1 did not start: it exited before it was ready, with code 2: tyto serve: cannot listen on
@@ -299,6 +299,64 @@ read.
 A refusal is `{"reason": "WORD"}`, with `enclosure` where one is the cause, and `enclosures` where more may be, by name
 and with a word for each. The reference has what each word says. Without the token every answer is 401, with no body.
 
+### The structure of the site
+
+`GET site` gives what the site is made of, by the keys of the [site file](../reference/site-file.md): `places`, `kinds`, `feeds`,
+`buses`, `loops`, `enclosures`, `links` and `networks`. Every range and repeat is written out, the widths that the file leaves to
+the roost are there, and a `need` or a `plane` that the file does not give is 1. Beside it are the shared facts, as `facts` of the
+status has them, and `run`, `seq` and `now`.
+
+So whoever has neither the site file nor the roost can ask what a feed is for. This is all that hangs on `whip-1` of
+[the example rack](../../examples/rack/README.md), at once or through something else:
+
+```
+curl -s -H "Authorization: Bearer $token" $api/v0/site > site.json
+jq -r '. as $site
+  | def takers: . as $from
+      | ($site.enclosures | to_entries[] | {key, value: .value.feeds}), ($site.buses | to_entries[])
+      | select(.value.from // [] | index($from));
+  def hangs: takers | ., (.key | hangs);
+  "whip-1" | [hangs] | unique[] | "\(.key) needs \(.value.need) of \(.value.from | join(", "))"' site.json
+```
+
+```
+busbar needs 1 of shelf-1, shelf-2
+leaf-1 needs 1 of busbar
+leaf-2 needs 1 of busbar
+shelf-1 needs 1 of whip-1
+spine-1 needs 1 of busbar
+spine-2 needs 1 of busbar
+sw-1 needs 1 of busbar
+sw-2 needs 1 of busbar
+tray-1 needs 1 of busbar
+tray-2 needs 1 of busbar
+tray-3 needs 1 of busbar
+tray-4 needs 1 of busbar
+```
+
+The busbar needs one of its two shelves. So without `whip-1` it is `shelf-1` alone that goes dark, and with both feeds off it is
+all.
+
+**The facts and `seq` are of one moment.** Whoever takes the site once and then reads `changes?after=` with that number has every
+event since. Within a `run` the structure stays as it is, and what an act changes is in the facts alone. If a plug was moved, its
+link has the port of the site file as `b`, and the one that the plug is in as `to` in the facts. These facts change without an
+event, so whoever wants them reads them again:
+
+- `drawn` and `unread` of a feed or a bus, and `shares` of a bus. That more is drawn than it can give is an event.
+- `why` of a link that stays down, as one that is out and whose end then loses its power too.
+
+Some things to know:
+
+- What nobody told is left out, and is not zero: a feed without `capacity` has none that is stated, and an enclosure without
+  `feeds` always has AC.
+- The ports are those of the `kinds`, as all enclosures of a kind have the same. The platform and the bundle are there too, the
+  bundle where the site file names it.
+- An enclosure with `in` has no `place`: it is where that one is.
+- `rail` is a text, as it may be `none`.
+- `attached` says that somebody else started a node, and `vm` that its host is a virtual machine. No address, file, login or token
+  is in the answer. `GET enclosures` has where the BMCs are.
+- What a kind says of the machine keys of its nodes, as `powered` or `load`, is not there: it is between parliament and the nodes.
+
 ### Acts of the nodes
 
 What goes wrong inside a machine is an act of tyto's operator API, and parliament hands those on, so whoever tests a tool needs no
@@ -390,6 +448,16 @@ at every enclosure as `site-holds`, and `enclosures` has the call to use:
 | `schedule-add` | `schedule/add` |
 | `schedule-clear` | `schedule/clear` |
 | `restore`, and all of `snapshot` | `restore` and `snapshot`. The read is refused too, as it has the node's secrets |
+
+What an enclosure holds at one that [sits in it](../reference/site-file.md#an-enclosure-in-another) is no fact that a call sets.
+So `machine-choose` of the choice that the kind has as `perst` is refused as `held-by-another`, and `heldBy` has the enclosure
+that holds it. It changes with the power of that one, as by the button of its host:
+
+```
+{"reason":"held-by-another","heldBy":{"dpu-1":"server-1"}}
+```
+
+As long as the fact is `unknown` nobody holds it, and the act is done. What the node then has is put right once that is known.
 
 All else is allowed, as the loss of a feed that the site does not have. An act that is newer than parliament may change what the
 site holds all the same: that is put right, and is `reasserted`.
@@ -501,9 +569,9 @@ stderr has the whole of it.
 | `not-permitted` | The user may not listen on the `address` |
 | `cannot-listen` | Nothing can listen on the `address`, for another reason |
 | `cannot-run` | The tyto program is not there, or cannot be run |
-| `exited` | It ended before it was up. Its log says why |
+| `exited` | It ended before it was up, as a tyto before v0.11.0 does. Its log says why |
 | `not-ready` | It was not up within 2 minutes |
-| `no-record` | It is up and left no address and login, as a tyto that is too old |
+| `no-record` | It is up and left no address and login |
 
 There is no `cause` for anything else.
 
@@ -765,16 +833,12 @@ port that is not as wide as its own in the new roost cannot stay there: that end
 
 ### Nodes after a kill
 
-A SIGKILL, a second signal and the system's want of memory end parliament without its stopping the nodes:
+A SIGKILL, a second signal and the system's want of memory end parliament without its stopping the nodes. Those that it had
+started see that by their standard input, which ends with it, and stop by themselves, as at a SIGTERM. One that hangs runs on.
 
-| On | The nodes that it had started |
-|---|---|
-| Linux and FreeBSD | The system ends them with it, but for a tyto that is set-user-ID or [has capabilities](#at-443-and-623) |
-| macOS, NetBSD and OpenBSD | They run on |
-
-The next run in the directory is refused while one of them answers, and names their enclosures. `ps -axww | grep DIR` finds their
-PIDs, as each has the directory in its command line. End them by `kill`. One that is ending, or hangs before it listens, may be
-missed.
+The next run in the directory is refused while one of them still answers after 5 s, and names their enclosures. `ps -axww | grep
+DIR` finds their PIDs, as each has the directory in its command line. End them by `kill`. One that is ending, or hangs before it
+listens, may be missed.
 
 ### Stand-ins
 
@@ -802,6 +866,19 @@ by `machine-input` is put right.
 
 A node that refuses its share, as one whose tyto does not have the act or whose signal takes no input, is `refused`, once, and
 `differs` from then on. It is not asked again until it is another run or life.
+
+### What one enclosure does to another, and when
+
+Parliament reads each node ten times in a real second, and tells another what follows. So where one enclosure changes by itself,
+what hangs on it changes 0.1 to 0.25 s later in real time: a bus that falls with its shelf, a link, or
+[PERST](../reference/site-file.md#an-enclosure-in-another). In site time that is as many times more as the scale is: 1 to 2.5 s
+at a scale of 10. A tool that waits until a server is `Off`, and then does what an enclosure in it takes only in reset, is
+refused if it is faster than that. Have a test of such a step run at a scale of 1. An act on a shared fact has no such delay.
+
+What was read of an enclosure before its AC fell lets nothing go on once AC is back: until it is read again it holds what sits
+in it in reset, and its ports that go by `powered` have no link, as `not-read`. A bus goes by the reading of before, so that all
+that hangs on a feed has its AC back at one instant. If a shelf then takes a while to deliver, the bus falls once more as soon
+as that is read.
 
 ### The BMCs' clocks
 
@@ -857,7 +934,7 @@ for n in $(seq 18); do
 done
 ```
 
-A machine's clock is the wall's, and it cannot be stopped or saved. So a site with one is refused, or refuses:
+A machine runs at the wall's pace, and no snapshot saves it. So a site with one is refused, or refuses:
 
 | | |
 |---|---|

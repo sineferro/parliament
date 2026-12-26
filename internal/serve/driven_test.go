@@ -388,6 +388,12 @@ func stateAndChangesAreOne(t *testing.T, cfg Config) {
 		}
 		d.follows(was, is)
 	}
+	var made state
+	d.call("GET", "site", "", &made)
+	if len(made.Enclosures) != 2 {
+		t.Errorf("the site is made of %v", made.Enclosures)
+	}
+	d.follows(made, d.status())
 }
 
 // How far back changes are kept is held by the tests of the log, as it is many.

@@ -18,7 +18,7 @@ You need Go 1.27 or newer, git, curl and jq, on Linux, macOS or a BSD.
 In an empty directory, where every command below is run too:
 
 ```sh
-GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.10.0
+GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.11.0
 git clone --depth 1 https://github.com/sineferro/parliament
 go build -C parliament -o ../bin/ .
 ```
@@ -50,9 +50,6 @@ bin/parliament check parliament/examples/small-rack/rack.yaml --roost parliament
 bin/parliament serve parliament/examples/small-rack/rack.yaml \
   --tyto bin/tyto --roost parliament/examples/rack/roost --accounts accounts --dir run --listen 127.0.0.1:7080
 ```
-
-It first logs that the nodes' tyto has another release of roost than parliament. That is so with tyto v0.10.0, and does no harm
-here.
 
 Once it prints a line of JSON, the site is up. Go on in a second terminal, in the same directory. Parliament has an operator API,
 whose token is in the run directory:

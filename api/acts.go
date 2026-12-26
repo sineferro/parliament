@@ -67,7 +67,7 @@ func fact[B any](s *server, of func(*B) facts.Act) operator.Doer {
 
 // notDone is the answer for an error of the keeper's on an act.
 func (s *server) notDone(err error) error {
-	held, lack := new(reconcile.HeldError), new(reconcile.LackError)
+	held, another, lack := new(reconcile.HeldError), new(reconcile.HeldByAnotherError), new(reconcile.LackError)
 	switch {
 	case errors.Is(err, facts.ErrUnknown), errors.Is(err, reconcile.ErrUnknown):
 		return unknown()
@@ -84,6 +84,8 @@ func (s *server) notDone(err error) error {
 		return no
 	case errors.As(err, &held):
 		return &refusal{status: http.StatusConflict, Reason: "site-holds", Enclosures: held.Calls}
+	case errors.As(err, &another):
+		return &refusal{status: http.StatusConflict, Reason: "held-by-another", HeldBy: another.By}
 	case errors.Is(err, reconcile.ErrHalf):
 		return &refusal{status: http.StatusConflict, Reason: snapshot.HalfRestored, Enclosures: s.Keeper.Half()}
 	}

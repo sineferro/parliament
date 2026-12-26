@@ -285,6 +285,26 @@ func TestOfSite(t *testing.T) {
 	}
 }
 
+// The digests are those of v0.1.0, whose files are still read: an empty map says nothing, and yet is not what is left out.
+func TestAnEmptyMapKeepsItsDigest(t *testing.T) {
+	for keys, want := range map[string]string{
+		``:                        "49d134c3236b2f135b5d762a6a326dc20560a1d266bd47b48d668df7968f24ab",
+		`, powered: , delivers: `: "49d134c3236b2f135b5d762a6a326dc20560a1d266bd47b48d668df7968f24ab",
+		`, powered: {}`:           "ba6f0abdfc1cb363763c0766025f779dc3644bcd61ca0755a4211a9df728bb1b",
+		`, delivers: {}`:          "004eec92c4638eea5aa69ca9f4f5ed74ed97b9dcecf23624a242c2e5a0b5a97c",
+		`, powered: {a.power: "on"}, delivers: {}`: "d6995c9d7e2b6db9e332e4c13cb28cf5d6ce60e7d84262faeff9f6d9a60c0d7f",
+	} {
+		s, err := site.Read(strings.NewReader("apiVersion: parliament/v0\nkind: Site\nplaces: {r1: {kind: rack}}\n" +
+			"kinds: {k: {platform: p" + keys + "}}\nenclosures: {e: {kind: k, at: r1}}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if of, err := OfSite(s, "n", ""); err != nil || of.Site != want {
+			t.Errorf("with %q it is the site %s, %v, want %s", keys, of.Site, err, want)
+		}
+	}
+}
+
 // What it takes is a state that the site can be in, and writes back as the same.
 func FuzzDecode(f *testing.F) {
 	_, body, _ := strings.Cut(written(f, sample()), "\n")

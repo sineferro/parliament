@@ -4,8 +4,13 @@
 package site
 
 import (
+	"encoding/json"
+	"maps"
 	"math/big"
+	"slices"
 	"time"
+
+	"github.com/sineferro/roost/platform/statekey"
 )
 
 // Site is a file read, its ranges expanded and its names checked: whatever it names, it holds. Every map is by name.
@@ -36,16 +41,66 @@ type Kind struct {
 	Left             Left
 	Platform, Bundle string
 	Feed             string            // the external feed of its hardware that AC acts name
-	Powered          map[string]string // the machine keys and the texts that say a port is ready, as with power
+	Powered          States            // says that a port is ready, as with power
 	Load             string            // the machine key of what it draws, in watts
-	Delivers         map[string]string // the keys and texts that say a source delivers; none for one that does whenever it has AC
+	Delivers         States            // says that a source delivers, none for one that does whenever it has AC
 	Share            string            // the signal that takes the watts which it gives to its buses
+	ReleasesPerst    States            // says that it lets go of PERST at its slots, none where nothing does
+	Perst            string            // its choice that says whether what it sits in holds it in reset, as slot.perst
 	Leaks            []string          // its leak detectors
 	Flows            []string          // its components that are ok only while coolant flows
 	Ports            map[string]int    // the width of each component that can end a link, with a cable in it
+	Ready            map[string]States // what says so of those of Ports for which it is not Powered
 	Network          map[string]Port   // those of Ports that are of a network
 	Passes           *bool             // whether a switch passes traffic from one plane to another, nil for not told
 }
+
+// States is what a machine says of itself where one of them holds: machine keys, each with its text. None says nothing.
+type States []map[string]string
+
+// MarshalJSON writes one state as the map that it is in a file, and none as an empty one, so that a site which says no more has
+// the digest that it had when there could be no other.
+func (s States) MarshalJSON() ([]byte, error) {
+	switch len(s) {
+	case 0:
+		return []byte("{}"), nil
+	case 1:
+		return json.Marshal(s[0])
+	}
+	return json.Marshal([]map[string]string(s))
+}
+
+// Keys is the machine keys that a kind's nodes are read at, sorted.
+func (k *Kind) Keys() []string {
+	var keys []string
+	if k.Load != "" {
+		keys = append(keys, k.Load)
+	}
+	for _, states := range append(slices.Collect(maps.Values(k.Ready)), k.Powered, k.Delivers, k.ReleasesPerst) {
+		for _, one := range states {
+			keys = slices.AppendSeq(keys, maps.Keys(one))
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// ReadyAt is what says that a port of the kind is ready.
+func (k *Kind) ReadyAt(port string) States {
+	if own, is := k.Ready[port]; is {
+		return own
+	}
+	return k.Powered
+}
+
+// What an enclosure does with PERST, which are the values of a Kind's Perst too.
+const (
+	PerstAsserted = "asserted"
+	PerstReleased = "released"
+)
+
+// PerstKey is the machine key at which a kind with a Perst holds it.
+func (k *Kind) PerstKey() statekey.Key { return statekey.Key(k.Perst + "." + statekey.Active) }
 
 // Left is what the file leaves to the roost of a platform, so that who compares two readings can pass over it.
 type Left struct {
@@ -127,6 +182,7 @@ type Loop struct {
 // Enclosure is one node. It has AC while at least Need of the feeds and buses in From deliver.
 type Enclosure struct {
 	Kind   string
+	In     string // the enclosure that it sits in, which has its position too and is in no other, "" for none
 	At     Position
 	From   []string
 	Need   int
@@ -139,6 +195,12 @@ type Enclosure struct {
 
 // BMC is where a BMC is, each as host:port, "" for not told.
 type BMC struct{ Redfish, IPMI string }
+
+// TellsPerst says whether an enclosure can be told of the PERST of the one that it sits in: that one shows it, and it takes it.
+func (s *Site) TellsPerst(enclosure string) bool {
+	e := s.Enclosures[enclosure]
+	return s.Kinds[e.Kind].Perst != "" && len(s.Kinds[s.Enclosures[e.In].Kind].ReleasesPerst) > 0
+}
 
 // Starts says whether the site has an enclosure whose node is to be started.
 func (s *Site) Starts() bool {

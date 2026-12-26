@@ -31,11 +31,11 @@ func demo() *site.Site {
 		Places: map[string]site.Place{"r1": {Kind: "rack"}, "pan": {Kind: "pan", In: "r1"}},
 		Kinds: map[string]site.Kind{
 			"tray": {
-				Powered: map[string]string{"host": "on", "board": "ok"}, Load: "watts", Leaks: []string{"leak0", "leak1"},
+				Powered: site.States{{"host": "on", "board": "ok"}}, Load: "watts", Leaks: []string{"leak0", "leak1"},
 				Ports: map[string]int{"nv0": 4},
 			},
 			"switch": {Ports: map[string]int{"p0": 2, "p1": 2, "p2": 1, "p3": 2, "eth0": 1}},
-			"shelf":  {Delivers: map[string]string{"output": "on"}},
+			"shelf":  {Delivers: site.States{{"output": "on"}}},
 		},
 		Feeds: map[string]site.Feed{"whip-1": {}, "whip-2": {}},
 		Buses: map[string]site.Bus{"bar": {From: []string{"shelf-1", "shelf-2"}, Need: 1, Capacity: 1000}},
@@ -51,6 +51,21 @@ func demo() *site.Site {
 			{A: end("bench", "eth0", 1), B: end("sw-1", "p2", 1)},
 		},
 	}
+}
+
+// nested has one more in the bench, which has a source as little as the bench has, and three in a tray, whose kind says when
+// it lets go of the reset, which one of them is not told.
+func nested() *site.Site {
+	s := demo()
+	s.Enclosures["inner"] = site.Enclosure{Kind: "inner", In: "bench", Need: 1}
+	s.Enclosures["held"] = site.Enclosure{Kind: "inner", In: "tray-1", Need: 1}
+	s.Enclosures["held-too"] = site.Enclosure{Kind: "inner", In: "tray-1", Need: 1}
+	s.Enclosures["untold"] = site.Enclosure{Kind: "untold", In: "tray-1", Need: 1}
+	s.Kinds["inner"], s.Kinds["untold"] = site.Kind{Perst: "slot.perst"}, site.Kind{}
+	tray := s.Kinds["tray"]
+	tray.ReleasesPerst = site.States{{"host": "on"}}
+	s.Kinds["tray"] = tray
+	return s
 }
 
 // ring is a bus that feeds one of its own two sources; the other has a feed.
@@ -95,9 +110,12 @@ type said struct {
 	r  Reading
 }
 
-type lost string
+type (
+	lost    string
+	current string // what was read of it last is of after its AC fell
+)
 
-// do has the model take steps, each an Act, a said or a lost, and gives what the last one changed.
+// do has the model take steps, each an Act, a said, a lost or a current, and gives what the last one changed.
 func do(t *testing.T, m *Model, steps ...any) []Change {
 	t.Helper()
 	var changes []Change
@@ -111,6 +129,8 @@ func do(t *testing.T, m *Model, steps ...any) []Change {
 			changes = append(changes, m.Settle()...)
 		case lost:
 			changes, err = m.Drop(string(s))
+		case current:
+			changes = m.Confirm(string(s))
 		default:
 			t.Fatalf("no step: %T", step)
 		}
@@ -160,6 +180,9 @@ func TestPower(t *testing.T) {
 		{"a lost shelf that said it delivers", demo,
 			[]any{feedAct("whip-1", false), output("shelf-2", "off"), output("shelf-2", "on"), lost("shelf-2")},
 			[]string{"shelf-1"}, nil},
+		{"a lost shelf that said it delivers and has AC again", demo,
+			[]any{feedAct("whip-1", false), output("shelf-2", "on"), lost("shelf-2"), feedAct("whip-2", false),
+				feedAct("whip-2", true)}, []string{"shelf-1"}, nil},
 		{"a lost shelf that was never read", demo, []any{feedAct("whip-1", false), lost("shelf-2")}, []string{"shelf-1"}, nil},
 		{"a lost shelf that said it delivers and has no AC", demo,
 			[]any{output("shelf-1", "off"), output("shelf-2", "on"), lost("shelf-2"), feedAct("whip-2", false)},
@@ -181,6 +204,10 @@ func TestPower(t *testing.T) {
 		{"two causes, a tray pulled and put back while its bus is down", demo,
 			[]any{busAct("bar", true), pullAct("tray-1", true), pullAct("tray-1", false)}, members, []string{"bar"}},
 		{"one without a source is out as any other", demo, []any{pullAct("bench", true)}, []string{"bench"}, nil},
+		{"one in another is out with it", nested, []any{pullAct("bench", true)}, []string{"bench", "inner"}, nil},
+		{"one in another is out by itself", nested, []any{pullAct("inner", true)}, []string{"inner"}, nil},
+		{"one that was pulled itself is out yet as the other is back", nested,
+			[]any{pullAct("inner", true), pullAct("bench", true), pullAct("bench", false)}, []string{"inner"}, nil},
 		{"a pulled shelf feeds nothing", demo, []any{pullAct("shelf-1", true), pullAct("shelf-2", true)},
 			append([]string{"shelf-1", "shelf-2"}, members...), []string{"bar"}},
 		{"need 2 of 3 with two, over a bus and a feed", deep, []any{busAct("bar", true)},
@@ -216,6 +243,81 @@ func TestPower(t *testing.T) {
 	}
 }
 
+// Whoever watches one that sits in another hears that it went and came with that.
+func TestPositionInAnother(t *testing.T) {
+	m := New(nested())
+	was := m.Wants()
+	same(t, "the other is pulled", do(t, m, pullAct("bench", true))[:2],
+		[]Change{{Enclosure: "bench", Key: KeyPosition, Value: "out"}, {Enclosure: "inner", Key: KeyPosition, Value: "out"}})
+	touches(t, m, was)
+	same(t, "it", m.State().Enclosures["inner"], EnclosureState{Out: true})
+	same(t, "why it has no link", m.powerless("inner", nil), CausePosition)
+	same(t, "what is saved", m.Save().Acts, []Act{pullAct("bench", true)})
+	do(t, m, pullAct("bench", false))
+	same(t, "it is back", m.State().Enclosures["inner"], EnclosureState{AC: true})
+}
+
+// What an enclosure does with the reset of what is in it is told of that, and is what it was read to say last.
+func TestPerst(t *testing.T) {
+	on, off := said{"tray-1", runs}, said{"tray-1", Reading{"host": "off"}}
+	blink := []any{busAct("bar", true), busAct("bar", false)}
+	for _, c := range []struct {
+		name  string
+		steps []any
+		is    string
+		told  bool // whether the last step gives it as a change
+	}{
+		{"never read", nil, PerstUnknown, false},
+		{"never read, and gone", []any{lost("tray-1")}, PerstUnknown, false},
+		{"it runs", []any{on}, PerstReleased, true},
+		{"it is off", []any{off}, PerstAsserted, true},
+		{"it goes off", []any{on, off}, PerstAsserted, true},
+		{"it says nothing of it", []any{on, said{"tray-1", Reading{"board": "ok"}}}, PerstAsserted, true},
+		{"it is gone and ran", []any{on, lost("tray-1")}, PerstReleased, false},
+		{"it is gone and was off", []any{off, lost("tray-1")}, PerstAsserted, false},
+		{"it has no AC, whatever was read last", []any{on, busAct("bar", true)}, PerstAsserted, true},
+		{"it has no AC and was never read", []any{busAct("bar", true)}, PerstAsserted, true},
+		{"it is pulled out", []any{on, pullAct("tray-1", true)}, PerstAsserted, true},
+		{"it has AC again, and what was read is of before", append([]any{on}, blink...), PerstAsserted, false},
+		{"so is what is read now", append(append([]any{on}, blink...), on), PerstAsserted, false},
+		{"and its node is gone", append(append([]any{on}, blink...), lost("tray-1")), PerstAsserted, false},
+		{"it has AC again, and was read since it fell", append(append([]any{on}, blink...), current("tray-1")),
+			PerstReleased, true},
+		{"it was read while it had none", []any{on, blink[0], off, current("tray-1"), on, blink[1]}, PerstReleased, true},
+		{"it was read for the first time as its AC fell", []any{blink[0], on, blink[1]}, PerstAsserted, false},
+		{"it lost AC twice", append(append(append([]any{on}, blink...), current("tray-1")), blink...), PerstAsserted, false},
+		{"it has AC again and was never read", blink, PerstUnknown, true},
+		{"what is in it is pulled out", []any{on, pullAct("held", true)}, PerstReleased, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := New(nested())
+			was, changes := m.Wants(), []Change(nil)
+			for i, step := range c.steps {
+				if i == len(c.steps)-1 {
+					was = m.Wants()
+					m.Touched()
+				}
+				changes = do(t, m, step)
+			}
+			same(t, "state", m.State().Enclosures["held"].Perst, c.is)
+			same(t, "that of the other in it", m.State().Enclosures["held-too"].Perst, c.is)
+			same(t, "told", slices.Contains(changes, Change{Enclosure: "held", Key: KeyPerst, Value: c.is}), c.told)
+			other := Change{Enclosure: "held-too", Key: KeyPerst, Value: c.is}
+			same(t, "told of the other", slices.Contains(changes, other), c.told)
+			want := c.is
+			if want == PerstUnknown {
+				want = ""
+			}
+			same(t, "want", m.Want("held").Perst, want)
+			touches(t, m, was)
+			for _, name := range []string{"inner", "untold"} {
+				got := []string{m.State().Enclosures[name].Perst, m.Want(name).Perst}
+				same(t, "one that is not told, "+name, got, []string{"", ""})
+			}
+		})
+	}
+}
+
 func TestLink(t *testing.T) {
 	on := said{"tray-1", runs}
 	for _, c := range []struct {
@@ -232,6 +334,9 @@ func TestLink(t *testing.T) {
 			[]Cause{{"tray-1", CausePower}}},
 		{"a key cannot be read", []any{said{"tray-1", Reading{"host": "on"}}}, []Cause{{"tray-1", CausePower}}},
 		{"no AC, whatever was read last", []any{on, busAct("bar", true)}, []Cause{{"tray-1", CauseAC}, {"sw-1", CauseAC}}},
+		{"AC again, and what was read is of before", []any{on, busAct("bar", true), busAct("bar", false)},
+			[]Cause{{"tray-1", CauseUnread}}},
+		{"AC again, and read since it fell", []any{on, busAct("bar", true), busAct("bar", false), current("tray-1")}, nil},
 		{"the cable is out", []any{on, pathAct("cartridge", true)}, []Cause{{"", CausePath}}},
 		{"the cable is back", []any{on, pathAct("cartridge", true), pathAct("cartridge", false)}, nil},
 		{"the far end is pulled, and the cable too", []any{on, pullAct("sw-1", true), pathAct("cartridge", true)},
@@ -250,6 +355,67 @@ func TestLink(t *testing.T) {
 			same(t, "width at the tray", wants["tray-1"].Ports["nv0"].Width, a)
 			same(t, "width at the switch", wants["sw-1"].Ports["p0"].Width, b)
 		})
+	}
+}
+
+// A port may be ready by something of its own, and be so in one of several states.
+func TestReadyPort(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		r         Reading
+		own, rest bool // whether the port and the one that goes by the kind have their links
+	}{
+		{"by the first state", Reading{"os": "up"}, true, false},
+		{"by the second", Reading{"mode": "far", "host": "on"}, true, false},
+		{"by a part of the second", Reading{"mode": "far"}, false, false},
+		{"by none", Reading{"host": "on", "board": "ok"}, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := demo()
+			tray := s.Kinds["tray"]
+			tray.Ready = map[string]site.States{"own": {{"os": "up"}, {"mode": "far", "host": "on"}}}
+			tray.Ports = map[string]int{"nv0": 4, "own": 1}
+			s.Kinds["tray"] = tray
+			s.Links = append(s.Links, site.Link{A: site.End{Enclosure: "tray-1", Component: "own", Width: 1},
+				B: site.End{Enclosure: "bench", Component: "p0", Width: 2}})
+			m := New(s)
+			do(t, m, said{"tray-1", Reading{}})
+			same(t, "power at no port", m.Powered("tray-1"), false)
+			do(t, m, said{"tray-1", c.r})
+			all := m.State().Links
+			same(t, "links", []bool{all[3].Up, all[0].Up}, []bool{c.own, c.rest})
+			same(t, "power at any port", m.Powered("tray-1"), c.own || c.rest)
+		})
+	}
+}
+
+// An enclosure has power at a port as its ports say, and by what its kind says of all only where one goes by that.
+func TestPowered(t *testing.T) {
+	on, up := site.States{{"host": "on"}}, site.States{{"os": "up"}}
+	one, two := map[string]int{"p0": 1}, map[string]int{"p0": 1, "p1": 1}
+	own := map[string]site.States{"p0": up}
+	for _, c := range []struct {
+		name string
+		kind site.Kind
+		r    Reading
+		is   bool
+	}{
+		{"no port, and nothing says it", site.Kind{}, nil, true},
+		{"no port, by the kind", site.Kind{Powered: on}, Reading{"host": "on"}, true},
+		{"no port, not by the kind", site.Kind{Powered: on}, Reading{"host": "off"}, false},
+		{"all ports of their own, and nothing of the kind", site.Kind{Ports: one, Ready: own}, Reading{"os": "down"}, false},
+		{"all ports of their own, whatever the kind says", site.Kind{Powered: on, Ports: one, Ready: own},
+			Reading{"os": "down", "host": "on"}, false},
+		{"a port of its own is ready", site.Kind{Powered: on, Ports: two, Ready: own}, Reading{"os": "up", "host": "off"}, true},
+		{"the other goes by the kind", site.Kind{Powered: on, Ports: two, Ready: own}, Reading{"os": "down", "host": "on"}, true},
+		{"the other has nothing that says so", site.Kind{Ports: two, Ready: own}, Reading{"os": "down"}, true},
+	} {
+		s := demo()
+		s.Kinds["switch"] = c.kind
+		s.Links = nil
+		m := New(s)
+		do(t, m, said{"bench", c.r})
+		same(t, c.name, m.Powered("bench"), c.is)
 	}
 }
 
@@ -669,10 +835,11 @@ func TestACheckDoesNothing(t *testing.T) {
 
 func TestKeys(t *testing.T) {
 	s := demo()
-	on := map[string]string{"output": "on"}
+	on := site.States{{"output": "on"}}
 	s.Kinds["shelf"] = site.Kind{Powered: on, Load: "input", Delivers: on}
 	got := New(s).Keys()
 	same(t, "a tray's", got["tray-1"], []string{"board", "host", "watts"})
+	same(t, "one's that has others in it", New(nested()).Keys()["tray-1"], []string{"board", "host", "watts"})
 	same(t, "a shelf's, a key that serves twice once", got["shelf-1"], []string{"input", "output"})
 	if keys, ok := got["bench"]; !ok || len(keys) != 0 {
 		t.Errorf("one that nothing is read of: %v, %v", keys, ok)
@@ -717,14 +884,14 @@ func TestStateJSON(t *testing.T) {
 	}
 }
 
-// What a model holds depends on the last act on each fact, the last reading of each node and whether it is gone since, and on
-// nothing before them.
+// What a model holds depends on the last act on each fact, the last reading of each node, whether it is gone since and whether
+// its AC fell since, and on nothing before them.
 func TestOnlyTheLastCounts(t *testing.T) {
-	for _, build := range []func() *site.Site{demo, deep, ring} {
+	for _, build := range []func() *site.Site{demo, deep, ring, nested} {
 		for seed := range uint64(4) {
 			r := rand.New(rand.NewPCG(seed, 1))
 			s := build()
-			s.Kinds["shelf"] = site.Kind{Delivers: map[string]string{"output": "on"}, Load: "watts"}
+			s.Kinds["shelf"] = site.Kind{Delivers: site.States{{"output": "on"}}, Load: "watts"}
 			s.Feeds["whip-1"] = site.Feed{Capacity: 500}
 			if seed%2 == 1 {
 				shake(r, s)
@@ -733,6 +900,9 @@ func TestOnlyTheLastCounts(t *testing.T) {
 			final := map[string]any{} // the last step on each fact and node
 			for range 60 {
 				about, step := random(r, s)
+				if r.IntN(6) == 0 {
+					do(t, m, current(sorted(s.Enclosures)[r.IntN(len(s.Enclosures))]))
+				}
 				before, wanted := slices.Clone(m.facts), m.Wants()
 				m.Touched()
 				changes := do(t, m, step)
@@ -745,8 +915,8 @@ func TestOnlyTheLastCounts(t *testing.T) {
 				for _, about := range sorted(final) {
 					do(t, fresh, final[about])
 				}
-				fresh.facts = before
-				same(t, "changes", changes, fresh.settle()) // all of it worked out again
+				fresh.facts, fresh.outdated = before, maps.Clone(m.outdated) // a replay loses AC in another order
+				same(t, "changes", changes, fresh.settle())                  // all of it worked out again
 				same(t, "facts", m.facts, fresh.facts)
 				same(t, "wants", m.Wants(), fresh.Wants())
 				same(t, "state", m.State(), fresh.State())
@@ -764,7 +934,7 @@ func TestSettleForManyReadings(t *testing.T) {
 	readings := []said{{"shelf-1", Reading{"output": "off"}}, {"tray-1", runs}, {"shelf-2", Reading{"output": "off"}},
 		{"shelf-1", Reading{"output": "on"}}, {"tray-2", runs}, {"shelf-1", Reading{"output": "off"}}}
 	s := demo()
-	s.Kinds["shelf"] = site.Kind{Delivers: map[string]string{"output": "on"}}
+	s.Kinds["shelf"] = site.Kind{Delivers: site.States{{"output": "on"}}}
 	m, each := New(s), New(s)
 	before := m.Wants()
 	given := 0
@@ -808,7 +978,8 @@ func shake(r *rand.Rand, s *site.Site) {
 	enclosures := sorted(s.Enclosures)
 	for _, name := range enclosures {
 		from := some(slices.Concat(sorted(s.Feeds), sorted(s.Buses)))
-		s.Enclosures[name] = site.Enclosure{Kind: s.Enclosures[name].Kind, From: from, Need: 1 + r.IntN(len(from))}
+		s.Enclosures[name] = site.Enclosure{Kind: s.Enclosures[name].Kind, In: s.Enclosures[name].In, From: from,
+			Need: 1 + r.IntN(len(from))}
 	}
 	for _, name := range sorted(s.Buses) {
 		from := some(slices.Clone(enclosures))

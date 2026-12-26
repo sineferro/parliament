@@ -31,3 +31,5 @@ jobs:
             parliament/.github/workflows/check.yml
       - run: make -C parliament lint
       - run: make -C parliament spdx
+      - name: the script that says where latest goes
+        run: parliament/scripts/test-image-names.sh

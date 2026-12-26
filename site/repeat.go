@@ -105,7 +105,8 @@ func (w *writer) write(p fileParts) error {
 			return r
 		}),
 		put(w, "enclosures", &w.to.Enclosures, p.Enclosures, func(r fileEnclosure) fileEnclosure {
-			r.Kind, r.At, r.Attach, r.VM = w.text(r.Kind), w.text(r.At), w.text(r.Attach), w.text(r.VM)
+			r.Kind, r.At, r.In = w.text(r.Kind), w.text(r.At), w.text(r.In)
+			r.Attach, r.VM = w.text(r.Attach), w.text(r.VM)
 			r.Group, r.BMC.Redfish, r.BMC.IPMI = w.text(r.Group), w.text(r.BMC.Redfish), w.text(r.BMC.IPMI)
 			r.Feeds.From = w.texts(r.Feeds.From)
 			return r

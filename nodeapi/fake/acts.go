@@ -85,6 +85,12 @@ type (
 		Signal string `json:"signal"`
 		Value  string `json:"value"`
 	}
+	chooseBody struct {
+		Component string `json:"component"`
+		Choice    string `json:"choice"`
+		Slot      string `json:"slot"`
+		Value     string `json:"value"`
+	}
 	levelBody struct {
 		Bundle string `json:"bundle"`
 	}
@@ -144,6 +150,10 @@ func (n *Node) act(a nodeapi.Act) (func() answer, answer) {
 		}, n.condition)
 	case "machine-input":
 		return shaped(a, func(b inputBody) bool { return b.Signal != "" && b.Value != "" }, n.input)
+	case "machine-choose":
+		return shaped(a, func(b chooseBody) bool {
+			return b.Component != "" && b.Choice != "" && b.Slot != "" && b.Value != ""
+		}, n.choose)
 	case Level:
 		return shaped(a, func(b levelBody) bool { return b.Bundle != "" }, func(levelBody) answer { n.newLife(); return done })
 	case "clock-advance":
@@ -320,6 +330,14 @@ func (n *Node) input(b inputBody) answer {
 		return invalid
 	}
 	n.put(statekey.Input(b.Signal).String(), nodeapi.Value{Text: b.Value})
+	return done
+}
+
+func (n *Node) choose(b chooseBody) answer {
+	if b.Component+"."+b.Choice != n.cfg.Choice || b.Slot != statekey.Active || !slices.Contains(Choices, b.Value) {
+		return invalid
+	}
+	n.put(statekey.Slot(b.Component, b.Choice, b.Slot).String(), nodeapi.Value{Text: b.Value})
 	return done
 }
 

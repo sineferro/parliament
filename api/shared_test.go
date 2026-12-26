@@ -26,7 +26,8 @@ var (
 		"status: facts.feeds.*.unread", "status: enclosures.*.state", "status: enclosures.*.incarnation",
 		"status: enclosures.*.seed", "status: enclosures.*.lastRead", "status: enclosures.*.share",
 		"status: enclosures.*.differs", "status: enclosures.*.newRun", "status: enclosures.*.failed", "status: halfRestored",
-		"changes: changes.*.enclosure", "changes: changes.*.source", "*: enclosure", "*: enclosures", "*: cause", "*: address",
+		"changes: changes.*.enclosure", "changes: changes.*.source", "*: enclosure", "*: enclosures", "*: heldBy",
+		"*: cause", "*: address",
 		// Of nodes that are told ahead of an instant, and read after a change.
 		"status: lead", "changes: changes.*.within",
 	}
@@ -40,7 +41,7 @@ var (
 		"facts-path": {"409 half-restored", "502 no-answer"}, "facts-link": {"409 half-restored", "502 no-answer"},
 		"facts-feed":     {"409 half-restored", "502 no-answer"},
 		"networks-fault": {"409 half-restored"},
-		"schedule-add":   {"409 conflict", "409 half-restored", "409 site-holds", "503 stopping"},
+		"schedule-add":   {"409 conflict", "409 half-restored", "409 held-by-another", "409 site-holds", "503 stopping"},
 		"snapshot": {"409 half-restored", "409 act-scheduled", "409 no-snapshot", "409 not-joined",
 			"409 scale-refused"},
 		"restore": {"409 no-snapshot", "409 not-joined", "409 not-restored", "409 other-accounts", "409 other-name",

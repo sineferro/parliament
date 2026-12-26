@@ -29,6 +29,7 @@ import (
 	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
 	"github.com/sineferro/parliament/timing"
 )
@@ -46,6 +47,7 @@ type Config struct {
 	Timing      *timing.Timing
 	Log         *events.Log
 	Site        *snapshot.Site
+	Plan        *site.Site // what the site's file says, which no act changes
 	Records     func() []fleet.Record
 	// BMCClocks asks the node of an enclosure for its controllers' clocks. It is for one that is attached.
 	BMCClocks func(ctx context.Context, enclosure string) ([]nodeapi.ControllerClock, error)
@@ -115,6 +117,9 @@ type refusal struct {
 	Enclosure string `json:"enclosure,omitempty" doc:"The enclosure that is the cause."`
 
 	Enclosures map[string]string `json:"enclosures,omitempty" doc:"Those that are the cause, each with a word for it."`
+
+	// HeldBy is no member of Enclosures, as its values are names and no words.
+	HeldBy map[string]string `json:"heldBy,omitempty" doc:"By enclosure, the one that it sits in, which holds that."`
 
 	Cause   string `json:"cause,omitempty" doc:"Why [the node did not start](../guides/operator.md#a-node-that-does-not-start)."`
 	Address string `json:"address,omitempty" doc:"The address that the node cannot have, as 'tcp 10.0.5.20:443'."`

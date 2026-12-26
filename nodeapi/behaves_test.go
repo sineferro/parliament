@@ -37,6 +37,16 @@ func TestInput(t *testing.T) {
 	nodetest.TakesInput(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Input)
 }
 
+func TestChoice(t *testing.T) {
+	tyto, roost := realnode.Need(t)
+	t.Setenv(realnode.Roost, nodetest.ChoiceRoost(t, tyto, roost))
+	c, err := nodeapi.Dial(nodeapi.ServeNode(t, "levels", "--bundle", "b1"), nodeapi.NodeToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodetest.TakesChoice(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Choice)
+}
+
 func TestCable(t *testing.T) {
 	c, err := nodeapi.Dial(nodeapi.ServeNode(t, nodetest.CablePlatform, "--bundle", "b1"), nodeapi.NodeToken)
 	if err != nil {

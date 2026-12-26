@@ -48,7 +48,9 @@ func TestWrittenAgrees(t *testing.T) {
 	for name, k := range map[string]string{
 		"all": `k: {platform: tray, bundle: b1, feed: feed, powered: {host.power: "on"}, load: "q:chassis.power", leaks: [leak0],
     ports: {"gpu0-nvlink{0..1}": 4, host.cable.Eth0: 4}}`,
-		"nothing": "k: {platform: tray}",
+		"nothing":                   "k: {platform: tray}",
+		"a reset that ends late":    `k: {platform: tray, releasesPerst: [{host.power: "on"}, {host.power: powering-off}]}`,
+		"what makes one port ready": `k: {platform: tray, ports: {hca0: {powered: {host.boot-progress: OSRunning}}}}`,
 		"keys that a machine may have": `k: {platform: tray, powered: {node.power: main, host.boot-progress: OSRunning,
     host.setting.x: y, host.cable.1: z, "q:gpu0.serial": a, "f:gpu0.absent": b, gpu0.health: ok, hca0.link-width: "4",
     "q:/redfish/v1/Chassis/1#/A": c, host.resets: "1", "q:gpu0.part-number": d, "q:gpu0.uuid": e, "q:gpu0.guid": f,
@@ -89,6 +91,13 @@ func TestWrittenDiffers(t *testing.T) {
 			`kinds.k.share: not as the platform is: "shelf.power" is no signal`},
 		"a given value": {`platform: shelf, powered: {"i:shelf.power": "1"}`,
 			`"i:shelf.power" is no signal with input: true`},
+		"a key of one port, in the second of two": {
+			`platform: tray, ports: {hca0: {powered: [{host.power: "on"}, {gpu0.power: "on"}]}}`,
+			`kinds.k.ports.hca0.powered: not as the platform is: "gpu0.power" is a key`},
+		"a reset that ends by a word that never is": {`platform: tray, releasesPerst: {host.power: "yes"}`,
+			`kinds.k.releasesPerst: not as the platform is: host.power is never "yes"`},
+		"a reset at no choice": {"platform: tray, perst: gpu0.perst",
+			`kinds.k.perst: not as the platform is: "gpu0.perst" is no choice of a component`},
 		"a detector": {"platform: tray, leaks: [leak0, leak1]",
 			"kinds.k.leaks: not as the platform is: leak1: no component, and it has"},
 		"a flow sensor": {"platform: tray, flows: [flow0]",
@@ -159,6 +168,23 @@ func TestBundles(t *testing.T) {
 	}
 	if _, err := read(bundles, sited("k: {platform: tray}", aTray)); !errors.Is(err, ErrRoost) {
 		t.Errorf("no roost gives %v", err)
+	}
+}
+
+func TestPerst(t *testing.T) {
+	for says, values := range map[string][]string{
+		"": {"asserted", "released"},
+		`"slot.perst" has the values asserted, held, and not asserted and released`: {"asserted", "held"},
+		`"slot.perst" has the values free, released, and not asserted and released`: {"released", "free"},
+		`"slot.perst" has the values off, on, and not asserted and released`:        {"on", "off"},
+	} {
+		slot := platform.Component{Choices: map[string]platform.Choice{"perst": {Values: values}}}
+		is := check{where: "kinds.k", hw: &platform.Hardware{Components: map[string]platform.Component{"slot": slot}}}
+		is.perst(&site.Kind{Perst: "slot.perst"})
+		err := errors.Join(is.wrong...)
+		if (err != nil) != (says != "") || err != nil && err.Error() != "kinds.k.perst: not as the platform is: "+says {
+			t.Errorf("%q gives %v", values, err)
+		}
 	}
 }
 

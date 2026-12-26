@@ -16,9 +16,23 @@ import (
 const Input = "shelf.load"
 
 // InputRoost is a copy of tyto's test roost in which platform levels can be a shelf, which gives what Input is while its computer
-// is on and draws 20 W more, and a tray, which draws 500 W and with its computer off 20 W. It skips the test where tyto is too
-// old to have such a signal.
+// is on and draws 20 W more, and a tray, which draws 500 W and with its computer off 20 W.
 func InputRoost(t *testing.T, tyto, roost string) string {
+	t.Helper()
+	return levels(t, tyto, roost, `
+signals:
+  `+Input+`: {from: 300, input: true}
+  shelf.output: {from: "on(host.power, `+Input+`, 0)"}
+  shelf.draw: {from: "sum(shelf.output, 20)"}
+  tray.draw: {from: "on(host.power, 500, 20)"}
+components:
+  shelf: {kind: chassis}
+  tray: {kind: chassis}
+`)
+}
+
+// levels is a copy of tyto's test roost with more in platform levels, put in place of the line that begins its components.
+func levels(t *testing.T, tyto, roost, components string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "roost")
 	if err := os.CopyFS(dir, os.DirFS(roost)); err != nil {
@@ -29,28 +43,13 @@ func InputRoost(t *testing.T, tyto, roost string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := func(load string) error {
-		t.Helper()
-		text := strings.Replace(string(was), "\ncomponents:\n", `
-signals:
-  `+Input+`: {`+load+`}
-  shelf.output: {from: "on(host.power, `+Input+`, 0)"}
-  shelf.draw: {from: "sum(shelf.output, 20)"}
-  tray.draw: {from: "on(host.power, 500, 20)"}
-components:
-  shelf: {kind: chassis}
-  tray: {kind: chassis}
-`, 1)
-		if err := os.WriteFile(file, []byte(text), 0o600); err != nil { //nolint:gosec // the test's own directory
-			t.Fatal(err)
-		}
-		return exec.CommandContext(t.Context(), tyto, "roost", "check", dir).Run() //nolint:gosec // the program under test
+	text := strings.Replace(string(was), "\ncomponents:\n", components, 1)
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil { //nolint:gosec // the test's own directory
+		t.Fatal(err)
 	}
-	if err := check("from: 300"); err != nil {
-		t.Fatalf("the roost is wrong without an input too: %v", err)
-	}
-	if check("from: 300, input: true") != nil {
-		t.Skip("this tyto has no signal that takes a value from outside")
+	checks := exec.CommandContext(t.Context(), tyto, "roost", "check", dir) //nolint:gosec // the program under test
+	if out, err := checks.CombinedOutput(); err != nil {
+		t.Fatalf("tyto refuses the roost: %v\n%s", err, out)
 	}
 	return dir
 }

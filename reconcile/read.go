@@ -180,7 +180,7 @@ func (k *Keeper) take(n *node, r reading) []order {
 	k.judge(n, r.wrong, now)
 
 	source := events.Source{Incarnation: n.incarnation, Life: n.life}
-	fresh := false
+	fresh, shown := false, instant{at: now}
 	for i, c := range r.changes {
 		n.set(c.Change)
 		key := c.Key
@@ -196,7 +196,8 @@ func (k *Keeper) take(n *node, r reading) []order {
 		// What changed at one instant is one reading, or the model would see states that never were.
 		fresh = fresh || slices.Contains(k.keys[n.enclosure], c.Key)
 		if fresh && !r.whole && (i+1 == len(r.changes) || !r.changes[i+1].At.Equal(c.At)) {
-			k.learn(n, instant{c.at, c.within})
+			shown = instant{c.at, c.within}
+			k.learn(n, shown)
 			fresh = false
 		}
 	}
@@ -207,6 +208,10 @@ func (k *Keeper) take(n *node, r reading) []order {
 		return nil
 	}
 	n.shownBy = n.reads
+	if k.model.Outdated(n.enclosure) && k.tookAC(n) {
+		poke(k.dirt)
+		k.settle(k.model.Confirm(n.enclosure), shown, 0)
+	}
 	if k.half == nil && !r.whole && len(r.changes) == 0 && n.calm == n.reads-1 {
 		// The read before left nothing to do, and nothing is new since but what others draw.
 		orders := k.shareOrder(n, now)

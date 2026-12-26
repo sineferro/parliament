@@ -15,8 +15,24 @@ to be come from one library, so a network's file gets the same report from `flig
 **Parliament and flightpath by itself have one operator API.** Both hold cables, power and faults and let somebody drive them.
 With the same names, bodies and words a driver works with both. [The contract](reference/contract.md) has where they differ.
 
+**The networks run inside parliament**, and not in a flightpath beside it. So there is one API to drive a site, a fault of a
+network is an act at an instant like any other, and a snapshot has machines and networks of one instant. The price is that a
+flood of frames takes processors from the process that keeps the site's time.
+
+**Each enclosure that parliament starts is a process of its own.** One that crashes is one enclosure's, and each can have its own
+platform, a virtual machine or firmware under emulation. The price is memory: nodes that share a process, as by
+`tyto serve --count`, take much less each.
+
+**One parliament holds a site**, however many computers its nodes are on. One for each rack would be a second layer of time, facts
+and snapshots, and at the sizes that we tried nothing asked for it. Each fact has one owner and each enclosure a name, so that a
+site could be cut at its racks later: do not have the API promise that one process has everything.
+
 **What the site holds is changed by a call of the site, and not in one node.** A layer does not let what it holds be changed below
 it. Such an act on a node is refused, with the call that changes the fact.
+
+**A computer in a slot of a server is an enclosure, and not a part of the server.** It has a BMC, power, resets and firmware of
+its own, and may run on while the server is off. So it is a node, and what lies between the two is parliament's like all else
+between enclosures. The price is that the two change one after the other, and not at one instant.
 
 ## Time
 
@@ -26,8 +42,9 @@ request took. The price is that the status shows a fact up to the lead before it
 **Site time is counted by parliament alone.** No node moves it, and it never goes back. The clock of a node is never set: how far
 it is off is measured, and allowed for.
 
-**A site with virtual machines stays at scale 1 and takes no snapshot.** The clock of a guest is the wall's. It cannot be stopped
-or saved.
+**A site with virtual machines stays at scale 1 and takes no snapshot.** A guest runs at the wall's pace, which sets the
+scale. That there is no snapshot is a choice: tyto saves no process with a machine. It could be built, but then no guest may go on
+before all have stopped, or what they send each other is no longer consistent after a restore.
 
 **A cable that is moved is out for two seconds.** Whoever watches a port that has another neighbour at once would take it to have
 two. How long a real one is out depends on who moves it, so the time is a [stand-in](stand-ins.md).
@@ -59,6 +76,9 @@ It is refused by its place in the file that has it. YAML can quote any text, so 
 
 **The Services of a lab lead to a pod that is not ready.** Else a DHCP server that is started again would take the API, the BMCs
 and the machines away for as long.
+
+**A lab is plain files, written by templates.** kustomize has no loops, so parliament does the counting, and what a user changes
+stays in an overlay. Parliament needs no library of Kubernetes for it, and the same description gives the compose files.
 
 ## Building
 

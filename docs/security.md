@@ -54,9 +54,9 @@ others, which has as much in it: remove that.
 **No secret is an argument.** A node gets its token in its environment, and no `TYTO_` variable of parliament's own. The API's
 token is in a file, whose name is printed and not its text.
 
-**To the nodes.** One that parliament starts is spoken to over a unix socket in the run directory. The operator API of an attached
-node is plain HTTP: whoever can read what goes to it has its token, so keep that on a network of its own. A redirect is not
-followed.
+**To the nodes.** One that parliament starts is spoken to over a unix socket in the run directory. To that of an attached
+node parliament speaks plain HTTP: whoever can read what goes to it has its token, so keep that on a network of its own. A
+redirect is not followed.
 
 **To the BMCs.** Parliament reads their clocks, and a scenario asks them what its steps say. Each has a certificate that it signed
 itself, so it is not checked, and the login goes to whoever answers at that address. A redirect is not followed, so it goes no

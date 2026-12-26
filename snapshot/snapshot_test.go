@@ -36,9 +36,9 @@ func demo() *site.Site {
 	return &site.Site{
 		Scale: 1,
 		Kinds: map[string]site.Kind{
-			"tray": {Feed: "feed-a", Powered: map[string]string{fake.HostPower: "on"}, Leaks: []string{"leak0"},
+			"tray": {Feed: "feed-a", Powered: site.States{{fake.HostPower: "on"}}, Leaks: []string{"leak0"},
 				Ports: map[string]int{"nv0": 2, "nv1": 2}},
-			"shelf": {Delivers: map[string]string{fake.HostPower: "on"}},
+			"shelf": {Delivers: site.States{{fake.HostPower: "on"}}},
 		},
 		Feeds: map[string]site.Feed{"whip": {}},
 		Buses: map[string]site.Bus{"bar": {From: []string{"s", "t"}, Need: 1}},

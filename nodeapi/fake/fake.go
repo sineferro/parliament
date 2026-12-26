@@ -54,6 +54,9 @@ const (
 	LoadOff = "50"
 )
 
+// Choices is what Config.Choice may be. It starts as the first.
+var Choices = []string{"asserted", "released"}
+
 // Config is what a Node is made of, and what each new process of it starts from.
 type Config struct {
 	Seed      string         // that of every run, "" for one of its own each time
@@ -64,6 +67,7 @@ type Config struct {
 	Detectors []string       // the components with a health
 	Load      string         // the key of its load, "" for none
 	Input     string         // the signal that takes a value from outside, held at i:<signal> once given, "" for none
+	Choice    string         // the choice of a part, as slot.perst, held at <choice>.active as asserted or released, "" for none
 	Guest     bool           // it runs a guest, so it refuses every change of its clock's scale
 	Bare      bool           // it models no machine to take a snapshot of
 	Seats     bool           // the parts of its links can be taken out, and <component>.link-set is what each is set to
@@ -138,6 +142,9 @@ func (n *Node) start() {
 	}
 	if n.cfg.Load != "" {
 		n.state[n.cfg.Load] = nodeapi.Value{Text: LoadOn}
+	}
+	if n.cfg.Choice != "" {
+		n.state[n.cfg.Choice+"."+statekey.Active] = nodeapi.Value{Text: Choices[0]}
 	}
 	for c, width := range n.cfg.Links {
 		n.state[regionKey(c, statekey.LinkWidth)] = nodeapi.Value{Text: strconv.Itoa(width)}

@@ -167,6 +167,33 @@ func TestSiteWrittenOut(t *testing.T) {
 	}
 }
 
+// An enclosure in another runs in the group that this one is in, and parliament still knows that it is in it.
+func TestOneInAnotherInItsGroup(t *testing.T) {
+	const slots = `apiVersion: parliament/v0
+kind: Site
+places: {"r{1..2}": {kind: rack}}
+kinds:
+  big: {platform: host, releasesPerst: {host.power: "on"}}
+  small: {platform: card, perst: slot.perst}
+enclosures:
+  "big-{1..2}": {kind: big, at: "r{1..2}/1"}
+  "in-{1..2}": {kind: small, in: "big-{1..2}"}
+`
+	base, project := ownFiles(t, slots, "together: rack\n")
+	for form, files := range map[string]map[string][]byte{"base": base, "project": project} {
+		groups := nodesOf(files)
+		for i, dir := range []string{"groups/r1", "groups/r2"} {
+			big, in := fmt.Sprint("big-", i+1), fmt.Sprint("in-", i+1)
+			if g := groups[dir]; len(g) != 2 || g[0][0] != big || g[1][0] != in {
+				t.Errorf("%s of the %s has %q", dir, form, g)
+			}
+			if s := parse(t, files["config/site.yaml"]); s.Enclosures[in].In != big || !s.TellsPerst(in) {
+				t.Errorf("%s is %+v in the %s", in, s.Enclosures[in], form)
+			}
+		}
+	}
+}
+
 // TestNodes has what tyto is told of each node.
 func TestNodes(t *testing.T) {
 	groups := nodesOf(kustomize(t, "racks: 2\ntrays: 2\nmachines: 1\nethernet: true\n"))

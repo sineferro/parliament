@@ -94,6 +94,12 @@ key newer than tyto's passes `parliament check`, and the node that is to serve i
 
 The last two import the standard library alone, so they bring nothing with them.
 
+## What comes from tyto
+
+No package does. Parliament speaks to a node by the operator API alone, through its own client in `nodeapi`, and so has no need
+of tyto's packages. A node that is attached may be of another release. `nodeapi/nodetest` holds the client and the fake to a
+real tyto.
+
 ## Rules that shape it
 
 - **One fact has one owner.** Parliament owns what lies between enclosures. What is inside one is its node's, and parliament reads

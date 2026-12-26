@@ -194,8 +194,10 @@ func (k *Keeper) enroll(c Newcomer) *node {
 			n.silent[other] = true
 		}
 	}
-	if key := k.shareKey(c.Enclosure); key != "" {
-		n.follows[key] = true
+	for _, key := range []string{k.shareKey(c.Enclosure), k.perstKey(c.Enclosure)} {
+		if key != "" {
+			n.follows[key] = true
+		}
 	}
 	if n.before = k.last[c.Enclosure]; n.before != nil {
 		n.before.end()

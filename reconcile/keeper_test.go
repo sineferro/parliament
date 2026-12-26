@@ -41,7 +41,7 @@ func demo() *site.Site {
 		Scale:  1,
 		Places: map[string]site.Place{"r1": {Kind: "rack"}},
 		Kinds: map[string]site.Kind{
-			"tray":  {Feed: "feed-a", Powered: map[string]string{fake.HostPower: "on"}, Load: "load", Leaks: []string{"leak0"}},
+			"tray":  {Feed: "feed-a", Powered: site.States{{fake.HostPower: "on"}}, Load: "load", Leaks: []string{"leak0"}},
 			"shelf": {},
 		},
 		Feeds: map[string]site.Feed{"whip": {}},
@@ -620,9 +620,20 @@ func TestLinkFollowsPowerOfBothEnds(t *testing.T) {
 
 // A link comes up as the later of its ends does, whichever is read first.
 func TestLinkIsDatedByItsLaterEnd(t *testing.T) {
-	for _, later := range []string{"a", "b"} {
-		t.Run(later, func(t *testing.T) {
-			run(t, nil, func(r *rig) {
+	ofItsOwn := func(_ *rig, s *site.Site, _, _ *fake.Config) {
+		tray := s.Kinds["tray"]
+		tray.Ready, tray.Powered = map[string]site.States{"nv0": tray.Powered}, nil
+		s.Kinds["tray"] = tray
+	}
+	for _, c := range []struct {
+		name, later string
+		change      func(*rig, *site.Site, *fake.Config, *fake.Config)
+	}{
+		{"a", "a", nil}, {"b", "b", nil}, {"a, with states of its own", "a", ofItsOwn},
+		{"b, with states of its own", "b", ofItsOwn},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run(t, c.change, func(r *rig) {
 				r.act(bus(true))
 				r.passes(1)
 				r.act(bus(false))
@@ -630,7 +641,7 @@ func TestLinkIsDatedByItsLaterEnd(t *testing.T) {
 				r.events()
 				seq := r.seen
 				first, last := r.a, r.b
-				if later == "a" {
+				if c.later == "a" {
 					first, last = r.b, r.a
 				}
 				r.do(first, "machine-button", map[string]any{"computer": "host"})
@@ -649,10 +660,34 @@ func TestLinkIsDatedByItsLaterEnd(t *testing.T) {
 	}
 }
 
+// An act changes a fact ahead of its instant, and a reading of before that may change it again. That is of no earlier instant.
+func TestAFactIsNeverOfBeforeItsLastChange(t *testing.T) {
+	run(t, nil, func(r *rig) {
+		r.act(cable(true))
+		r.passes(2)
+		seq := r.seen
+		r.timing.setLead(every / 2)
+		at := r.clk.Now().Add(every / 2)
+		r.act(cable(false))
+		r.do(r.b, "machine-button", map[string]any{"computer": "host"})
+		r.passes(3)
+		evs, _, _ := r.log.After(seq, 1000)
+		var got []instant
+		for _, e := range evs {
+			if e.Kind == events.Fact && e.Key == "link/a/nv0" {
+				got = append(got, instant{e.At, time.Duration(e.Within)})
+			}
+		}
+		if len(got) < 2 || got[len(got)-2] != (instant{at: at}) || got[len(got)-1] != got[len(got)-2] {
+			r.Errorf("the link changed at %v, want it up and down at %v", got, at)
+		}
+	})
+}
+
 // AC comes back as the later of the shelves that it needs does, whichever is read first.
 func TestACIsDatedByTheLaterShelf(t *testing.T) {
 	run(t, func(_ *rig, s *site.Site, _, _ *fake.Config) {
-		s.Kinds["shelf"] = site.Kind{Delivers: map[string]string{"out": "on"}}
+		s.Kinds["shelf"] = site.Kind{Delivers: site.States{{"out": "on"}}}
 		s.Enclosures["shelf-2"] = s.Enclosures["shelf"]
 		s.Buses["bar"] = site.Bus{From: []string{"shelf", "shelf-2"}, Need: 2}
 	}, func(r *rig) {
@@ -1371,11 +1406,16 @@ func TestAnotherTargetAfterARefusal(t *testing.T) {
 func TestStandIns(t *testing.T) {
 	run(t, func(_ *rig, s *site.Site, a, _ *fake.Config) {
 		tray := s.Kinds["tray"]
-		tray.Flows = []string{"flow0"}
+		tray.Flows, tray.ReleasesPerst = []string{"flow0"}, site.States{{fake.HostPower: "on"}}
 		a.Detectors = append(a.Detectors, "flow0")
 		s.Kinds["tray"], s.Kinds["bare"] = tray, site.Kind{}
 		s.Loops = map[string]site.Loop{"cdu": {Serves: []string{"a", "b"}}}
 		s.Enclosures["b"] = site.Enclosure{Kind: "bare", From: []string{"bar"}, Need: 1}
+		s.Kinds["told"], s.Kinds["untold"] = site.Kind{Perst: "slot.perst"}, site.Kind{Perst: "slot.perst"}
+		s.Enclosures["c"] = site.Enclosure{Kind: "told", In: "a", Need: 1}
+		s.Enclosures["d"] = site.Enclosure{Kind: "untold", In: "b", Need: 1}
+		s.Kinds["alone"] = site.Kind{Perst: "slot.perst"}
+		s.Enclosures["e"] = site.Enclosure{Kind: "alone", Need: 1}
 	}, func(r *rig) {
 		r.events()
 		r.act(facts.Act{Leak: &facts.LeakAct{Place: "b", Size: facts.LeakLarge}})
@@ -1384,9 +1424,12 @@ func TestStandIns(t *testing.T) {
 		r.holds("b", r.b, "main on 0 ok")
 		r.want("told", r.told(), []string(nil))
 		r.want("stand-ins", r.k.State().StandIns, map[string][]string{
-			"tray":  {MoveTime, OwnID, LinkReturns, NoFaults, NoPosition},
-			"shelf": {NoFeed, NoDelivers, OwnID, NoDetectors, NoLoad, NoPosition, NoShare},
-			"bare":  {MoveTime, NoFeed, OwnID, NoDetectors, LinkReturns, NoLoad, NoFlows, NoFaults, NoPosition, NoPowered},
+			"tray":   {MoveTime, OwnID, LinkReturns, NoFaults, NoPosition},
+			"shelf":  {NoFeed, NoDelivers, OwnID, NoDetectors, NoLoad, NoPosition, NoShare},
+			"bare":   {MoveTime, NoFeed, OwnID, NoDetectors, LinkReturns, NoLoad, NoFlows, NoFaults, NoPosition, NoPowered},
+			"told":   {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, ShortReset},
+			"untold": {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst},
+			"alone":  {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst},
 		})
 	})
 }

@@ -58,7 +58,7 @@ To try a power cut, turn off a feed instead.
 
 ## Use a network that you trust
 
-tyto's operator API has no TLS yet, so the token of the nodes crosses the network as plain text. The machines' frames cross it
+Parliament speaks no TLS to the nodes yet, so their token crosses the network as plain text. The machines' frames cross it
 without encryption too, and the switches take a frame from whoever sends it to them. The NetworkPolicy lets only the pods of the
 lab reach both, if the cluster's network enforces it. In compose every container on the project's network reaches them.
 

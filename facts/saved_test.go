@@ -14,7 +14,7 @@ import (
 
 // Whatever a model was before, a restore makes it the saved one, and tells of all that this changed and of nothing else.
 func TestRestore(t *testing.T) {
-	for _, build := range []func() *site.Site{demo, deep, ring} {
+	for _, build := range []func() *site.Site{demo, deep, ring, nested} {
 		for seed := range uint64(60) {
 			r := rand.New(rand.NewPCG(seed, 2))
 			s := build()
@@ -24,6 +24,11 @@ func TestRestore(t *testing.T) {
 					_, step := random(r, s)
 					do(t, m, step)
 					cables(t, r, m)
+				}
+			}
+			for name := range was.readings {
+				if !was.gone[name] {
+					do(t, was, current(name)) // as whoever saves it reads them for that
 				}
 			}
 			text, err := json.Marshal(was.Save())
@@ -102,6 +107,37 @@ func TestSaveOfACableInOrder(t *testing.T) {
 	same(t, "what is saved", m.Save(), New(demo()).Save())
 }
 
+// What was read before AC fell stays that over a restore, unless the node is read for it. A file may be of before this was saved.
+func TestRestoreOfWhatIsOutdated(t *testing.T) {
+	was := New(nested())
+	do(t, was, said{"tray-1", runs}, busAct("bar", true), busAct("bar", false), lost("tray-1"))
+	saved := was.Save()
+	same(t, "what is saved", saved.Outdated, []string{"sw-1", "tray-1", "tray-2"})
+	older := saved
+	older.Outdated = nil
+	off := older
+	off.Acts = []Act{busAct("bar", true)}
+	for _, c := range []struct {
+		name  string
+		saved Saved
+		live  map[string]Reading
+		then  []any
+		is    string
+	}{
+		{"gone", saved, nil, nil, PerstAsserted},
+		{"read", saved, map[string]Reading{"tray-1": runs}, nil, PerstReleased},
+		{"of before", older, nil, nil, PerstReleased},
+		{"without AC, and read since that fell", off, nil, []any{busAct("bar", false)}, PerstReleased},
+	} {
+		m := New(nested())
+		if _, err := m.Restore(c.saved, c.live); err != nil {
+			t.Fatal(err)
+		}
+		do(t, m, c.then...)
+		same(t, c.name, m.State().Enclosures["held"].Perst, c.is)
+	}
+}
+
 func TestRestoreRefused(t *testing.T) {
 	for name, c := range map[string]struct {
 		saved Saved
@@ -115,6 +151,7 @@ func TestRestoreRefused(t *testing.T) {
 		"two plugs in a port": {Saved{Plugs: []Plug{{Link: "tray-1/nv0", In: "sw-1/p1"}}}, nil, ErrValue},
 		"moves below none":    {Saved{Plugs: []Plug{{Link: "tray-1/nv0", In: "sw-1/p0", Moves: -1}}}, nil, ErrValue},
 		"one that is gone":    {Saved{Acts: []Act{busAct("bar", true)}, Gone: map[string]Reading{"r1": nil}}, nil, ErrUnknown},
+		"one of before":       {Saved{Acts: []Act{busAct("bar", true)}, Outdated: []string{"r1"}}, nil, ErrUnknown},
 		"one that is no more": {Saved{Acts: []Act{busAct("bar", true)}}, map[string]Reading{"r1": {}}, ErrUnknown},
 	} {
 		m := New(demo())

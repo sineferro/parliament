@@ -97,7 +97,7 @@ func TestGoesOn(t *testing.T) {
 	run(t, func(r *rig, of *site.Site, a, b *fake.Config) {
 		carded(r, of, a, b)
 		shelf := of.Kinds["shelf"]
-		shelf.Delivers = map[string]string{fake.HostPower: "on"}
+		shelf.Delivers = site.States{{fake.HostPower: "on"}}
 		of.Kinds["shelf"] = shelf
 		s = of
 	}, func(r *rig) {
@@ -216,10 +216,28 @@ func TestSavedBeforeTold(t *testing.T) {
 	})
 }
 
+// That a reading is of before a loss of AC is kept for as long as it is so, though no fact goes by it.
+func TestWhatIsKeptOfALossOfAC(t *testing.T) {
+	run(t, func(_ *rig, s *site.Site, _, _ *fake.Config) {
+		s.Enclosures["c"] = site.Enclosure{Kind: "shelf", Need: 1}
+	}, func(r *rig) {
+		k := r.keeps()
+		out := func(is bool) facts.Act { return facts.Act{Enclosure: &facts.EnclosureAct{Enclosure: "c", Out: is}} }
+		r.join("c", fake.New(r.clk, fake.Config{}), 1)
+		r.passes(2)
+		r.act(out(true))
+		r.act(out(false))
+		synctest.Wait()
+		r.want("before it is read", k.kept().Facts.Outdated, []string{"c"})
+		r.passes(3)
+		r.want("once it was read", k.kept().Facts.Outdated, []string(nil))
+	})
+}
+
 // Whatever a next keeper needs is saved once it is so, and nothing is where nothing of that changes.
 func TestWhatIsSaved(t *testing.T) {
 	run(t, func(_ *rig, s *site.Site, _, _ *fake.Config) {
-		s.Kinds["shelf"] = site.Kind{Delivers: map[string]string{fake.HostPower: "on"}}
+		s.Kinds["shelf"] = site.Kind{Delivers: site.States{{fake.HostPower: "on"}}}
 		s.Enclosures["b"] = site.Enclosure{Kind: "tray", From: []string{"whip"}, Need: 1}
 		s.Buses["bar"] = site.Bus{From: []string{"shelf", "b"}, Need: 1} // so nothing follows from the shelf alone
 	}, func(r *rig) {

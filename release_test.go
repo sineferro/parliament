@@ -73,8 +73,9 @@ func TestOneTyto(t *testing.T) {
 	}
 	newest := find("images/Dockerfile", `(?m)^ARG TYTO=(v\S+)$`)
 	lowest := find("README.md", `needs tyto (v[0-9.]+[0-9]) or later`)
-	if ran := find(".github/workflows/unit.yml", `(?m)^ +tyto: \[(.*)\]$`); ran != lowest+", "+newest {
-		t.Errorf("CI runs real nodes of tyto %s, and not of %s and %s", ran, lowest, newest)
+	both := slices.Compact([]string{lowest, newest})
+	if ran := find(".github/workflows/unit.yml", `(?m)^ +tyto: \[(.*)\]$`); ran != strings.Join(both, ", ") {
+		t.Errorf("CI runs real nodes of tyto %s, and not of %s", ran, strings.Join(both, " and "))
 	}
 	named := regexp.MustCompile(`tyto(?:@|/blob/|/tree/|\.git#| )(v[0-9]+\.[0-9]+\.[0-9]+)|--branch (v[0-9.]+[0-9]) \S+/tyto\b`)
 	places := 0

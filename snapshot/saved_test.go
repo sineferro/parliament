@@ -63,7 +63,7 @@ func everything(of Of) (*Snapshot, Kept) {
 		{Enclosure: &facts.EnclosureAct{Enclosure: "tray-1", Out: true}},
 	}
 	held := facts.Saved{Acts: acts, Plugs: []facts.Plug{{Link: "tray-1/nv0", In: to, Moves: 1}},
-		Gone: map[string]facts.Reading{"tray-2": {"unit.power": "on"}, "sw-1": nil}}
+		Gone: map[string]facts.Reading{"tray-2": {"unit.power": "on"}, "sw-1": nil}, Outdated: []string{"tray-2"}}
 	waiting := slices.Concat(acts, []facts.Act{{Link: &facts.LinkAct{Link: "tray-1/nv0", To: &to}},
 		{Plugged: &facts.PluggedAct{Links: []string{"tray-1/nv0"}}}})
 	operator := &reconcile.Operator{Enclosures: []string{"tray-1"}, Act: "machine-button", Body: []byte(`{"computer":"host"}`)}
@@ -86,7 +86,7 @@ func everything(of Of) (*Snapshot, Kept) {
 		reconcile.Left{ID: n + 2, In: delay, Network: fault})
 	kept.Waiting = append(kept.Waiting, reconcile.Waiting{ID: n + 1, At: at, Operator: operator},
 		reconcile.Waiting{ID: n + 2, At: at, Network: fault})
-	for _, name := range []string{"tray-1", "shelf-1", "host-1"} {
+	for _, name := range []string{"tray-1", "shelf-1", "inner-1", "host-1"} {
 		snap.Nodes[name] = Node{Roost: "a-digest", Captures: map[string]string{"c1": "a-digest"},
 			Snapshot: json.RawMessage(`{"format":1}`)}
 	}

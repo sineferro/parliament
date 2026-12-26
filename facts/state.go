@@ -85,14 +85,16 @@ const (
 	CausePosition = "out-of-position"
 	CauseAC       = "no-ac"
 	CauseGone     = "gone"     // its node left or stopped answering
-	CauseUnread   = "not-read" // it has not been read, so nothing says that it has power
+	CauseUnread   = "not-read" // it has not been read, or not since its AC fell, so nothing says that it has power
 	CausePower    = "no-power" // its node does not say that the port is ready, as one without power or whose system is not up
 )
 
 // EnclosureState is an enclosure as the shared facts have it.
 type EnclosureState struct {
 	AC  bool `json:"ac" doc:"Whether it has AC."`
-	Out bool `json:"out" doc:"Whether it is out of its position."`
+	Out bool `json:"out" doc:"Whether it is out of its position, or what it sits in is."`
+	// Perst is there for an enclosure that is told of it.
+	Perst string `json:"perst,omitempty" doc:"Whether what it sits in holds it in reset, where the site tells it so."`
 }
 
 // State is the model as it stands.
@@ -125,7 +127,11 @@ func (m *Model) State() State {
 		}
 	}
 	for name := range m.site.Enclosures {
-		s.Enclosures[name] = EnclosureState{AC: m.ac[name], Out: m.out[name]}
+		is := EnclosureState{AC: m.ac[name], Out: m.isOut(name)}
+		if m.site.TellsPerst(name) {
+			is.Perst = m.perstAt(name)
+		}
+		s.Enclosures[name] = is
 	}
 	return s
 }
@@ -159,30 +165,44 @@ func (m *Model) why(l site.Link) []Cause {
 	if m.moving[nameOf(l)] > 0 {
 		why = append(why, Cause{Cause: CauseMoving})
 	}
-	ends := []string{l.A.Enclosure, l.B.Enclosure}
-	for _, enclosure := range slices.Compact(ends) { // a cable may have both of its ends at one
-		if cause := m.cause[enclosure]; cause != "" {
-			why = append(why, Cause{Enclosure: enclosure, Cause: cause})
+	for _, end := range [...]site.End{l.A, l.B} {
+		cause := m.cause[end.Enclosure]
+		if own, is := m.kind(end.Enclosure).Ready[end.Component]; is {
+			cause = m.powerless(end.Enclosure, own)
+		}
+		is := Cause{Enclosure: end.Enclosure, Cause: cause}
+		if cause != "" && !slices.Contains(why, is) { // a cable may have both of its ends at one
+			why = append(why, is)
 		}
 	}
 	return why
 }
 
-// Powered says whether an enclosure has power at its ports.
-func (m *Model) Powered(enclosure string) bool { return m.powerless(enclosure) == "" }
+// Powered says whether an enclosure has power at any of its ports, or what its kind says of all where it has none.
+func (m *Model) Powered(enclosure string) bool {
+	k := m.kind(enclosure)
+	if len(k.Ready) < max(len(k.Ports), 1) && m.powerless(enclosure, k.Powered) == "" { // not every port has its own
+		return true
+	}
+	for _, own := range k.Ready {
+		if m.powerless(enclosure, own) == "" {
+			return true
+		}
+	}
+	return false
+}
 
-// powerless is why an enclosure has no power at its ports, "" where it has.
-func (m *Model) powerless(enclosure string) string {
-	powered := m.kind(enclosure).Powered
+// powerless is why an enclosure has no power at a port that is ready where one of the states holds, "" where it has.
+func (m *Model) powerless(enclosure string, powered site.States) string {
 	r, read := m.readings[enclosure]
 	switch {
-	case m.out[enclosure]:
+	case m.isOut(enclosure):
 		return CausePosition
 	case !m.ac[enclosure]:
 		return CauseAC
 	case m.gone[enclosure]:
 		return CauseGone
-	case len(powered) > 0 && !read:
+	case len(powered) > 0 && (!read || m.outdated[enclosure]):
 		return CauseUnread
 	case !r.matches(powered):
 		return CausePower

@@ -247,6 +247,7 @@ func (d *demo) settle(at time.Time) {
 			d.read[name] = has
 			changes, _ := d.model.Read(name, has)
 			changes = append(changes, d.model.Settle()...)
+			changes = append(changes, d.model.Confirm(name)...) // it was told of its AC by the last act
 			d.tell(at, changes)
 			again = d.correct(at, name, has) || again
 		}
@@ -453,6 +454,10 @@ func (d *demo) operate(w http.ResponseWriter, r *http.Request, id string) {
 			held[name] = "facts/enclosure"
 		}
 		answer(w, 409, map[string]any{"reason": "site-holds", "enclosures": held})
+		return
+	}
+	if id == "machine-choose" {
+		answer(w, 409, map[string]any{"reason": "held-by-another", "heldBy": map[string]string{b.Enclosures[0]: "sw-1"}})
 		return
 	}
 	all := map[string]reconcile.Outcome{}

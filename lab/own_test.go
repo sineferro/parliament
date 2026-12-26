@@ -244,6 +244,16 @@ func TestSlotsAndCard(t *testing.T) {
 	holds(t, "vm of the lab's own", made["config/vm-r1-tray-01.yaml"], first, nil)
 }
 
+// TestAccelerator has QEMU get the one accelerator that the lab file says, and never the other where that does not go.
+func TestAccelerator(t *testing.T) {
+	for body, has := range map[string]string{
+		"":            "over this.\nqemu: /usr/local/bin/lab-qemu\naccelerator: tcg\n",
+		"kvm: true\n": "over this.\nqemu: qemu-system-x86_64\naccelerator: kvm\n",
+	} {
+		holds(t, body, kustomize(t, "trays: 1\nmachines: 1\n"+body)["config/vm-r1-tray-01.yaml"], []string{has}, nil)
+	}
+}
+
 func TestOwnRefuses(t *testing.T) {
 	// named has a machine of this name
 	named := func(name string) string {

@@ -59,11 +59,11 @@ func TestReadArtificialRack(t *testing.T) {
 		Scale:  1,
 		Places: map[string]Place{"hall": {Kind: "hall"}, "r1": {Kind: "rack", In: "hall"}},
 		Kinds: map[string]Kind{
-			"tray": {Platform: "demo-tray", Feed: "feed-a", Powered: map[string]string{"host.power": "on"},
+			"tray": {Platform: "demo-tray", Feed: "feed-a", Powered: States{{"host.power": "on"}},
 				Load: "q:chassis.power", Leaks: []string{"leak0"}, Flows: []string{"flow0", "flow1"},
 				Ports: map[string]int{"nv0": 2, "nv1": 2}},
 			"switch": {Platform: "demo-switch", Feed: "feed-a", Ports: map[string]int{"p0": 2, "p1": 2, "p2": 2, "p3": 2}},
-			"shelf": {Platform: "demo-shelf", Feed: "ac", Delivers: map[string]string{"output.power": "on"},
+			"shelf": {Platform: "demo-shelf", Feed: "ac", Delivers: States{{"output.power": "on"}},
 				Share: "shelf.load"},
 		},
 		Feeds: map[string]Feed{
@@ -193,6 +193,46 @@ func TestReadEnclosures(t *testing.T) {
 	}
 }
 
+// What sits in another enclosure is where that one is, and may be read before it.
+func TestReadEnclosureInAnother(t *testing.T) {
+	s := mustRead(t, small+`  "c{1..2}": {kind: k, in: "t{1..2}"}
+  c3: {kind: k, in: t1, feeds: {from: [bus]}}
+`)
+	for name, want := range map[string]Enclosure{
+		"c1": {Kind: "k", In: "t1", At: Position{"r1", 1}, Need: 1},
+		"c2": {Kind: "k", In: "t2", At: Position{"r1", 2}, Need: 1},
+		"c3": {Kind: "k", In: "t1", At: Position{"r1", 1}, From: []string{"bus"}, Need: 1},
+	} {
+		if got := s.Enclosures[name]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+// Each port may have what says that it is ready, and any such thing may be one of several.
+func TestReadStates(t *testing.T) {
+	s := mustRead(t, head+`kinds:
+  k:
+    platform: demo
+    powered: {a.power: "on", b.health: ok}
+    delivers: [{a.power: "on"}, {b.power: "on"}]
+    releasesPerst: {e.power: "on"}
+    ports: {"p{0..1}": {width: 2, powered: [{c.power: "on"}, {d.x.active: far, a.power: "on"}]}, p2: &wide 4,
+      p3: *wide, h.cable.1: {powered: {a.power: "on"}}}
+`)
+	either := States{{"c.power": "on"}, {"d.x.active": "far", "a.power": "on"}}
+	want := Kind{Left: Left{Feed: true}, Platform: "demo", Powered: States{{"a.power": "on", "b.health": "ok"}},
+		Delivers: States{{"a.power": "on"}, {"b.power": "on"}}, ReleasesPerst: States{{"e.power": "on"}},
+		Ports: map[string]int{"p0": 2, "p1": 2, "p2": 4, "p3": 4, "h.cable.1": 1},
+		Ready: map[string]States{"p0": either, "p1": either, "h.cable.1": {{"a.power": "on"}}}}
+	if got := s.Kinds["k"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if got := want.Keys(); !slices.Equal(got, []string{"a.power", "b.health", "b.power", "c.power", "d.x.active", "e.power"}) {
+		t.Errorf("its keys are %q", got)
+	}
+}
+
 func TestReadPlacesInOrder(t *testing.T) {
 	s := mustRead(t, head+`
 places:
@@ -245,6 +285,7 @@ func TestReadGivesEachEnclosureItsOwnSources(t *testing.T) {
 }
 
 func TestReadRefuses(t *testing.T) {
+	const noState = "not as a site file is written: a state without a machine key"
 	enclosure := func(row string) string { return small + "  " + row + "\n" }
 	links := func(rows string) string { return small + "links: [" + rows + "]\n" }
 	section := func(s string) string { return small + s + "\n" }
@@ -303,6 +344,37 @@ func TestReadRefuses(t *testing.T) {
 		{"a kind with no platform", kind("feed: ac"), ErrForm, "kinds.k.platform"},
 		{"a machine key with no text", kind("platform: demo, powered: {host.power: }"), ErrForm, "kinds.k.powered"},
 		{"a text with no machine key", kind(`platform: demo, delivers: {"": "on"}`), ErrForm, "kinds.k.delivers"},
+		{"a reset that nothing says is over", kind(`platform: demo, releasesPerst: {host.power: ""}`), ErrForm,
+			"kinds.k.releasesPerst"},
+		{"a reset at a part alone", kind(`platform: demo, perst: slot`), ErrForm, "kinds.k.perst"},
+		{"a reset at a whole key", kind(`platform: demo, perst: slot.perst.active`), ErrForm, "kinds.k.perst"},
+		{"states of which one says nothing", kind(`platform: demo, powered: [{a.power: "on"}, {}]`), ErrForm, "kinds.k.powered"},
+		{"a list of no states", kind(`platform: demo, powered: []`), ErrForm, "kinds.k.powered: " + noState},
+		{"a reset that ends in no state", kind(`platform: demo, releasesPerst: {}`), ErrForm,
+			"kinds.k.releasesPerst: " + noState},
+		{"a reset that ends in none of a list", kind(`platform: demo, releasesPerst: []`), ErrForm,
+			"kinds.k.releasesPerst: " + noState},
+		{"a port's own with nothing", kind(`platform: demo, ports: {p0: {width: 1, powered: {}}}`), ErrForm,
+			"kinds.k.ports.p0.powered: " + noState},
+		{"a port's own with none of a list", kind(`platform: demo, ports: {p0: {powered: []}}`), ErrForm,
+			"kinds.k.ports.p0.powered: " + noState},
+		{"a port's own that is none", kind(`platform: demo, ports: {p0: {powered: on}}`), ErrForm,
+			"kinds.k.ports.p0.powered: not as a site file is written: it is machine keys"},
+		{"states that are none", kind(`platform: demo, powered: [on]`), ErrForm, "/kinds/k/powered: it is machine keys"},
+		{"a port's own that says nothing", kind(`platform: demo, ports: {p0: {width: 1, powered: {a.power: ""}}}`), ErrForm,
+			"kinds.k.ports.p0.powered"},
+		{"an unknown key of a port", kind(`platform: demo, ports: {p0: {width: 1, wide: 2}}`), ErrForm,
+			"kinds.k.ports.p0.wide: not as a site file is written: the valid keys are powered, width"},
+		{"a port with nothing", kind(`platform: demo, ports: {p0: }`), ErrForm,
+			"kinds.k.ports.p0: not as a site file is written: a width of 0"},
+		{"a port that says nothing", kind(`platform: demo, ports: {p0: {}}`), ErrForm,
+			"kinds.k.ports.p0: not as a site file is written: it is a width"},
+		{"a port that is a text", kind(`platform: demo, ports: {p0: wide}`), ErrForm,
+			"kinds.k.ports.p0: not as a site file is written: it is a width"},
+		{"a width in words", kind(`platform: demo, ports: {p0: {width: wide}}`), ErrForm,
+			"kinds.k.ports.p0.width: not as a site file is written: it is a whole number"},
+		{"a width of some ports", kind(`platform: demo, ports: {p0: 1, p1: {powered: {a.power: "on"}}}`), ErrForm,
+			"kinds.k.ports.p1: not as a site file is written: it has no width"},
 		{"a detector for coolant too", kind(`platform: demo, leaks: [a], flows: ["{1..2}", a]`), ErrForm, "kinds.k.flows"},
 		{"an empty detector", kind(`platform: demo, leaks: [""]`), ErrForm, "kinds.k.leaks"},
 		{"a port with no width", kind("platform: demo, ports: {p0: 0}"), ErrForm, "kinds.k.ports.p0"},
@@ -333,6 +405,13 @@ func TestReadRefuses(t *testing.T) {
 		{"a unit that is no number", enclosure("t3: {kind: k, at: r1/x}"), ErrForm, "unit"},
 		{"a unit 0", enclosure("t3: {kind: k, at: r1/0}"), ErrForm, "unit"},
 		{"a unit taken", enclosure("t3: {kind: k, at: r1/2}"), ErrForm, "t2"},
+		{"an enclosure in none", enclosure("t3: {kind: k, in: t9}"), ErrForm,
+			`enclosures.t3.in: not as a site file is written: "t9"`},
+		{"an enclosure in a place", enclosure("t3: {kind: k, in: r1}"), ErrForm, `"r1" is not in enclosures`},
+		{"an enclosure in itself", enclosure("t3: {kind: k, in: t3}"), ErrForm, "enclosures.t3.in"},
+		{"an enclosure in one that is in another", enclosure("t3: {kind: k, in: t1}\n  a: {kind: k, in: t3}"), ErrForm,
+			"enclosures.a.in: not as a site file is written: t3 is in t1 itself"},
+		{"an enclosure in another and at a place", enclosure("t3: {kind: k, in: t1, at: r1}"), ErrForm, "enclosures.t3.at"},
 		{"an address taken", enclosure(`"e{1..2}": {kind: k, at: r1, attach: "h:1"}`), ErrForm, `"h:1"`},
 		{"a BMC's address taken", enclosure(`"e{1..2}": {kind: k, at: r1, attach: "h:{1..2}", bmc: {redfish: "h:9"}}`), ErrForm,
 			`bmc.redfish: not as a site file is written: e1 has "h:9"`},
@@ -468,7 +547,10 @@ func FuzzRead(f *testing.F) {
 	f.Add([]byte(small + `links: [{a: t1/p0, b: t2/p1, width: 1}]`))
 	f.Add([]byte(small + `  "e{1,3..5}": {kind: k, at: "r1/{9,17,25,33}"}`))
 	f.Add([]byte(small + `  "e{1..2}": {kind: k, at: r1, vm: "vms/{3..4}.yaml"}`))
+	f.Add([]byte(small + `  "c{1..2}": {kind: k, in: "t{1..2}"}`))
 	f.Add([]byte(small + "---\n"))
+	f.Add([]byte(head + `kinds: {k: {platform: demo, releasesPerst: [{a: b}, {c: d}], perst: slot.perst, powered: {a: b},
+    ports: {p0: 2, p1: {width: 1}, p2: {width: 1, powered: [{a: b}]}}}}`))
 	f.Add([]byte(head + `kinds: {k: {platform: demo, ports: [p0, "host.cable.{1..2}"]}}`))
 	f.Add([]byte(wired))
 	f.Add([]byte(hall + racks))
@@ -497,6 +579,9 @@ func FuzzRead(f *testing.F) {
 			})
 			if !kind || !place || !sources || e.Need < 1 || e.Need > max(1, len(e.From)) {
 				t.Errorf("%s: %+v", name, e)
+			}
+			if outer, is := s.Enclosures[e.In]; e.In != "" && (!is || outer.In != "" || outer.At != e.At) {
+				t.Errorf("%s: %+v in %+v", name, e, outer)
 			}
 		}
 		for _, l := range s.Links {

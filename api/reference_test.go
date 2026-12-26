@@ -427,6 +427,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 	}{
 		{"GET", "/v0/openapi.json", ``, 200},
 		{"GET", "/v0/status", ``, 200},
+		{"GET", "/v0/site", ``, 200},
 		{"GET", "/v0/clock", ``, 200},
 		{"POST", "/v0/clock/scale", `{"scale": 2}`, 200}, {"POST", "/v0/clock/scale", `{"scale": "2"}`, 400},
 		{"GET", "/v0/controller/clocks", ``, 200},

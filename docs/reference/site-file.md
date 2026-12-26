@@ -72,13 +72,17 @@ in its [platform](#what-comes-from-the-roost), in the roost. A kind says what a 
 | `platform` | The platform that the nodes serve | Refused |
 | `bundle` | The bundle of that platform | None is named |
 | `feed` | The external feed of the hardware that AC is taken from | The one that its platform has. Without a roost: none is named |
-| `powered` | Machine keys, and the texts by which its node says that a port is ready for a link, as it is once there is power. For now it stands for all of its ports | Not shown |
+| `powered` | The [state](#states) in which a port is ready for a link, as it is once there is power. It stands for each port that has none of its own | Not shown |
 | `load` | The machine key of what it draws, in watts | Not shown |
-| `delivers` | Machine keys and the texts that say it delivers to a bus | It delivers whenever it has AC |
+| `delivers` | The [state](#states) in which it delivers to a bus | It delivers whenever it has AC |
 | `share` | The signal that takes what it [gives to its buses](../guides/operator.md#the-shares-of-a-bus), in watts, by tyto's name as `shelf.load`. Its platform has it with `input: true` | It is not told |
+| `releasesPerst` | Of one that [others sit in](#an-enclosure-in-another): the [state](#states) in which it holds none of these in reset | It is not known, and they are not told |
+| `perst` | Of one that sits in another: its choice that takes whether that one holds it in reset, by a part and a name, as `slot.perst`. Its values are `asserted` and `released` | It is not told |
 | `leaks` | A list of its leak detectors | It has none |
 | `flows` | A list of its components that are ok only while coolant flows, as a flow sensor. Each is made `critical` while a loop that serves the enclosure is `lost` or `isolated` | It is not told of its loops |
-| `ports` | Its components that can end a link: a list of them, as `["nv{0..1}", host.cable.Eth0]`, or a map with the width of each with the cable in, as `{"nv{0..1}": 4}` | It has none |
+| `ports` | Its components that can end a link: a list of them, as `["nv{0..1}", host.cable.Eth0]`, or a map with the width of each with the cable in, as `{"nv{0..1}": 4}`. Either all have a width or none, but for network cards | It has none |
+| `ports.width` | The width of a port that has more to say, as `{nv0: {width: 4, powered: ...}}` | As for a port in a list |
+| `ports.powered` | The [state](#states) in which this port is ready, in place of the `powered` of the kind | That of the kind |
 | `network` | Those of its `ports` that are of a network, by name | None is |
 | `network.of` | One of `networks` | Refused |
 | `network.technology` | That of its lanes, where it is not the network's: a card for HDR on switches for NDR. A cable has the lesser rate of its ends | The network's |
@@ -88,6 +92,23 @@ in its [platform](#what-comes-from-the-roost), in the roost. A kind says what a 
 | `network.number` | Its port number in InfiniBand, from 1 to 254: of a switch's port as `ibnetdiscover` has it, of an adapter's at its `device`. `parliament routes` [goes by it](../guides/routes-report.md#names) | Of a switch: taken from the name where that is safe, and the report says so. Of an adapter: 1 |
 | `network.device` | Of an adapter: the device that it is in the host's system, as `mlx5_0` | Not told: `parliament routes` knows the adapter only if it calls itself as the port here |
 | `passes` | Of a switch with ports of several planes: `true` if it passes traffic from one to another | Not told: a report has no figures |
+
+### States
+
+A state of a machine is a map of machine keys, each with the text that the node shows at it. All of them have to be so. Where
+there are several such states, it is a list of these maps, and one of them is enough. This is an enclosure whose uplinks are ready
+while its own system runs, and whose link to the server is so too in a mode in which no system runs:
+
+```yaml
+powered: {arm.boot-progress: OSRunning}
+ports:
+  "p{0..1}": {width: 4}
+  pf0: {width: 1, powered: [{arm.boot-progress: OSRunning}, {board.mode.active: through, arm.power: "on"}]}
+```
+
+A link needs both of its ends, so that of `pf0` also takes whatever the server shows of its own port.
+
+### The names of ports
 
 The name of a port is the start, or the whole, of the machine key by which its node shows it:
 
@@ -112,14 +133,15 @@ there what the kinds leave out, and compares what they say:
 | The `feed` | `power.sources`, those with `external: true` | It is the one there is | Has to be one of them |
 | The `ports` | `links`, with the `width` of each | A list has the widths of the links | A width has to be that of the link |
 | A network card, as `host.cable.Eth0` | `computers` alone: no platform says how many lanes a card has | In a list it has a width of 1 | The computer has to be there |
-| `powered`, `delivers`, `load` | `signals`, `components`, `computers` and their regions | They are not shown | The machine has to be able to hold the key, and the word where a key has a few |
+| `powered`, `delivers`, `releasesPerst`, `load` | `signals`, `components`, `computers` and their regions | They are not shown | The machine has to be able to hold the key, and the word where a key has a few |
 | The `share` | `signals` with `input: true` | It is not told | Has to be one of them |
+| The `perst` | `choices` of one of the `components` | It is not told | Has to be there, with the values `asserted` and `released` |
 | `leaks`, `flows` | `components` | It has none | Have to be there |
 | `network`, `passes` | Nothing: they are what the site is cabled for | | |
 
 A `hardware.yaml` may have a block `enclosure`, by which roost describes a machine towards its rack, as what powers it and what it
 delivers. **Parliament does not read that block yet**: write `powered`, `load`, `delivers`, `share`, `leaks` and `flows` into the
-kind. A tyto that was built with a roost from before that block refuses the file.
+kind.
 
 All that differs is told at once, and no node is started. `serve` and `run` have a roost wherever they start a node. `check`,
 `report`, `routes`, `lab` and `make` have it as an option, and without it nothing is compared. A file with a list of ports needs
@@ -158,7 +180,8 @@ A bus cannot feed an enclosure that it is fed by, directly or through others.
 | Key | Holds | Without it |
 |---|---|---|
 | `kind` | One of `kinds` | Refused |
-| `at` | Its position | Refused |
+| `at` | Its position | Refused, unless there is `in` |
+| `in` | The [enclosure that it sits in](#an-enclosure-in-another), in place of `at` | It is in none |
 | `feeds` | What powers it | It always has AC |
 | `feeds.from` | A list of feeds and buses | It always has AC |
 | `feeds.need` | How many of them must deliver for it to have AC | 1 |
@@ -169,6 +192,44 @@ A bus cannot feed an enclosure that it is fed by, directly or through others.
 | `bmc.redfish` | `host:port`, where the host may be a name | Refused, where `bmc` is there |
 | `bmc.ipmi` | The same for IPMI | It is not known |
 | `vm` | The file of settings, tyto's `--vm`, by which the node runs its host as a [virtual machine](../guides/operator.md#hosts-that-are-virtual-machines). A relative path starts at the site file's directory. Each has a file of its own, and none is for a node that is attached | The host is simulated |
+
+### An enclosure in another
+
+A computer in a slot of a server, with a BMC of its own, is an enclosure like any other. `in` names the one whose slot it is in:
+
+```yaml
+enclosures:
+  "server-{1..2}": {kind: server, at: "r1/{1..2}"}
+  "inner-{1..2}": {kind: inner, in: "server-{1..2}"}
+```
+
+It has the position of that one, and is out of it as long as that one is: a server that is pulled out takes along what is in it.
+Several may be in one. An enclosure that is in another has none in it.
+
+A server holds the slots in reset while it is off, by the line PERST of PCI Express. What is in one may go by that, as one
+that takes a power cycle only then:
+
+```yaml
+kinds:
+  server: {platform: example-server, releasesPerst: {host.power: "on"}}
+  inner: {platform: example-inner, perst: slot.perst}
+```
+
+The nodes of `inner` are told `asserted` until the server that they are in shows all of `releasesPerst`, and then `released`. This
+is a fact, `perst`, with an event and a place in the status. Some cases to know:
+
+- A server without AC, or one that is pulled out, has it `asserted`.
+- A server whose AC is back has it `asserted` until its node is read again, as it may be off by now.
+- If the node of the server is gone, what it said last stands, as the end of a simulator says nothing of the hardware. If AC fell
+  since, it is `asserted` until the node is back.
+- Until that node is read for the first time the fact is `unknown`, and nobody is told.
+- For a server that holds its slots for a part of its start, name the [states](#states) after that part.
+- A host that is asked to shut down is `powering-off` before it is `off`. For a server that holds its slots only once it is off,
+  name both: `releasesPerst: [{host.power: "on"}, {host.power: powering-off}]`.
+- What sits in the server is told some [time after it](../guides/operator.md#what-one-enclosure-does-to-another-and-when).
+
+All else that the two share is written as between any two: the power of the slot is one of `buses` that the server feeds, and a
+port of one that leads to the other is one of `links`.
 
 ## `links`
 

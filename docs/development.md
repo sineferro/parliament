@@ -34,7 +34,7 @@ whole paths. Without them these tests are skipped, which `make test` and `make c
 alone they fail. `make real` runs all tests with them, one package at a time:
 
 ```sh
-git clone --depth 1 --branch v0.10.0 https://github.com/sineferro/tyto ../tyto
+git clone --depth 1 --branch v0.11.0 https://github.com/sineferro/tyto ../tyto
 go build -C ../tyto -o ../bin/tyto .
 make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath ../tyto/testing/roost)"
 ```
@@ -98,8 +98,8 @@ first line. What may change under it:
 meant, add a directory, and never change one that a release had:
 
 ```sh
-cp -r snapshot/testdata/saved/01 snapshot/testdata/saved/02
-rm snapshot/testdata/saved/02/snapshot snapshot/testdata/saved/02/kept   # and add to site.yaml what is new in a site
+cp -r snapshot/testdata/saved/02 snapshot/testdata/saved/03
+rm snapshot/testdata/saved/03/snapshot snapshot/testdata/saved/03/kept   # and add to site.yaml what is new in a site
 go test ./snapshot -run '^TestSavedFiles$' -update                       # writes the files that are missing
 ```
 
@@ -117,14 +117,26 @@ and those with real nodes (`unit.yml`), the race run (`race.yml`), and the build
 (`build.yml`). On a pull request the job `full suite` (`full.yml`) passes only when all of them do.
 
 A release starts with a pushed tag, `vX.Y.Z`. `release.yml` runs no test again. It refuses a commit that is not on `main`, that
-has not passed all four there, or whose `go.mod` replaces a module. It builds the programs and the images with their sources, and
-puts the programs, an SBOM for each, the licences, the checksums and the digests of the images (`IMAGES.txt`) on a draft release,
-which is then published by hand. Before the first one is, pull both images without a login: GitHub may make a new package private
-beside a public repository. The SBOMs are made by a program of others, in a job that can write nothing, and the draft takes only
-programs with the checksums of the job that built them. No image gets the name `latest`. A run that failed can be run again: it
-replaces the draft that it left. A tag such as `vX.Y.Z-rc.1` rehearses all of it. Before anything gets the tag's name,
-`release.yml` asks whether the tag was moved or its release is published, and then it puts out nothing more, also when one job is
-run again later. Do not move a tag after that either: the draft and the images are of the commit that the tag was at.
+has not passed all four there, or whose `go.mod` replaces a module, and a tag that was moved or whose release is published. It
+puts the programs, an SBOM for each, the licences and the checksums on a draft release, which is then published by hand. The SBOMs
+are made by a program of others, in a job that can write nothing, and the draft takes only programs with the checksums of the job
+that built them. It builds both images and gathers their sources too and pushes nothing, so that what can fail in that fails
+before there is a draft. A run that failed can be run again: it replaces the draft that it left. Do not move a tag after that
+either: the draft is of the commit that the tag was at. A tag such as `vX.Y.Z-rc.1` rehearses it on a draft that is marked as a
+pre-release. Publish that draft too to rehearse the images.
+
+When the release is published, `container.yml` builds the images `parliament` and `parliament-relay` from the tag and the
+release's own program, checks them, and pushes them to `ghcr.io/sineferro` under the release's tag, and before each the source of
+what is in it, under the same tag with `-source` after it. `scripts/release-image.sh` does that. The workflow then attests each
+image, which GitHub keeps, and puts `latest` on the digests of both if GitHub calls that release the latest: so not for a
+pre-release, nor for a repair of an older line, which is published with "Set as the latest release" cleared. The sources get no
+`latest`. A release's image is pushed once. Run the workflow by hand, on `main`, for a release that has none, or whose run failed:
+an image that is there is left as it is, and only what is missing is done. `scripts/image-names.sh` decides that, and
+`scripts/test-image-names.sh`, which runs with the lint, tries it. Nothing else pushes an image, and nothing of ours relies on
+`latest`: the files that `parliament lab` writes name a release.
+
+After a release is published, pull both images without a login. No workflow does it, and GitHub may make a new package private
+beside a public repository.
 
 `make dist` builds the same programs into `local/dist`. `scripts/check-release-binary.sh` checks each: that it links only the
 modules of `scripts/release-modules.txt`, and says its version. A new module gets its line there.
