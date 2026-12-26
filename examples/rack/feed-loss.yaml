@@ -1,0 +1,24 @@
+# One feed goes, and its shelf with it. The other shelf holds the busbar, so nothing else notices. Then the output of that shelf
+# is turned off over Redfish, and the rack is dark.
+apiVersion: parliament/v0
+kind: Scenario
+steps:
+  - {name: faster, clock-scale: {scale: 10}}
+  - name: first-feed
+    facts-feed: {feed: whip-1, on: false}
+  - wait: {limit: 10m, machine: {enclosure: shelf-1, keys: {node.power: ac-off}}}
+  - {name: shelf-dark, no-answer: {enclosure: shelf-1}}
+  - name: rack-stays-up
+    wait: {limit: 10m, status: {/facts/buses/busbar/up: true, "/facts/enclosures/tray-{1..4}/ac": true}}
+  - request: {enclosure: "tray-{1..4}", path: /redfish/v1/Systems/1, expect: {at: {/PowerState: "On"}}}
+  - wait: {limit: 10m, links: {"sw-1/p{0..7}": up, "sw-2/p{0..7}": up}}
+  - name: second-output
+    request:
+      {enclosure: shelf-2, method: POST, path: /redfish/v1/Systems/1/Actions/ComputerSystem.Reset, body: {ResetType: ForceOff}}
+  - name: rack-dark
+    wait: {limit: 10m, machine: {enclosure: "tray-{1..4}", keys: {node.power: ac-off}}}
+  - name: shelf-shows-it
+    request:
+      enclosure: shelf-2
+      path: /redfish/v1/PowerEquipment/PowerShelves/1/Outlets/1
+      expect: {at: {/PowerState: "Off", /PowerWatts/Reading: 50}}

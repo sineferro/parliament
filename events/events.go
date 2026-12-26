@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+// Package events is the one list of what happened in a site, numbered as parliament learnt of it.
+package events
+
+import (
+	"time"
+
+	"github.com/sineferro/parliament/duration"
+)
+
+// Event is one thing that happened. At is site time, which may be off by Within to either side, which the Log rounds up.
+type Event struct {
+	Seq       uint64            `json:"seq" doc:"Its number in the run."`
+	At        time.Time         `json:"at" doc:"When it happened, in site time."`
+	Within    duration.Duration `json:"within" doc:"How far 'at' may be off, to either side."`
+	Kind      string            `json:"kind" doc:"What happened."`
+	Enclosure string            `json:"enclosure,omitempty" doc:"The enclosure that it is of, unless it is of the whole site."`
+	Source    Source            `json:"source,omitzero" doc:"Where the node has it, for a change that a node told of."`
+	Key       string            `json:"key,omitempty" doc:"A machine's key, a shared fact as 'feed/whip-1', or as the kind says."`
+	Value     string            `json:"value,omitempty" doc:"What that has become, or what the kind says."`
+	// How the cable of a link is not in order, where the key is a link's: the port that its plug is in or on its way to, the part
+	// of the frames that is lost each way, and how long they take each way.
+	To    string            `json:"to,omitzero" doc:"Of a link: the port that its plug is in, or is on its way to, if not 'b'."`
+	Loss  float64           `json:"loss,omitzero" doc:"Of a link: the part of the frames that is lost, each way."`
+	Delay duration.Duration `json:"delay,omitzero" doc:"Of a link: how long a frame takes, each way."`
+
+	Error string `json:"error,omitempty" doc:"What went wrong, for people. It is no fixed text."`
+	ActID int    `json:"actId,omitzero" doc:"The number of the act that made it, where that had to wait."`
+}
+
+// Source is where a node numbered the change: the run of the node, the machine's life in it, and the number in that.
+type Source struct {
+	Incarnation int    `json:"incarnation" doc:"Which start of the enclosure's node by parliament it was."`
+	Life        int    `json:"life" doc:"The machine's life in the run of the node."`
+	Seq         uint64 `json:"seq" doc:"The number that the node gave the change."`
+}
+
+// The kinds of an Event. Kinds says what each is.
+const (
+	Fact         = "fact"
+	Change       = "change"
+	Reasserted   = "reasserted"
+	Late         = "late"
+	Missed       = "missed"
+	Refused      = "refused"
+	Gap          = "gap"
+	Lost         = "lost"
+	Back         = "back"
+	ForeignScale = "foreign-scale"
+	Contested    = "contested"
+	Operator     = "operator"
+	Restored     = "restored"
+
+	Resumed      = "resumed"
+	CutShort     = "cut-short"
+	HalfRestored = "half-restored"
+	Dropped      = "dropped"
+	NewRun       = "new-run"
+	NodeFailed   = "node-failed"
+	Accepted     = "accepted"
+
+	Network        = "network"
+	NetworkFailed  = "network-failed"
+	NetworkTrouble = "network-trouble"
+	NetworkFault   = "network-fault"
+	NetworkRefused = "network-refused"
+)
+
+// Kinds is every kind of an Event, and what it says to a reader of the operator API.
+var Kinds = map[string]string{
+	Fact: "A shared fact changed.",
+	Change: "A key of a node's machine changed that the site goes by: one that its kind in the site file names in `powered`, " +
+		"`load`, `delivers` or `share`, or that of its feed, of a port with a link or of a leak detector. No other key gives " +
+		"one. The read `machine-changes` of `operator` has all keys.",
+	Reasserted:   "A node was not as it should be, and was told again.",
+	Late:         "A node did a shared act after its instant. The value is how much after, as `120ms`.",
+	Missed:       "A node gave no answer to a shared act or to a change of the scale.",
+	Refused:      "A node refused or failed a shared act or the scale.",
+	Gap:          "Changes of a node were lost.",
+	Lost:         "A node stopped answering. The value is `exited` where it ended, or `token-refused` for its token.",
+	Back:         "A node answers again. The value is `new-run` or `new-life` where it began one.",
+	ForeignScale: "Somebody else changed the scale of a node.",
+	Contested: "A key of a node was put right 10 times within 10 s of real time, as where another parliament has the node too. " +
+		"It is told once in a run of the node, and what is put right again in that node is from then on at most once a second.",
+	Operator: "A node was given an act of its own API, whose operation id is the key. The value is why not, or empty.",
+	Restored: "The site became a snapshot. The value is the doubts of that, with a space between two.",
+
+	Resumed:      "The site goes on from what an earlier run kept. The value is as that of `restored`.",
+	CutShort:     "That earlier run was killed, or ended before it knew what the nodes made of an act.",
+	HalfRestored: "That earlier run ended with the site half restored.",
+	Dropped:      "An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.",
+	NewRun:       "A node began a new run that nobody asked for, so what tools had done to it is lost.",
+	NodeFailed: "Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, " +
+		"and the value how many, or the key is `new-life`.",
+	Network: "A network that runs inside is in another phase, which is the value. The key is its name.",
+	NetworkFailed: "A network that runs inside failed, or for another reason than before. The key is its name, the value why, " +
+		"in the words of `reason` in the status, and `error` has it for people.",
+	NetworkTrouble: "Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is " +
+		"over. The key is its name, and `error` has it for people.",
+	NetworkFault: "A fault of a network that runs inside is there, which is `on`, or gone, which is `off`. The key is the " +
+		"network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.",
+	NetworkRefused: "A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that " +
+		"of `network-fault`, and the value why.",
+	Accepted: "An operator took the site as it is. The value is the doubts that this ended.",
+}

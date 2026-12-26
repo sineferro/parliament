@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package serve
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/sineferro/parliament/fabrics"
+	"github.com/sineferro/parliament/internal/loopback"
+	"github.com/sineferro/parliament/site"
+)
+
+// inside is a driven site with a network inside, of the cable between its two trays. They are of two kinds here, as a kind says
+// what its port is in the network.
+func inside(t *testing.T, technology, networks string, joins site.Joins) Config {
+	t.Helper()
+	cfg := drivenSite(t)
+	s := cfg.Fleet.Site
+	s.Networks = map[string]site.Network{"net": {Technology: technology}}
+	other := s.Kinds["tray"]
+	for name, joins := range map[string]site.Joins{"tray": "", "other": joins} {
+		k := other
+		k.Network = map[string]site.Port{"card1": {Network: "net", Technology: technology, Joins: joins, Plane: 1}}
+		s.Kinds[name] = k
+	}
+	e := s.Enclosures["n-1"]
+	e.Kind = "other"
+	s.Enclosures["n-1"] = e
+	file := filepath.Join(filepath.Dir(cfg.Fleet.Dir), "networks.yaml")
+	text := "apiVersion: parliament/v0\nkind: Networks\nnetworks: {net: " + networks + "}\n"
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if cfg.Networks, err = fabrics.ReadConfig(file, "site.yaml", s, false); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+type networksOf struct {
+	Networks map[string]struct {
+		Phase, Reason, Error, NMXC string
+		Faults                     []struct{ Kind, Of string }
+	}
+	Why []string
+}
+
+func (d *driver) networks() (n networksOf) {
+	d.Helper()
+	if code := d.call("GET", "status", "", &n); code != 200 {
+		d.Fatalf("the status answered %d", code)
+	}
+	return n
+}
+
+// event waits for one of a kind and a key after a number.
+func (d *driver) event(after uint64, kind, key, value string) {
+	d.Helper()
+	d.until(kind+" "+key+" "+value, after, 1, func(e told) bool { return e.Kind == kind && e.Key == key && e.Value == value })
+}
+
+// nvlinked takes the port of its API again and again.
+var nvlinked = `{nvlink: {gpuPort: '^card(\d)$', nmxc: {listen: "` + loopback.Own() + `:0"}}}`
+
+const apiDown = `{"network": "net", "kind": "api-down", "on": `
+
+// TestNetworksInside has them in the state, the changes, the acts and the snapshots of a site, over the next run too.
+func TestNetworksInside(t *testing.T) {
+	cfg := inside(t, "NVLink", nvlinked, site.JoinsAny)
+	d := drive(t, cfg)
+	d.event(0, "network", "net", "up")
+	if was := d.networks(); was.Networks["net"].NMXC == "" || slices.Contains(was.Why, "network-failed") {
+		t.Errorf("the status has %+v", was)
+	}
+	if code := d.call("POST", "networks/start", `{"network": "net"}`, nil); code != 204 {
+		t.Errorf("a restart of one that is up answered %d", code)
+	}
+	var not struct{ Reason string }
+	if code := d.call("POST", "networks/start", `{"network": "wan"}`, &not); code != 400 || not.Reason != "invalid" {
+		t.Errorf("a restart of none answered %d %s", code, not.Reason)
+	}
+	if d.act("networks/fault", apiDown+"true}"); len(d.networks().Networks["net"].Faults) != 1 {
+		t.Error("the fault is not there")
+	}
+	d.act("schedule/add", `{"act": "networks-fault", "body": `+apiDown+`false}, "after": "1h"}`)
+	file := `{"file": "` + filepath.Join(filepath.Dir(cfg.Fleet.Dir), "snap") + `"}`
+	if code := d.call("POST", "snapshot", file, nil); code != 200 {
+		t.Fatalf("a snapshot answered %d", code)
+	}
+	faulty := d.networks().Networks["net"].Faults
+
+	d.act("networks/fault", apiDown+"false}")
+	if code := d.call("POST", "restore", file, nil); code != 200 {
+		t.Fatalf("a restore answered %d", code)
+	}
+	if got := d.networks().Networks["net"].Faults; !reflect.DeepEqual(got, faulty) {
+		t.Errorf("restored, the faults are %+v", got)
+	}
+
+	d.stop()
+	cfg.From = filepath.Join(filepath.Dir(cfg.Fleet.Dir), "snap")
+	d = drive(t, cfg)
+	d.event(0, "network-fault", "net/api-down", "on")
+	if got := d.schedule().Entries; len(got) != 1 {
+		t.Errorf("in the next run there wait %+v", got)
+	}
+
+	// A site without the networks does not take it.
+	d.stop()
+	cfg.From, cfg.Networks = "", nil
+	d = drive(t, cfg)
+	var no struct{ Reason string }
+	if code := d.call("POST", "restore", file, &no); code != 409 || no.Reason != "other-networks" {
+		t.Errorf("a site without networks answered %d %s", code, no.Reason)
+	}
+	if n := d.networks(); n.Networks == nil || len(n.Networks) != 0 {
+		t.Errorf("a site without networks has %+v", n.Networks)
+	}
+	if code := d.call("POST", "networks/start", `{"network": "net"}`, &not); code != 400 {
+		t.Errorf("a restart without networks answered %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Fleet.Dir, "networks")); err != nil {
+		t.Errorf("what the networks had was not kept: %v", err)
+	}
+	d.stop()
+	cfg.Fresh = true
+	drive(t, cfg)
+	if _, err := os.Stat(filepath.Join(cfg.Fleet.Dir, "networks")); !os.IsNotExist(err) {
+		t.Errorf("the site is anew, and its networks' files are there: %v", err)
+	}
+}
+
+func TestANetworkInsideFails(t *testing.T) {
+	d := drive(t, inside(t, "Ethernet 25", `{ethernet: {taps: ["n-1/card1=no-such-tap"]}}`, ""))
+	d.until("the network without its tap fails", 0, 1, func(e told) bool {
+		return e.Kind == "network-failed" && e.Key == "net" && e.Value == "not-started" && e.Error != ""
+	})
+	was := d.networks()
+	if n := was.Networks["net"]; n.Phase != "failed" || n.Reason != "not-started" || n.Error == "" ||
+		!slices.Contains(was.Why, "network-failed") {
+		t.Errorf("the status has %+v", was)
+	}
+}

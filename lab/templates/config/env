@@ -1,0 +1,20 @@
+# read by the scripts of the image
+NAME={{.Name}}
+BRIDGE={{.Address}}
+{{if .HandsOut}}DHCP=yes
+{{end}}GATEWAY={{if .Namespace}}{{.Gateway}}{{end}}
+{{if .Group}}GROUP={{.Group}}
+{{end}}{{if and .Grouped (not .Group)}}APART=yes
+{{end}}NAMED={{if .Network}}yes{{end}}
+SYSTEM={{if .System}}yes{{end}}
+DISK={{.Disk}}
+KVM={{if .KVM}}yes{{end}}
+POWERED={{if .Powered}}yes{{end}}
+{{- if .Uplink}}
+UPLINK={{.Uplink}}
+{{- else if .Switches}}
+SWITCHES={{.Switches}}
+{{- end}}
+{{- if .Relay}}
+SERVER={{.Relay}}.svc
+{{- end}}

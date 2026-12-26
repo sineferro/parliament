@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package reconcile
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/facts"
+)
+
+// settle tells the log of changed facts and works out what the nodes should hold now. What is new in that is due to its node, to
+// one that is lost once it is back. by is the act that all this is of, 0 for none that had to wait. It requires k.mu.
+func (k *Keeper) settle(changes []facts.Change, when instant, by int) {
+	k.settleBy(changes, func(facts.Change) instant { return when }, by)
+}
+
+// settleReadings does what settle does for the readings by which enclosures deliver, or do not any more. Each is work for the
+// whole site, and where a feed goes off there is one for each of its shelves, so all that came by now are settled as one. Run
+// calls it once there is one, and so does whoever needs the facts as they are. It requires k.mu.
+func (k *Keeper) settleReadings() {
+	if len(k.news) == 0 {
+		return
+	}
+	news := k.news
+	k.news = map[string]instant{}
+	k.settleBy(k.model.Settle(), func(c facts.Change) instant {
+		var mine []instant
+		for _, enclosure := range k.needs(c) {
+			if when, is := news[enclosure]; is {
+				mine = append(mine, when)
+			}
+		}
+		if mine == nil {
+			mine = slices.Collect(maps.Values(news))
+		}
+		return slices.MaxFunc(mine, func(a, b instant) int { return a.at.Compare(b.at) })
+	}, 0)
+}
+
+// settleBy is settle, where when says of which reading or act a change is. It requires k.mu.
+func (k *Keeper) settleBy(changes []facts.Change, when func(facts.Change) instant, by int) {
+	touched := k.model.Touched()
+	if len(changes) == 0 && len(touched) == 0 {
+		return
+	}
+	if len(changes) > 0 {
+		evs := make([]events.Event, len(changes))
+		for i, c := range changes {
+			t := k.dated(c, when(c))
+			evs[i] = events.Event{At: t.at, Within: duration.Duration(t.within), Kind: events.Fact,
+				Enclosure: c.Enclosure, Key: c.Key, Value: c.Value, To: c.To, Loss: c.Loss, Delay: c.Delay, ActID: by}
+		}
+		k.log.Append(evs...)
+	}
+	poke(k.dirt)
+	k.recable()
+	for _, name := range touched {
+		before := k.wants[name]
+		k.wants[name] = k.targets(name)
+		n := k.nodes[name]
+		if n == nil || !n.known {
+			continue
+		}
+		for key, t := range k.wants[name] {
+			if before[key] != t {
+				n.errand(key).retarget(by)
+				n.calm = 0
+				k.unsent = true
+			}
+		}
+	}
+	poke(k.stir)
+}
+
+// needs is the enclosures whose readings a bus, a link, the AC of an enclosure or what a feed or bus gives hangs on, nil for any
+// other fact. It requires k.mu.
+func (k *Keeper) needs(c facts.Change) []string {
+	if link, is := strings.CutPrefix(c.Key, facts.KeyLink); is {
+		var all []string
+		for _, end := range k.model.Ends(link) {
+			all = append(append(all, end), k.sources[end]...)
+		}
+		return all
+	}
+	if c.Key == facts.KeyAC {
+		return k.sources[c.Enclosure]
+	}
+	return k.sources[c.Key]
+}
+
+// instant is one of site time that may be off by within.
+type instant struct {
+	at     time.Time
+	within time.Duration
+}
+
+// dated is when a fact changed, where when is the instant of the reading that showed it. Nodes are read one after another, so
+// what needs several of them may be shown by one that was not the last to come on. It requires k.mu.
+func (k *Keeper) dated(c facts.Change, when instant) instant {
+	if c.Value != "up" && c.Value != "on" {
+		return when
+	}
+	for _, enclosure := range k.needs(c) {
+		if t := k.powerAt[enclosure]; t.at.After(when.at) {
+			when = t
+		}
+	}
+	return when
+}
+
+func (k *Keeper) targets(enclosure string) map[string]target {
+	return targets(k.site.Kinds[k.site.Enclosures[enclosure].Kind], k.model.Want(enclosure))
+}
+
+// learn gives the model what the node holds. What follows is told by Run, to every node at one instant. It requires k.mu.
+func (k *Keeper) learn(n *node, when instant) {
+	holds := k.readingOf(n)
+	kind := k.site.Kinds[k.site.Enclosures[n.enclosure].Kind]
+	differs := func(texts map[string]string) bool {
+		for key := range texts {
+			if holds[key] != n.modelled[key] {
+				return true
+			}
+		}
+		return false
+	}
+	delivers := differs(kind.Delivers)
+	if _, again := k.news[n.enclosure]; delivers && again {
+		k.settleReadings() // or what it said before would never have been
+	}
+	if delivers || differs(kind.Powered) {
+		k.powerAt[n.enclosure] = when
+		poke(k.dirt)
+		k.recable()
+	}
+	n.modelled = holds
+	changes, _ := k.model.Read(n.enclosure, holds) // the site has it
+	k.settle(changes, when, 0)
+	if delivers {
+		k.news[n.enclosure] = when
+		poke(k.stir)
+	}
+}
+
+// readingOf is what the model is to know of a node.
+func (k *Keeper) readingOf(n *node) facts.Reading {
+	holds := facts.Reading{}
+	for _, key := range k.keys[n.enclosure] {
+		if v, ok := n.state[key]; ok && v.Validity == "" {
+			holds[key] = v.Text
+		}
+	}
+	return holds
+}
+
+// drop requires k.mu.
+func (k *Keeper) drop(enclosure string, now time.Time) {
+	poke(k.dirt)
+	k.recable()
+	changes, _ := k.model.Drop(enclosure) // the site has it
+	k.settle(changes, instant{at: now}, 0)
+}

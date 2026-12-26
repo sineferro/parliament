@@ -1,0 +1,90 @@
+# Who reaches the pod, and what it reaches. The ports are the pod's own, behind the Services. Policies add up, so one more in an
+# overlay lets others in, and none can take away from this one. The cluster's network has to enforce them
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{yaml .Name}}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: {{yaml .Name}}}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from: [{podSelector: {}}]
+    ports:
+    - {protocol: TCP, port: 7443}
+{{- if .Main.BMCs}}
+    - {protocol: TCP, port: 10001, endPort: {{.Main.LastBMC}}}
+    - {protocol: UDP, port: 10001, endPort: {{.Main.LastBMC}}}
+{{- end}}
+{{- range .Forwards}}
+    - {protocol: TCP, port: {{.First}}, endPort: {{.Last}}}
+{{- end}}
+{{- if .Main.Relay}}
+  # the provisioner: its answers to the relay, and its way to the BMCs
+  - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{yaml .Main.RelayNamespace}}}}}]
+    ports:
+    - {protocol: UDP, port: 67}
+{{- if .Main.BMCs}}
+    - {protocol: TCP, port: 10001, endPort: {{.Main.LastBMC}}}
+    - {protocol: UDP, port: 10001, endPort: {{.Main.LastBMC}}}
+{{- end}}
+{{- end}}
+{{- if and .Grouped .Ethernet}}
+  # the frames of the groups' machines
+  - from: [{podSelector: {matchLabels: {app.kubernetes.io/part-of: {{yaml .Name}}}}}]
+    ports: [{protocol: UDP, port: 8433}]
+{{- end}}
+  egress:
+  # the cluster's DNS. Where that is a cache on each node, an overlay allows the address of it
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {k8s-app: kube-dns}}
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+{{- if .Grouped}}
+  # tyto's operator API in the groups
+  - to: [{podSelector: {matchLabels: {app.kubernetes.io/part-of: {{yaml .Name}}}}}]
+    ports: [{protocol: TCP, port: 15001, endPort: {{.LastOperator}}}]
+{{- end}}
+{{- if .Namespace}}
+  - to: [{podSelector: {}}]
+{{- end}}
+{{- if .Main.Relay}}
+  # DHCP, TFTP, HTTP, and whatever else it serves its images by
+  - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{yaml .Main.RelayNamespace}}}}}]
+{{- end}}
+{{- if .Internet}}
+  # all but what is private, which keeps the cluster's own ranges and a cloud's metadata out of reach. Pods, Services or
+  # nodes with public addresses would have to be excepted too
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+{{- end}}
+{{- if .Grouped}}
+---
+# The groups: their BMCs as those above, their operator API for parliament alone, and nothing that they reach but the switches
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{.Name}}-groups}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/part-of: {{yaml .Name}}}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: {{yaml .Name}}}}}]
+    ports: [{protocol: TCP, port: 15001, endPort: {{.LastOperator}}}]
+  - from:
+    - podSelector: {}
+{{- if .Main.Relay}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{yaml .Main.RelayNamespace}}}}
+{{- end}}
+    ports:
+    - {protocol: TCP, port: 10001, endPort: {{.LastBMC}}}
+    - {protocol: UDP, port: 10001, endPort: {{.LastBMC}}}
+{{- if .Ethernet}}
+  egress:
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {k8s-app: kube-dns}}
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: {{yaml .Name}}}}}]
+    ports: [{protocol: UDP, port: 8433}]
+{{- end}}
+{{- end}}

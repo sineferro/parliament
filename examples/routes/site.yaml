@@ -1,0 +1,38 @@
+# Eight hosts on two leaves and two spines of InfiniBand, 1:1: two cables from each leaf to each spine.
+#
+#   parliament routes examples/routes/whole --site examples/routes/site.yaml
+#
+# whole and cut are what OpenSM made of it on ibsim, a simulated fabric. Nothing here is of a real one.
+apiVersion: parliament/v0
+kind: Site
+networks:
+  compute: {technology: NDR, shape: fat-tree, blocking: "1:1"}
+places:
+  hall: {kind: hall}
+kinds:
+  # The platforms are made up: a report starts no node. By number and device a report on the routes knows the ports.
+  host:
+    platform: demo-host
+    ports: {hca0: 4}
+    network: {hca0: {of: compute, rail: none, device: mlx5_0}}
+  switch:
+    platform: demo-switch
+    ports: {"p{1..8}": 4}
+    network:
+      "p{1..4}": {of: compute, joins: hosts, number: "{1..4}"}
+      "p{5..8}": {of: compute, joins: switches, number: "{5..8}"}
+  spine:
+    platform: demo-switch
+    ports: {"p{1..4}": 4}
+    network: {"p{1..4}": {of: compute, joins: switches, number: "{1..4}"}}
+enclosures:
+  "host-{1..8}": {kind: host, at: hall}
+  "leaf-{1..2}": {kind: switch, at: hall, level: 1}
+  "spine-{1..2}": {kind: spine, at: hall, level: 2}
+links:
+  - {a: "host-{1..4}/hca0", b: "leaf-1/p{1..4}"}
+  - {a: "host-{5..8}/hca0", b: "leaf-2/p{1..4}"}
+  - {a: "leaf-1/p{5..6}", b: "spine-1/p{1..2}", path: "up-1-{1..2}"}
+  - {a: "leaf-1/p{7..8}", b: "spine-2/p{1..2}", path: "up-1-{3..4}"}
+  - {a: "leaf-2/p{5..6}", b: "spine-1/p{3..4}", path: "up-2-{1..2}"}
+  - {a: "leaf-2/p{7..8}", b: "spine-2/p{3..4}", path: "up-2-{3..4}"}

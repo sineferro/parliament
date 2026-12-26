@@ -1,0 +1,4 @@
+# for flightpath: the tap of each machine that runs here
+{{- range .Machines}}
+--tap {{.Name}}/{{.Card}}=port{{.Machine}}
+{{- end}}

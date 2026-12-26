@@ -1,0 +1,4 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+# each machine: its name, the address that it begins with, the port of its BMC, and its key in the map of rules.nft
+r1-tray-01 10.77.0.2 10001 20001
+r1-tray-02 10.77.0.3 10002 20002

@@ -1,0 +1,28 @@
+{{if not .Group -}}
+# for ip -batch: the bridge of the machines, the tap of each, and the lab's own address among them
+link add lab0 type bridge
+{{- end}}
+{{- if .Group -}}
+# for ip -batch: a small bridge joins each machine's tap to the one whose frames go to the switches
+{{- else if .Ethernet}}
+# lab0 is where the uplink of the switches leads, by the tap up0. A small bridge joins each machine's tap to that of its
+# switch's port. It passes LLDP, which lab0 keeps, and the kernel is not to speak on it
+tuntap add dev up0 mode tap user 1000
+link set up0 master lab0 up
+{{- end}}
+{{- range .Machines}}
+tuntap add dev tap{{.Machine}} mode tap user 1000
+{{- if $.Ethernet}}
+tuntap add dev port{{.Machine}} mode tap user 1000
+link add wire{{.Machine}} type bridge mcast_snooping 0 group_fwd_mask 0x4000
+link set tap{{.Machine}} mtu 9000 arp off addrgenmode none
+link set port{{.Machine}} mtu 9000 arp off addrgenmode none
+link set wire{{.Machine}} mtu 9000 arp off addrgenmode none
+link set tap{{.Machine}} master wire{{.Machine}} up
+link set port{{.Machine}} master wire{{.Machine}} up
+link set wire{{.Machine}} up
+{{- else}}
+link set tap{{.Machine}} master lab0 up
+{{- end}}
+{{- end}}
+{{if not .Group}}address add {{.Address}} dev lab0{{end}}

@@ -1,0 +1,14 @@
+# Modules the release binary may link, one path per line. A module not listed fails the release.
+github.com/danielgtaylor/huma/v2
+github.com/sineferro/flightpath
+github.com/sineferro/roost
+github.com/spf13/cobra
+github.com/spf13/pflag
+go.yaml.in/yaml/v3
+golang.org/x/crypto
+golang.org/x/net
+golang.org/x/sys
+golang.org/x/text
+google.golang.org/genproto/googleapis/rpc
+google.golang.org/grpc
+google.golang.org/protobuf

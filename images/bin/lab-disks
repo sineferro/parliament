@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# A disk with the image's system for each machine that has none, and at its end the seed that cloud-init reads. A script, as it
+# is made of the programs that know partitions, FAT and qcow2, and of what only the pod knows: its search domains
+set -eu
+. /etc/lab/env
+[ -n "$SYSTEM" ] || exit 0
+grep -v '^#' /etc/lab/machines | while read -r name address _; do
+  dir=/data/vms/$name/node-1
+  disk=$dir/disk0.raw
+  [ ! -e "$disk" ] || continue
+  (umask 077 && mkdir -p "$dir")
+  seed=$(mktemp -d)
+  printf 'instance-id: "%s"\nlocal-hostname: "%s"\n' "$name" "$name" > "$seed/meta-data"
+  # the platform has two cards, and the first is the one with a tap
+  printf 'version: 2\nethernets:\n  lab:\n    match: {name: "%s"}\n' "${GUEST_NIC:-enp0s16f0}" > "$seed/network-config"
+  if [ -n "${DHCP:-}" ]; then
+    echo '    dhcp4: true' >> "$seed/network-config"
+  else
+    echo "    addresses: [$address/${BRIDGE#*/}]" >> "$seed/network-config"
+  fi
+  if [ -n "$GATEWAY" ]; then
+    # without a search domain below it a guest takes .local, and so cluster.local, for mDNS and asks no server
+    search=$(awk '$1 == "search" {$1 = ""; print}' /etc/resolv.conf | xargs | sed 's/ /, /g')
+    if [ -n "${DHCP:-}" ]; then
+      echo "    nameservers: {search: [$search]}"
+    else
+      printf '    routes: [{to: default, via: %s}]\n    nameservers: {addresses: [%s], search: [%s]}\n' \
+        "$GATEWAY" "$GATEWAY" "$search"
+    fi >> "$seed/network-config"
+  fi
+  mformat -C -T 8192 -v CIDATA -i "$seed/image" ::
+  mcopy -i "$seed/image" "$seed/meta-data" "$seed/network-config" /run/secrets/user-data ::
+
+  # under another name until it is whole
+  qemu-img convert -O raw /guest/disk.img "$disk.new"
+  truncate -s "${DISK}M" "$disk.new"
+  start=$((DISK * 2048 - 10240))
+  sfdisk -q --relocate gpt-bak-std "$disk.new"
+  printf '%s,8192,L\n' "$start" | sfdisk -q --append "$disk.new"
+  dd if="$seed/image" of="$disk.new" bs=512 seek="$start" conv=notrunc status=none
+  mv "$disk.new" "$disk"
+  rm -r "$seed"
+  echo "lab-disks: $name has a new disk"
+done

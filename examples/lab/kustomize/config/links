@@ -1,0 +1,8 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+# for ip -batch: the bridge of the machines, the tap of each, and the lab's own address among them
+link add lab0 type bridge
+tuntap add dev tap1 mode tap user 1000
+link set tap1 master lab0 up
+tuntap add dev tap2 mode tap user 1000
+link set tap2 master lab0 up
+address add 10.77.0.1/24 dev lab0

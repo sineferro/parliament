@@ -1,0 +1,18 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+# The lab lab: 1 x 4 trays, 2 of them with a virtual machine.
+# It wants two Secrets in its namespace, both the user's to make: lab, with the keys accounts, token and user-data, and
+# lab-tls, of type kubernetes.io/tls, for lab.NAMESPACE.svc
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [statefulset.yaml, services.yaml, policy.yaml]
+configMapGenerator:
+- name: lab-config
+  files:
+  - config/env
+  - config/links
+  - config/machines
+  - config/rules.nft
+  - config/dhcp.conf
+  - config/site.yaml
+  - config/vm-r1-tray-01.yaml
+  - config/vm-r1-tray-02.yaml

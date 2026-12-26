@@ -1,0 +1,5 @@
+# The NVLink of the rack, as NMX-C at its first switch. The README adds InfiniBand, which needs programs of others.
+apiVersion: parliament/v0
+kind: Networks
+networks:
+  nvl: {nvlink: {}}

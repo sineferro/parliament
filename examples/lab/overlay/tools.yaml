@@ -1,0 +1,15 @@
+# the pods `app: tool` of the namespace `tools`, to the BMCs and the machines' SSH
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-tools}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: lab}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+      podSelector: {matchLabels: {app: tool}}
+    ports:
+    - {protocol: TCP, port: 10001, endPort: 10004}
+    - {protocol: UDP, port: 10001, endPort: 10004}
+    - {protocol: TCP, port: 20001, endPort: 20002}

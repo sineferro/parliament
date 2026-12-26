@@ -1,0 +1,23 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+# Who reaches the pod, and what it reaches. The ports are the pod's own, behind the Services. Policies add up, so one more in an
+# overlay lets others in, and none can take away from this one. The cluster's network has to enforce them
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: lab}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from: [{podSelector: {}}]
+    ports:
+    - {protocol: TCP, port: 7443}
+    - {protocol: TCP, port: 10001, endPort: 10004}
+    - {protocol: UDP, port: 10001, endPort: 10004}
+    - {protocol: TCP, port: 20001, endPort: 20002}
+  egress:
+  # the cluster's DNS. Where that is a cache on each node, an overlay allows the address of it
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {k8s-app: kube-dns}}
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  - to: [{podSelector: {}}]

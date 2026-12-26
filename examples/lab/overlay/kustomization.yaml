@@ -1,0 +1,8 @@
+# What is the user's own: the namespace, the images' versions, and who else is let in. The base is never edited
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: lab
+resources: [../kustomize, tools.yaml]
+images:
+- {name: ghcr.io/sineferro/parliament, newTag: dev}
+- {name: ghcr.io/sineferro/parliament-guest, newTag: dev}

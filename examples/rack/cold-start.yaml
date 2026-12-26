@@ -1,0 +1,42 @@
+# The rack loses both feeds and gets them back. The shelves deliver again by themselves, the BMCs boot, and the hosts are turned
+# on over Redfish: the switches first and then the trays. Every link comes up.
+apiVersion: parliament/v0
+kind: Scenario
+steps:
+  - {name: faster, clock-scale: {scale: 10}}
+  - name: feeds-off
+    facts-feed: {feed: "whip-{1..2}", on: false}
+  - wait: {limit: 10m, machine: {enclosure: "tray-{1..4}", keys: {node.power: ac-off}}}
+  - wait: {limit: 10m, machine: {enclosure: "sw-{1..2}", keys: {node.power: ac-off}}}
+  - {name: dark, no-answer: {enclosure: "tray-{1..4}"}}
+  - name: feeds-on
+    facts-feed: {feed: "whip-{1..2}", on: true}
+  - name: switch-bmcs-up
+    wait: {limit: 10m, request: {enclosure: "sw-{1..2}", path: /redfish/v1/Systems/1, expect: {at: {/PowerState: "Off"}}}}
+  - name: tray-bmcs-up
+    wait: {limit: 10m, request: {enclosure: "tray-{1..4}", path: /redfish/v1/Systems/1, expect: {at: {/PowerState: "Off"}}}}
+  - name: switches-on
+    request:
+      {enclosure: "sw-{1..2}", method: POST, path: /redfish/v1/Systems/1/Actions/ComputerSystem.Reset, body: {ResetType: "On"}}
+  - wait: {limit: 10m, machine: {enclosure: "sw-{1..2}", keys: {host.power: "on"}}}
+  - name: trays-on
+    request:
+      {enclosure: "tray-{1..4}", method: POST, path: /redfish/v1/Systems/1/Actions/ComputerSystem.Reset, body: {ResetType: "On"}}
+  - name: links-up
+    wait: {limit: 10m, links: {"sw-1/p{0..7}": up, "sw-2/p{0..7}": up}}
+  - name: ports-show-it
+    wait:
+      limit: 10m
+      request:
+        enclosure: "tray-{1..4}"
+        path: /redfish/v1/Systems/1/Processors/GPU_1/Ports/NVLink_1
+        expect: {at: {/ActiveWidth: 4}}
+  - name: in-order
+    changes:
+      since: feeds-off
+      limit: 10m
+      order:
+        - {kind: fact, key: bus/busbar, value: down}
+        - {kind: fact, key: bus/busbar, value: up}
+        - {kind: change, enclosure: "sw-{1..2}", key: host.power, value: "on"}
+        - {kind: change, enclosure: "tray-{1..4}", key: host.power, value: "on"}

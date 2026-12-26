@@ -1,0 +1,267 @@
+# The BMC of a lab's tray, a server with two drives and two network cards. Every value is invented. A node draws serial numbers, a
+# UUID and MACs of its own from those here.
+#
+# The processors and the memory are those of a machine that a lab makes by default. One file serves all trays, so the memory shown
+# does not follow `memory` in the lab file.
+apiVersion: roost/v1
+kind: Machine
+family: dmtf
+platform: tray
+styles:
+  bmc:
+    etag: {digits: 20, quoted: true}
+    contentType: application/json
+    headers:
+      - [Content-Type, "${type}"]
+      - [Content-Length, "${length}"]
+      - [ETag, "${etag}"]
+      - [Allow, "${allow}"]
+      - [OData-Version, "4.0"]
+      - [Date, "${date}"]
+resources:
+  - path: /redfish/v1
+    style: bmc
+    allow: GET
+    build: ServiceRoot
+    version: v1_22_0
+    body:
+      Id: RootService
+      Name: Root Service
+      Systems: {"@odata.id": /redfish/v1/Systems}
+      Chassis: {"@odata.id": /redfish/v1/Chassis}
+      Managers: {"@odata.id": /redfish/v1/Managers}
+      UpdateService: {"@odata.id": /redfish/v1/UpdateService}
+      Links: {Sessions: {"@odata.id": /redfish/v1/SessionService/Sessions}}
+  - path: /redfish/v1/SessionService/Sessions
+    style: bmc
+    allow: GET, POST
+    collection: {type: SessionCollection, name: Sessions}
+  - path: /redfish/v1/Systems
+    style: bmc
+    allow: GET
+    collection: {type: ComputerSystemCollection, name: Systems, members: [/redfish/v1/Systems/1]}
+  - path: /redfish/v1/Systems/1
+    style: bmc
+    allow: GET, PATCH
+    build: ComputerSystem
+    version: v1_29_0
+    body:
+      Name: System
+      Manufacturer: Example Maker
+      Model: Example Tray
+      SerialNumber: EXAMPLE-SYSTEM-0001
+      UUID: 6f1c9d2e-3a4b-4c5d-8e7f-0a1b2c3d4e5f
+      BiosVersion: "1.0"
+      PowerState: "Off"
+      BootProgress: {LastState: None}
+      Links:
+        ManagedBy: [{"@odata.id": /redfish/v1/Managers/1}]
+        Chassis: [{"@odata.id": /redfish/v1/Chassis/1}]
+      ProcessorSummary: {Count: 1, Model: Example Processor}
+      MemorySummary: {TotalSystemMemoryGiB: 2}
+      Processors: {"@odata.id": /redfish/v1/Systems/1/Processors}
+      Storage: {"@odata.id": /redfish/v1/Systems/1/Storage}
+      EthernetInterfaces: {"@odata.id": /redfish/v1/Systems/1/EthernetInterfaces}
+      Boot:
+        BootSourceOverrideEnabled: Disabled
+        BootSourceOverrideMode: UEFI
+        BootSourceOverrideTarget: None
+        BootSourceOverrideTarget@Redfish.AllowableValues: [None, Pxe, UefiHttp, Hdd, BiosSetup, Cd, Usb, UefiBootNext]
+        BootNext: null
+        BootOptions: {"@odata.id": /redfish/v1/Systems/1/BootOptions}
+        BootOrder: [Boot0001, Boot0002]
+      Actions:
+        "#ComputerSystem.Reset":
+          target: /redfish/v1/Systems/1/Actions/ComputerSystem.Reset
+          ResetType@Redfish.AllowableValues: ["On", ForceOff, ForceRestart, GracefulShutdown, GracefulRestart, Nmi, PowerCycle]
+  - path: /redfish/v1/Systems/1/Processors
+    style: bmc
+    allow: GET
+    collection: {type: ProcessorCollection, name: Processors, members: [/redfish/v1/Systems/1/Processors/1]}
+  - path: /redfish/v1/Systems/1/Processors/1
+    style: bmc
+    allow: GET
+    build: Processor
+    version: v1_20_0
+    body:
+      Name: Processor
+      ProcessorType: CPU
+      ProcessorArchitecture: x86
+      InstructionSet: x86-64
+      Model: Example Processor
+      TotalCores: 2
+      TotalThreads: 2
+  - path: /redfish/v1/Systems/1/BootOptions
+    style: bmc
+    allow: GET
+    collection: {type: BootOptionCollection, name: Boot Options,
+      members: [/redfish/v1/Systems/1/BootOptions/Boot0001, /redfish/v1/Systems/1/BootOptions/Boot0002]}
+  - path: /redfish/v1/Systems/1/BootOptions/Boot0001
+    style: bmc
+    allow: GET
+    build: BootOption
+    version: v1_0_5
+    body:
+      Name: Boot Option
+      BootOptionReference: Boot0001
+      DisplayName: Disk
+      UefiDevicePath: "PciRoot(0x1)/Pci(0x2,0x0)/NVMe(0x1,00-00-00-00-00-00-00-01)"
+  - path: /redfish/v1/Systems/1/BootOptions/Boot0002
+    style: bmc
+    allow: GET
+    build: BootOption
+    version: v1_0_5
+    body:
+      Name: Boot Option
+      BootOptionReference: Boot0002
+      DisplayName: Network
+      UefiDevicePath: "PciRoot(0x0)/Pci(0x1C,0x0)/MAC(02005E000010,0x1)/IPv4(0.0.0.0)"
+  - path: /redfish/v1/Systems/1/EthernetInterfaces
+    style: bmc
+    allow: GET
+    collection: {type: EthernetInterfaceCollection, name: Interfaces,
+      members: [/redfish/v1/Systems/1/EthernetInterfaces/1, /redfish/v1/Systems/1/EthernetInterfaces/2]}
+  - path: /redfish/v1/Systems/1/EthernetInterfaces/1
+    style: bmc
+    allow: GET
+    build: EthernetInterface
+    version: v1_12_4
+    body:
+      Name: Interface
+      MACAddress: "02:00:5E:00:10:01"
+      LinkStatus: LinkUp
+  - path: /redfish/v1/Systems/1/EthernetInterfaces/2
+    style: bmc
+    allow: GET
+    build: EthernetInterface
+    version: v1_12_4
+    body:
+      Name: Interface
+      MACAddress: "02:00:5E:00:10:02"
+      LinkStatus: LinkUp
+  - path: /redfish/v1/Systems/1/Storage
+    style: bmc
+    allow: GET
+    collection: {type: StorageCollection, name: Storage, members: [/redfish/v1/Systems/1/Storage/1]}
+  - path: /redfish/v1/Systems/1/Storage/1
+    style: bmc
+    allow: GET
+    build: Storage
+    version: v1_18_0
+    body:
+      Name: Storage
+      Drives: [{"@odata.id": /redfish/v1/Systems/1/Storage/1/Drives/1}, {"@odata.id": /redfish/v1/Systems/1/Storage/1/Drives/2}]
+  - path: /redfish/v1/Systems/1/Storage/1/Drives/1
+    style: bmc
+    allow: GET
+    build: Drive
+    version: v1_20_0
+    body:
+      Name: Drive 1
+      SerialNumber: EXAMPLE-DRIVE-0001
+      Status: {State: Enabled}
+  - path: /redfish/v1/Systems/1/Storage/1/Drives/2
+    style: bmc
+    allow: GET
+    build: Drive
+    version: v1_20_0
+    body:
+      Name: Drive 2
+      SerialNumber: EXAMPLE-DRIVE-0002
+      Status: {State: Enabled}
+  - path: /redfish/v1/Chassis
+    style: bmc
+    allow: GET
+    collection: {type: ChassisCollection, name: Chassis, members: [/redfish/v1/Chassis/1]}
+  - path: /redfish/v1/Chassis/1
+    style: bmc
+    allow: GET
+    build: Chassis
+    version: v1_29_0
+    body:
+      Name: Chassis
+      ChassisType: RackMount
+      Manufacturer: Example Maker
+      Model: Example Tray
+      SerialNumber: EXAMPLE-CHASSIS-0001
+  - path: /redfish/v1/Managers
+    style: bmc
+    allow: GET
+    collection: {type: ManagerCollection, name: Managers, members: [/redfish/v1/Managers/1]}
+  - path: /redfish/v1/Managers/1
+    style: bmc
+    allow: GET
+    build: Manager
+    version: v1_25_0
+    body:
+      Name: Manager
+      ManagerType: BMC
+      FirmwareVersion: "1.0"
+      VirtualMedia: {"@odata.id": /redfish/v1/Managers/1/VirtualMedia}
+      Actions:
+        "#Manager.Reset":
+          target: /redfish/v1/Managers/1/Actions/Manager.Reset
+          ResetType@Redfish.AllowableValues: [ForceRestart, GracefulRestart]
+  - path: /redfish/v1/Managers/1/VirtualMedia
+    style: bmc
+    allow: GET
+    collection: {type: VirtualMediaCollection, name: Virtual Media, members: [/redfish/v1/Managers/1/VirtualMedia/1]}
+  - path: /redfish/v1/Managers/1/VirtualMedia/1
+    style: bmc
+    allow: GET
+    build: VirtualMedia
+    version: v1_7_0
+    body:
+      Name: Slot 1
+      MediaTypes: [CD, DVD, USBStick]
+      Inserted: false
+      ConnectedVia: NotConnected
+      Image: null
+      Actions:
+        "#VirtualMedia.InsertMedia": {target: /redfish/v1/Managers/1/VirtualMedia/1/Actions/VirtualMedia.InsertMedia}
+        "#VirtualMedia.EjectMedia": {target: /redfish/v1/Managers/1/VirtualMedia/1/Actions/VirtualMedia.EjectMedia}
+  - path: /redfish/v1/UpdateService
+    style: bmc
+    allow: GET
+    build: UpdateService
+    version: v1_17_1
+    body:
+      Name: Update Service
+      ServiceEnabled: true
+      HttpPushUri: /redfish/v1/UpdateService/update
+      MultipartHttpPushUri: /redfish/v1/UpdateService/update-multipart
+      FirmwareInventory: {"@odata.id": /redfish/v1/UpdateService/FirmwareInventory}
+      Actions: {"#UpdateService.SimpleUpdate": {target: /redfish/v1/UpdateService/Actions/UpdateService.SimpleUpdate}}
+  - path: /redfish/v1/UpdateService/FirmwareInventory
+    style: bmc
+    allow: GET
+    collection: {type: SoftwareInventoryCollection, name: Firmware,
+      members: [/redfish/v1/UpdateService/FirmwareInventory/BIOS, /redfish/v1/UpdateService/FirmwareInventory/BMC,
+        /redfish/v1/UpdateService/FirmwareInventory/CPLD]}
+  - path: /redfish/v1/UpdateService/FirmwareInventory/BIOS
+    style: bmc
+    allow: GET
+    build: SoftwareInventory
+    version: v1_15_0
+    body:
+      Name: BIOS Firmware
+      Updateable: true
+      Version: "1.0"
+  - path: /redfish/v1/UpdateService/FirmwareInventory/BMC
+    style: bmc
+    allow: GET
+    build: SoftwareInventory
+    version: v1_15_0
+    body:
+      Name: BMC Firmware
+      Updateable: true
+      Version: "1.0"
+  - path: /redfish/v1/UpdateService/FirmwareInventory/CPLD
+    style: bmc
+    allow: GET
+    build: SoftwareInventory
+    version: v1_15_0
+    body:
+      Name: CPLD Firmware
+      Updateable: true
+      Version: "1.0"

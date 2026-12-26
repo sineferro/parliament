@@ -1,0 +1,3 @@
+qemu: qemu-system-x86_64
+directory: node-1
+network: {tap: tap-node-1}

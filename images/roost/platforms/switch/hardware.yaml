@@ -1,0 +1,50 @@
+# An Ethernet switch of a lab: 64 ports, and power that its BMC turns on and off, and AC that returns on.
+# Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: lab-switch
+computers:
+  host: {}
+components: {
+  swp1: {kind: port}, swp2: {kind: port}, swp3: {kind: port}, swp4: {kind: port},
+  swp5: {kind: port}, swp6: {kind: port}, swp7: {kind: port}, swp8: {kind: port},
+  swp9: {kind: port}, swp10: {kind: port}, swp11: {kind: port}, swp12: {kind: port},
+  swp13: {kind: port}, swp14: {kind: port}, swp15: {kind: port}, swp16: {kind: port},
+  swp17: {kind: port}, swp18: {kind: port}, swp19: {kind: port}, swp20: {kind: port},
+  swp21: {kind: port}, swp22: {kind: port}, swp23: {kind: port}, swp24: {kind: port},
+  swp25: {kind: port}, swp26: {kind: port}, swp27: {kind: port}, swp28: {kind: port},
+  swp29: {kind: port}, swp30: {kind: port}, swp31: {kind: port}, swp32: {kind: port},
+  swp33: {kind: port}, swp34: {kind: port}, swp35: {kind: port}, swp36: {kind: port},
+  swp37: {kind: port}, swp38: {kind: port}, swp39: {kind: port}, swp40: {kind: port},
+  swp41: {kind: port}, swp42: {kind: port}, swp43: {kind: port}, swp44: {kind: port},
+  swp45: {kind: port}, swp46: {kind: port}, swp47: {kind: port}, swp48: {kind: port},
+  swp49: {kind: port}, swp50: {kind: port}, swp51: {kind: port}, swp52: {kind: port},
+  swp53: {kind: port}, swp54: {kind: port}, swp55: {kind: port}, swp56: {kind: port},
+  swp57: {kind: port}, swp58: {kind: port}, swp59: {kind: port}, swp60: {kind: port},
+  swp61: {kind: port}, swp62: {kind: port}, swp63: {kind: port}, swp64: {kind: port},
+}
+links: {
+  swp1: {width: 1}, swp2: {width: 1}, swp3: {width: 1}, swp4: {width: 1}, swp5: {width: 1}, swp6: {width: 1},
+  swp7: {width: 1}, swp8: {width: 1}, swp9: {width: 1}, swp10: {width: 1}, swp11: {width: 1}, swp12: {width: 1},
+  swp13: {width: 1}, swp14: {width: 1}, swp15: {width: 1}, swp16: {width: 1}, swp17: {width: 1}, swp18: {width: 1},
+  swp19: {width: 1}, swp20: {width: 1}, swp21: {width: 1}, swp22: {width: 1}, swp23: {width: 1}, swp24: {width: 1},
+  swp25: {width: 1}, swp26: {width: 1}, swp27: {width: 1}, swp28: {width: 1}, swp29: {width: 1}, swp30: {width: 1},
+  swp31: {width: 1}, swp32: {width: 1}, swp33: {width: 1}, swp34: {width: 1}, swp35: {width: 1}, swp36: {width: 1},
+  swp37: {width: 1}, swp38: {width: 1}, swp39: {width: 1}, swp40: {width: 1}, swp41: {width: 1}, swp42: {width: 1},
+  swp43: {width: 1}, swp44: {width: 1}, swp45: {width: 1}, swp46: {width: 1}, swp47: {width: 1}, swp48: {width: 1},
+  swp49: {width: 1}, swp50: {width: 1}, swp51: {width: 1}, swp52: {width: 1}, swp53: {width: 1}, swp54: {width: 1},
+  swp55: {width: 1}, swp56: {width: 1}, swp57: {width: 1}, swp58: {width: 1}, swp59: {width: 1}, swp60: {width: 1},
+  swp61: {width: 1}, swp62: {width: 1}, swp63: {width: 1}, swp64: {width: 1},
+}
+power:
+  sources: {feed: {external: true}}
+  graph: {feed: []}
+wiring:
+  bmc: {power: host}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: power-on, standby: propagate, host-reset: propagate,
+      dc-cycle: propagate, ac-cycle: propagate}
+hosts:
+  host: {complete: OSRunning}

@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package nodetest
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sineferro/parliament/nodeapi"
+)
+
+// Input is the signal that takes a value from outside on the platform levels of InputRoost.
+const Input = "shelf.load"
+
+// InputRoost is a copy of tyto's test roost in which platform levels can be a shelf, which gives what Input is while its computer
+// is on and draws 20 W more, and a tray, which draws 500 W and with its computer off 20 W. It skips the test where tyto is too
+// old to have such a signal.
+func InputRoost(t *testing.T, tyto, roost string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "roost")
+	if err := os.CopyFS(dir, os.DirFS(roost)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "platforms/levels/hardware.yaml")
+	was, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(load string) error {
+		t.Helper()
+		text := strings.Replace(string(was), "\ncomponents:\n", `
+signals:
+  `+Input+`: {`+load+`}
+  shelf.output: {from: "on(host.power, `+Input+`, 0)"}
+  shelf.draw: {from: "sum(shelf.output, 20)"}
+  tray.draw: {from: "on(host.power, 500, 20)"}
+components:
+  shelf: {kind: chassis}
+  tray: {kind: chassis}
+`, 1)
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil { //nolint:gosec // the test's own directory
+			t.Fatal(err)
+		}
+		return exec.CommandContext(t.Context(), tyto, "roost", "check", dir).Run() //nolint:gosec // the program under test
+	}
+	if err := check("from: 300"); err != nil {
+		t.Fatalf("the roost is wrong without an input too: %v", err)
+	}
+	if check("from: 300, input: true") != nil {
+		t.Skip("this tyto has no signal that takes a value from outside")
+	}
+	return dir
+}
+
+// TakesInput runs how a node takes a value for a signal from outside, on a rig whose node was given none yet.
+func TakesInput(t *testing.T, start Rig, signal string) {
+	r, key := &rig{t, start}, "i:"+signal
+	give := func(signal, value string) nodeapi.Act {
+		return nodeapi.Act{Name: "machine-input", Body: map[string]string{"signal": signal, "value": value}}
+	}
+	m, none := need(r, r.Node.Machine), need(r, r.Node.Snapshot)
+	if v, there := m.State[key]; there {
+		r.Errorf("it holds %+v before it was given anything", v)
+	}
+	r.do(give(signal, "1234"), give(signal, "1234"), give(signal, "0"))
+	if got, _ := r.changed(m.Seq, key); len(got) != 2 || got[0] != "1234" || got[1] != "0" {
+		r.Errorf("its changes show %q, want each value once", got)
+	}
+	r.refused("what is no signal", r.Node.Do(r.Context(), give("no.signal", "1")), 400, "invalid")
+	r.refused("what is no plain number", r.Node.Do(r.Context(), give(signal, "1e3")), 400, "invalid")
+	r.do(loss(r.Feed), give(signal, "500"))
+	r.holds(map[string]string{key: "500"})
+	if err := r.Node.Restore(r.Context(), none); err != nil {
+		r.Fatal(err)
+	}
+	if v, there := need(r, r.Node.Machine).State[key]; there {
+		r.Errorf("it holds %+v after a restore from before it was given anything", v)
+	}
+}

@@ -1,0 +1,4 @@
+# each machine: its name, the address that it begins with, the port of its BMC, and its key in the map of rules.nft
+{{- range .Machines}}
+{{.Name}} {{.Address}} {{.BMC}} {{.LearnedBy}}
+{{- end}}

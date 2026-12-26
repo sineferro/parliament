@@ -1,0 +1,103 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: lab}
+spec:
+  replicas: 1
+  # so that a mended base takes the place of a pod that never got ready
+  podManagementPolicy: Parallel
+  serviceName: lab
+  selector: {matchLabels: {app.kubernetes.io/name: lab}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: lab}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+      # the machines' network, once. No other container has a capability, but for dhcp
+      - name: net
+        image: ghcr.io/sineferro/parliament:dev
+        imagePullPolicy: IfNotPresent
+        command: [lab-net]
+        securityContext:
+          runAsUser: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL], add: [NET_ADMIN]}
+        # /dev/net/tun, by the name that the cluster's device plugin has for it
+        resources: {limits: {devic.es/tun: 1}}
+        volumeMounts: [{name: config, mountPath: /etc/lab, readOnly: true}]
+      # a disk with the image's system for each machine that has none yet
+      - name: disks
+        image: ghcr.io/sineferro/parliament-guest:dev
+        imagePullPolicy: IfNotPresent
+        command: [lab-disks]
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: config, mountPath: /etc/lab, readOnly: true}
+        - {name: secrets, mountPath: /run/secrets, readOnly: true}
+        - {name: data, mountPath: /data}
+        - {name: tmp, mountPath: /tmp}
+      containers:
+      - name: lab
+        image: ghcr.io/sineferro/parliament:dev
+        imagePullPolicy: IfNotPresent
+        command: [lab-serve]
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: config, mountPath: /etc/lab, readOnly: true}
+        - {name: secrets, mountPath: /run/secrets, readOnly: true}
+        - {name: data, mountPath: /data}
+        - {name: tmp, mountPath: /tmp}
+        resources:
+          requests: {cpu: 1370m, memory: 3200Mi}
+          limits: {memory: 3200Mi, devic.es/tun: 1}
+        ports: [{name: https, containerPort: 7443}, {name: redfish-1, containerPort: 10001}]
+        # until every BMC answers, for which a large rack has ten minutes
+        startupProbe: {exec: {command: [test, -e, /data/run/inventory]}, periodSeconds: 2, timeoutSeconds: 10, failureThreshold: 300}
+        # No liveness probe: a restart cuts the power of every machine
+        readinessProbe: {tcpSocket: {port: redfish-1}, periodSeconds: 2}
+      # the machines' addresses, on their own network alone. lab-machines in here tells which each has
+      - name: dhcp
+        image: ghcr.io/sineferro/parliament:dev
+        imagePullPolicy: IfNotPresent
+        command: [lab-dhcp]
+        securityContext:
+          runAsUser: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL], add: [NET_ADMIN, NET_BIND_SERVICE, SETUID, SETGID]}
+        resources: {limits: {memory: 32Mi}}
+        # the leases are in tmp, so that they are there after a restart of this container alone
+        volumeMounts: [{name: config, mountPath: /etc/lab, readOnly: true}, {name: tmp, mountPath: /tmp}]
+      volumes:
+      - {name: config, configMap: {name: lab-config}}
+      - name: secrets
+        projected:
+          defaultMode: 0440
+          sources: [{secret: {name: lab}}, {secret: {name: lab-tls}}]
+      - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 64Mi}}
+  # stays when the lab is deleted, and with it the machines' disks and who they are
+  volumeClaimTemplates:
+  - metadata: {name: data}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 17408Mi}}}

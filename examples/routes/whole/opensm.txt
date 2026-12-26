@@ -1,0 +1,2 @@
+routing_engine minhop
+Dec 24 03:20:20 176686 [597DA6C0] 0x02 -> osm_ucast_mgr_process: minhop tables configured on all switches

@@ -1,0 +1,5 @@
+# The --attach-tokens of racks.yaml. A real one is a Secret, or a file of mode 0600. These are nobody's.
+# "*" is every enclosure without a line of its own. One with only a token is written as `r1-shelf: TOKEN`, and a whole file may
+# be one token and nothing else.
+"*": {token: a-token-for-the-racks, user: admin, password: example-password-1}
+"r2-tray-{1..2}": {token: a-token-for-these-two, user: admin, password: example-password-1}

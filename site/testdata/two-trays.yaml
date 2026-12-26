@@ -1,0 +1,39 @@
+# An artificial rack: two trays and a switch on one busbar, which either of two shelves can feed.
+apiVersion: parliament/v0
+kind: Site
+clock: {scale: 1}
+places:
+  hall: {kind: hall}
+  r1: {kind: rack, in: hall}
+kinds:
+  tray:
+    platform: demo-tray
+    feed: feed-a
+    powered: {host.power: "on"}
+    load: "q:chassis.power"
+    leaks: [leak0]
+    flows: ["flow{0..1}"]
+    ports: {"nv{0..1}": 2}
+  switch:
+    platform: demo-switch
+    feed: feed-a
+    ports: {"p{0..3}": 2}
+  shelf:
+    platform: demo-shelf
+    feed: ac
+    delivers: {output.power: "on"}
+    share: shelf.load
+feeds:
+  "whip-{1..2}": {at: r1, capacity: 17000}
+buses:
+  busbar: {at: r1, from: ["shelf-{1..2}"], need: 1, capacity: 33000}
+loops:
+  coolant: {at: r1, serves: ["tray-{1..2}", sw-1]}
+enclosures:
+  "tray-{1..2}": {kind: tray, at: "r1/{11..12}", feeds: {from: [busbar]}}
+  sw-1: {kind: switch, at: r1/19, feeds: {from: [busbar]}}
+  shelf-1: {kind: shelf, at: r1/6, feeds: {from: [whip-1]}}
+  shelf-2: {kind: shelf, at: r1/7, feeds: {from: [whip-2]}}
+links:
+  - {a: "tray-{1..2}/nv0", b: "sw-1/p{0..1}", path: cartridge-1}
+  - {a: "tray-{1..2}/nv1", b: "sw-1/p{2..3}", path: cartridge-2}

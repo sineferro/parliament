@@ -1,0 +1,74 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# The site, or the nodes of a group, by a user without any capability. A script, as only the container knows its address
+set -eu
+. /etc/lab/env
+if [ -n "$KVM" ]; then
+  [ -e /dev/kvm ] || { echo "lab-serve: kvm is on, and there is no /dev/kvm here" >&2; exit 1; }
+  # by opening it, as neither its mode nor a group's number says whether that goes
+  (: <> /dev/kvm) 2> /dev/null || {
+    echo "lab-serve: kvm is on, and user $(id -u) with the groups $(id -G) cannot open /dev/kvm:" \
+      "$(stat -c '%A, group %g' /dev/kvm)" >&2
+    exit 1
+  }
+fi
+address=$(ip -4 -o address show scope global | awk '$2 != "lab0" {sub("/.*", "", $4); print $4; exit}')
+[ -n "$address" ] || { echo "lab-serve: no IPv4 address here but the machines' own: the lab needs a network" >&2; exit 1; }
+login=$(awk -F: '$NF == "Administrator" {sub(/:[^:]*$/, ""); print; exit}' /run/secrets/accounts)
+if [ -z "$login" ] && [ -n "$POWERED${APART:-}" ]; then
+  echo "lab-serve: no account of the role Administrator is in secrets/accounts, and powered and groups need one" >&2
+  exit 1
+fi
+if [ -n "$POWERED" ]; then
+  # the login goes in by stdin, as every process sees the arguments. Each BMC in turn has up to ten minutes
+  ask() {
+    printf 'user = "%s"\n' "$(printf %s "$login" | sed 's/[\\"]/\\&/g')" |
+      curl -K - -sSfk --max-time 30 --retry 300 --retry-delay 2 --retry-max-time 600 --retry-connrefused "$@" 2> /tmp/power
+  }
+  grep -v '^#' /etc/lab/machines | while read -r name _ port _; do
+    # a platform's own name for it. The first is the computer, where there are more
+    system=$(ask "https://$address:$port/redfish/v1/Systems" | grep -o '/redfish/v1/Systems/[^"]*' | head -n 1) || :
+    [ -n "$system" ] || [ -s /tmp/power ] || echo "its BMC names no computer" > /tmp/power
+    [ -n "$system" ] && ask -o /dev/null -H 'Content-Type: application/json' -d '{"ResetType": "On"}' \
+      "https://$address:$port$system/Actions/ComputerSystem.Reset" ||
+      echo "lab-serve: $name was not powered on: $(tail -n 1 /tmp/power)" >&2
+  done &
+fi
+if [ -n "${GROUP:-}" ]; then
+  [ -z "${SWITCHES:-}" ] || lab-ethernet &
+  mkdir -p /data/run
+  exec lab-nodes /etc/lab /run/secrets "$address" /opt/roost /data/run
+fi
+# compose mounts the user's own files, and these have to be open to this user, which parliament refuses
+(umask 077 && cat /run/secrets/token > /tmp/token && cat /run/secrets/accounts > /tmp/accounts)
+cert=/run/secrets/tls.crt key=/run/secrets/tls.key
+# parliament takes a key that only its owner may read, or one of root's that its group may. Only root's is given in place, as
+# Kubernetes renews a Secret there with its certificate. Any other goes as a closed copy
+case $(stat -Lc '%u %a' "$key") in
+"0 "*[04]0) ;;
+*)
+  (umask 077 && cat "$cert" > /tmp/tls.crt && cat "$key" > /tmp/tls.key)
+  cert=/tmp/tls.crt key=/tmp/tls.key
+  ;;
+esac
+if [ -n "${APART:-}" ]; then
+  # the token of the groups' nodes, and the login of their BMCs for the inventory, as texts of YAML
+  text() { printf '"%s"' "$(printf %s "$1" | sed 's/[\\"]/\\&/g')"; }
+  (umask 077 && printf '"*": {token: %s, user: %s, password: %s}\n' "$(text "$(cat /run/secrets/node-token)")" \
+    "$(text "${login%%:*}")" "$(text "${login#*:}")" > /tmp/attach-tokens)
+  set -- --attach-tokens /tmp/attach-tokens
+elif [ -e /run/secrets/attach-tokens ]; then
+  (umask 077 && cat /run/secrets/attach-tokens > /tmp/attach-tokens)
+  set -- --attach-tokens /tmp/attach-tokens
+fi
+[ -z "${FRESH:-}" ] || set -- "$@" --fresh
+# it says that this start is over, and not the last one
+rm -f /data/run/inventory
+
+if [ -e /etc/lab/networks.yaml ]; then
+  sed "s/ADDRESS:/$address:/g" /etc/lab/networks.yaml > /tmp/networks.yaml
+  set -- "$@" --networks /tmp/networks.yaml
+fi
+exec parliament serve /etc/lab/site.yaml --name "$NAME" --dir /data/run --tyto /usr/local/bin/tyto --roost /opt/roost \
+  --accounts /tmp/accounts --token-file /tmp/token --address "$address" --port 10001 \
+  --listen 0.0.0.0:7443 --cert "$cert" --key "$key" "$@"

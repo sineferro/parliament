@@ -1,0 +1,48 @@
+# The site of rails.yaml with two cables swapped.
+#
+#   parliament report examples/fabrics/swapped.yaml
+apiVersion: parliament/v0
+kind: Site
+networks:
+  compute: {technology: NDR, shape: fat-tree, blocking: "1:1", rails: 4}
+places:
+  hall: {kind: hall}
+kinds:
+  # The platforms are made up: a report starts no node.
+  host:
+    platform: demo-host
+    ports: {"card{1..4}": 4}
+    network: {"card{1..4}": {of: compute, rail: "{1..4}"}}
+  switch:
+    platform: demo-switch
+    ports: {"p{1..8}": 4}
+    network:
+      "p{1..4}": {of: compute, joins: hosts}
+      "p{5..8}": {of: compute, joins: switches}
+  spine:
+    platform: demo-switch
+    ports: {"p{1..8}": 4}
+    network: {"p{1..8}": {of: compute, joins: switches}}
+enclosures:
+  "host-{1..4}": {kind: host, at: hall, group: a}
+  "host-{5..8}": {kind: host, at: hall, group: b}
+  "leaf-{1..8}": {kind: switch, at: hall, level: 1}
+  "spine-{1..4}": {kind: spine, at: hall, level: 2}
+links:
+  # Group a: adapter 1 of hosts 1 to 4 on leaf 1, adapter 2 on leaf 2, and so on.
+  # Host 3 has its first two adapters the wrong way round.
+  - {a: "host-{1,2,4}/card1", b: "leaf-1/p{1,2,4}"}
+  - {a: "host-{1,2,4}/card2", b: "leaf-2/p{1,2,4}"}
+  - {a: "host-3/card{1..2}", b: "leaf-{2,1}/p3"}
+  - {a: "host-{1..4}/card3", b: "leaf-3/p{1..4}"}
+  - {a: "host-{1..4}/card4", b: "leaf-4/p{1..4}"}
+  # Group b in the same way on leaves 5 to 8.
+  - {a: "host-{5..8}/card1", b: "leaf-5/p{1..4}"}
+  - {a: "host-{5..8}/card2", b: "leaf-6/p{1..4}"}
+  - {a: "host-{5..8}/card3", b: "leaf-7/p{1..4}"}
+  - {a: "host-{5..8}/card4", b: "leaf-8/p{1..4}"}
+  # One cable from each leaf to each spine.
+  - {a: "leaf-{1..8}/p5", b: "spine-1/p{1..8}"}
+  - {a: "leaf-{1..8}/p6", b: "spine-2/p{1..8}"}
+  - {a: "leaf-{1..8}/p7", b: "spine-3/p{1..8}"}
+  - {a: "leaf-{1..8}/p8", b: "spine-4/p{1..8}"}

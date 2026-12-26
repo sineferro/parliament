@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# The nodes of a group, which parliament attaches: lab-nodes SETTINGS SECRETS ADDRESS ROOST DIR. A node that ends is started
+# again, as parliament starts none that it did not begin. DIR/up is there once all have been up
+set -eu
+settings=$1 secrets=$2 address=$3 roost=$4 dir=$5
+. "$settings/env"
+# without the newline at its end, which tyto would take as a part of it
+TYTO_ADMIN_TOKEN=$(cat "$secrets/node-token")
+export TYTO_ADMIN_TOKEN
+# later releases of tyto refuse a file of accounts that others may read, as the one that compose mounts is
+(umask 077 && cat "$secrets/accounts" > "$dir/accounts")
+rm -f "$dir"/*.json "$dir/up"
+# each node hears of the end too, and has its time to end by itself
+trap 'trap "" TERM; kill -TERM 0; wait; exit 0' TERM INT
+nodes=$(grep -v '^#' "$settings/nodes")
+while read -r name bmc operator options; do
+  (
+    trap 'exit 0' TERM
+    while :; do
+      # shellcheck disable=SC2086 # the options are several
+      tyto serve --roost "$roost" --accounts "$dir/accounts" --deployment-id "$NAME/$name" --inventory "$dir/$name.json" \
+        --addr "$address:$bmc" --ipmi-addr "$address:$bmc" --admin-addr "$address:$operator" $options \
+        2>&1 > /dev/null < /dev/null |
+        (trap '' TERM; exec sed -u "s|^|$name: |") >&2
+      echo "lab-nodes: $name ended, and is started again" >&2
+      sleep 2
+    done
+  ) &
+done <<END
+$nodes
+END
+# apart from the shell that is told to end, which hears that only while it waits
+(
+  while read -r name _; do
+    until [ -e "$dir/$name.json" ]; do sleep 0.2; done
+  done <<END
+$nodes
+END
+  : > "$dir/up"
+  echo "lab-nodes: all of $GROUP are up"
+) &
+wait

@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package reconcile
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/sineferro/roost/platform/statekey"
+
+	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/nodeapi"
+)
+
+// fullPage is the most changes that a node gives at once.
+const fullPage = nodeapi.MaxChanges
+
+// mostPages is how many of them a node may give in a row. Until it then gives less, it is read whole at the usual pace.
+const mostPages = 4
+
+// The values of Back and Gap: what the node is since it was last read, "" for the same.
+const (
+	NewRun  = "new-run"
+	NewLife = "new-life"
+)
+
+// reading is what one read gave.
+type reading struct {
+	whole   bool
+	full    bool // it had as many changes as a node gives at once
+	seed    string
+	life    int
+	seq     uint64
+	last    time.Time // node.last
+	anew    bool      // it is another run than the last read's
+	changes []change
+	noScale bool // the node refused the site's scale
+	wrong   map[string]uint64
+}
+
+// more says that the node has more to give at once.
+func (r reading) more() bool { return r.full && !r.whole }
+
+// change is one of a followed key, in site time.
+type change struct {
+	nodeapi.Change
+	at     time.Time
+	within time.Duration
+}
+
+func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
+	suits := func() error { return nodeapi.Tell(ctx, k.base, k.limit(), n.api.Suits) }
+	begins := !n.known || n.lost
+	if begins {
+		if err := suits(); err != nil {
+			return reading{}, err
+		}
+	}
+	// The change that was the last is asked for again: a node that was given its seed has the same one in its next run, and may
+	// have come as far, but not at the same time.
+	from := max(n.seq, 1) - 1
+	c, err := nodeapi.Ask(ctx, k.base, k.limit(), func(ctx context.Context) (nodeapi.Changes, error) {
+		return n.api.Changes(ctx, from)
+	})
+	if err != nil {
+		return reading{}, err
+	}
+	s, err := nodeapi.Ask(ctx, k.base, k.limit(), n.api.Status) // which alone has what went wrong
+	if err != nil {
+		return reading{}, err
+	}
+	// Where a run begins after this, the next read finds that.
+	r := reading{whole: true, full: len(c.Changes) >= fullPage, seed: c.Seed, anew: n.known && c.Seed != n.seed}
+	if s.Seed == c.Seed {
+		r.wrong = s.Wrong()
+	}
+	join := begins || r.anew || c.Life != n.life
+	if n.known && !r.anew && c.Life == n.life {
+		last := n.last
+		if n.seq > 0 && c.Whole {
+			if len(c.Changes) == 0 || c.Changes[0].Seq != n.seq {
+				return reading{}, nodeapi.ErrNoAnswer
+			}
+			last, c.Changes = c.Changes[0].At, c.Changes[1:]
+			r.anew = !n.last.IsZero() && !last.Equal(n.last)
+		} else if !c.Whole {
+			m, err := nodeapi.Ask(ctx, k.base, k.limit(), n.api.Machine)
+			if err != nil {
+				return reading{}, err
+			}
+			r.anew = m.Life == n.life && m.Seq < n.seq
+		}
+		if join = join || r.anew; !join && c.Whole && (!r.full || n.pages < mostPages) {
+			if c.Seq < n.seq || c.Seq == n.seq && len(c.Changes) > 0 {
+				return reading{}, nodeapi.ErrNoAnswer
+			}
+			if len(c.Changes) > 0 {
+				last = c.Changes[len(c.Changes)-1].At
+			}
+			return reading{seed: n.seed, life: n.life, seq: c.Seq, last: last, full: r.full, wrong: r.wrong,
+				changes: k.followed(n, c.Changes)}, nil
+		}
+	}
+	if r.anew && !begins { // it may be of another tyto
+		if err := suits(); err != nil {
+			return reading{}, err
+		}
+	}
+	if join {
+		err := k.timing.Join(ctx, n.enclosure, n.api)
+		if r.noScale = isRefusal(err); err != nil && !r.noScale {
+			return reading{}, err
+		}
+	}
+	m, err := nodeapi.Ask(ctx, k.base, k.limit(), n.api.Machine)
+	if err != nil {
+		return reading{}, err
+	}
+	if !join && m.Life != n.life {
+		return reading{}, nodeapi.ErrNoAnswer // it began meanwhile, and timing does not know it
+	}
+	r.life, r.seq = m.Life, m.Seq
+	r.changes = k.followed(n, differences(n, m))
+	return r, nil
+}
+
+// differences is what must have changed for the node to hold what m does.
+func differences(n *node, m nodeapi.Machine) []nodeapi.Change {
+	var all []nodeapi.Change
+	for key := range n.follows {
+		was, had := n.state[key]
+		if v, has := m.State[key]; v != was || has != had {
+			all = append(all, nodeapi.Change{Seq: m.Seq, At: m.Now, Key: key, Value: v, Gone: !has})
+		}
+	}
+	slices.SortFunc(all, func(a, b nodeapi.Change) int {
+		if a.Key < b.Key {
+			return -1
+		}
+		return 1
+	})
+	return all
+}
+
+func (k *Keeper) followed(n *node, all []nodeapi.Change) []change {
+	var out []change
+	for _, c := range all {
+		if n.follows[c.Key] {
+			at, within := k.timing.Site(n.enclosure, c.At)
+			if at.IsZero() {
+				at = k.timing.Now() // timing has no offset for a node that refused the scale
+			}
+			out = append(out, change{c, at, within})
+		}
+	}
+	return out
+}
+
+// take makes a read known: to the log, the model and those that follow from it. It gives what the node is to be told.
+func (k *Keeper) take(n *node, r reading) []order {
+	now, answered := k.timing.Now(), k.base.Now()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.nodes[n.enclosure] != n {
+		return nil
+	}
+	first := !n.known
+	if first || n.lost || n.life != r.life {
+		k.recable()
+	}
+	k.returned(n, r, now)
+	n.known, n.lost, n.failure, n.tries, n.answeredAt = true, false, nil, 0, answered
+	if n.pages++; !r.full {
+		n.pages = 0
+	}
+	n.seed, n.life, n.seq, n.last, n.lastRead = r.seed, r.life, r.seq, r.last, now
+
+	k.judge(n, r.wrong, now)
+
+	source := events.Source{Incarnation: n.incarnation, Life: n.life}
+	fresh := false
+	for i, c := range r.changes {
+		n.set(c.Change)
+		key := c.Key
+		if of := statekey.Key(key).Parts(); of.Class == statekey.RegionKey && of.Name == statekey.LinkSet {
+			key = widthKey(of.Owner)
+		}
+		n.errand(key).changed()
+		if !first && !n.silent[c.Key] {
+			source.Seq = c.Seq
+			k.log.Append(events.Event{At: c.at, Within: duration.Duration(c.within), Kind: events.Change,
+				Enclosure: n.enclosure, Source: source, Key: c.Key, Value: n.textOf(c.Key)})
+		}
+		// What changed at one instant is one reading, or the model would see states that never were.
+		fresh = fresh || slices.Contains(k.keys[n.enclosure], c.Key)
+		if fresh && !r.whole && (i+1 == len(r.changes) || !r.changes[i+1].At.Equal(c.At)) {
+			k.learn(n, instant{c.at, c.within})
+			fresh = false
+		}
+	}
+	if r.whole {
+		k.learn(n, instant{at: now})
+	}
+	if r.more() {
+		return nil
+	}
+	n.shownBy = n.reads
+	if k.half == nil && !r.whole && len(r.changes) == 0 && n.calm == n.reads-1 {
+		// The read before left nothing to do, and nothing is new since but what others draw.
+		orders := k.shareOrder(n, now)
+		if len(orders) == 0 {
+			n.calm = n.reads
+		}
+		return orders
+	}
+	return k.compare(n, now)
+}
+
+func (n *node) set(c nodeapi.Change) {
+	if c.Gone {
+		delete(n.state, c.Key)
+	} else {
+		n.state[c.Key] = c.Value
+	}
+}
+
+// returned tells of a node that is not simply as it was left, and forgets how such a one took what it was told. It requires k.mu.
+func (k *Keeper) returned(n *node, r reading, now time.Time) {
+	e := events.Event{At: now, Kind: events.Back, Enclosure: n.enclosure}
+	last := k.troubles.runs[n.enclosure]
+	switch {
+	case r.anew || last != "" && r.seed != last:
+		e.Value = NewRun
+	case n.known && r.life != n.life:
+		e.Value = NewLife
+	}
+	if !n.known {
+		e.Source.Incarnation = n.incarnation
+	}
+	if r.anew || r.seed != last {
+		k.troubles.runs[n.enclosure] = r.seed
+		delete(k.troubles.counted, n.enclosure)
+		n.contested = false
+		poke(k.dirt)
+	}
+	switch {
+	case !n.known || e.Value != "":
+		for key := range k.wants[n.enclosure] {
+			n.errand(key) // so that each is told
+		}
+		for key, e := range n.errands {
+			_, wanted := k.wants[n.enclosure][key]
+			e.begun(wanted)
+		}
+		clear(n.alone)
+	case r.whole:
+		for _, e := range n.errands {
+			e.changed()
+		}
+	}
+	if r.whole && (n.known || n.lost || e.Value != "") {
+		if !n.lost && e.Value == "" {
+			e.Kind = events.Gap
+		}
+		k.log.Append(e)
+	}
+	if e.Value == NewRun && !n.asked {
+		k.troubles.newRuns[n.enclosure] = k.log.Append(events.Event{At: now, Kind: events.NewRun, Enclosure: n.enclosure})
+	}
+	if e.Value == NewLife && n.levels == 0 && n.shownBy > n.leveled && k.half == nil {
+		k.nodeFailed(n.enclosure, NewLife, "", now)
+	}
+	if r.noScale {
+		k.log.Append(events.Event{At: now, Kind: events.Refused, Enclosure: n.enclosure, Key: clockRefused})
+	}
+}

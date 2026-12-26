@@ -1,0 +1,34 @@
+# A server of a lab, whose host boots and stops in seconds, with three parts whose firmware a tool can raise and lower. Each takes
+# another way to run what it was given. Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: lab-tray
+computers:
+  host: {}
+components:
+  bios: {kind: bios, firmware: [fw]}
+  bmc: {kind: bmc, firmware: [image]}
+  cpld: {kind: cpld, firmware: [fw]}
+power:
+  sources: {feed-a: {external: true}}
+  graph: {feed-a: []}
+wiring:
+  bmc: {power: host, flash: [bios, bmc, cpld]}
+firmwareRules:
+  bios.fw: {realisedBy: host-reset}
+  bmc.image: {realisedBy: controller-reset}
+  cpld.fw: {realisedBy: ac-cycle}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: propagate, standby: propagate, host-reset: propagate,
+      dc-cycle: propagate, ac-cycle: propagate}
+hosts:
+  host:
+    post:
+      - {state: PrimaryProcessorInitializationStarted, for: 1s}
+      - {state: OSBootStarted, for: 1s}
+    complete: OSRunning
+    noBoot: SetupEntered
+    shutdownTime: 2s
+    powerTime: 1s

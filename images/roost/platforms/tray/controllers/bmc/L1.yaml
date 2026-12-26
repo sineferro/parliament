@@ -1,0 +1,29 @@
+apiVersion: roost/v1
+kind: ControllerSet
+captures: [{machine: tray}]
+capabilities:
+  reset: {acts: {"On": on, ForceOff: off, ForceRestart: host-reset, GracefulShutdown: shutdown, GracefulRestart: restart,
+    Nmi: nmi, PowerCycle: dc-cycle}}
+  boot-override: {modes: [UEFI], enablements: [Disabled, Once, Continuous]}
+  boot-order: {}
+  network-links: {}
+  virtual-media: {collection: /redfish/v1/Managers/1/VirtualMedia, protocols: [HTTP, HTTPS], protocolOptional: true}
+  firmware-update:
+    fetch: {protocols: [HTTP, HTTPS]}
+    refusals:
+      bad-image: {now: {status: 400, form: redfish, messageId: PropertyValueNotInList}}
+      unknown-image: {task: {phase: verify, messages: [ImageVerificationFailed]}}
+    mismatch: unknown-image
+    phases: {verify: {for: 1s}, apply: {for: 2s}}
+  surface-life:
+    redfish: {restart: 5s}
+    ipmi: {restart: 5s}
+ipmi:
+  sol: {}
+stated:
+  - {at: "/redfish/v1/Systems/1#/PowerState", source: host.power}
+  - {at: "/redfish/v1/Systems/1#/BiosVersion", source: bios.fw.active}
+  - {at: "/redfish/v1/Managers/1#/FirmwareVersion", source: bmc.image.active}
+  - {at: "/redfish/v1/UpdateService/FirmwareInventory/BIOS#/Version", source: bios.fw.active}
+  - {at: "/redfish/v1/UpdateService/FirmwareInventory/BMC#/Version", source: bmc.image.active}
+  - {at: "/redfish/v1/UpdateService/FirmwareInventory/CPLD#/Version", source: cpld.fw.active}

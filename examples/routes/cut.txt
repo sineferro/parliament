@@ -1,0 +1,21 @@
+8 adapter ports, 4 switches, 15 cables; ranks host by host
+  engine                        minhop, as asked
+  cables missing                leaf-1/p5 to spine-1/p1, of 16 compared
+  cables not in the site        nothing, of 15 compared
+  faults                        none
+  all-to-all                    keeps 0.875 (7/8), in step 0.700 (linear shift, all rounds at once)
+                                fullest leaf-1/p6 to spine-1/p2, and 1 like it: 8 flows with 50 Gb/s each, from host-1/hca0, host-2/hca0, host-3/hca0,
+                                host-4/hca0 to host-5/hca0, host-6/hca0
+  allreduce by ring             keeps 1 (each to the next rank)
+  allreduce by doubling         keeps 0.500 (1/2), in step 0.750 (recursive doubling, round 3 the worst)
+                                at most 0.667 (2/3) of what ideal routing would keep
+                                fullest leaf-1/p6 to spine-1/p2, and 1 like it: 2 flows with 200 Gb/s each, from host-1/hca0, host-2/hca0 to
+                                host-5/hca0, host-6/hca0
+  nearest neighbour             keeps 1 (both ways in a grid of 2 x 4)
+  random permutation            keeps 0.500 (1/2) (seed 1)
+                                at most 0.667 (2/3) of what ideal routing would keep
+                                fullest leaf-1/p6 to spine-1/p2, and 1 like it: 2 flows with 200 Gb/s each, from host-2/hca0, host-3/hca0 to
+                                host-5/hca0, host-6/hca0
+  effective bisection bandwidth 0.955 of what the adapters could send, 0.500 at the least, over 200 random halves
+  deadlock                      none
+  not told                      whether OpenSM sets SL2VL tables, as there is no opensm-sl2vl.dump

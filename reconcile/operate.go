@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package reconcile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sineferro/roost/platform/statekey"
+
+	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/internal/each"
+	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/parliament/timing"
+)
+
+// Operator is an act of the nodes' own operator API that somebody gives to enclosures, by its operation id. Body is an object.
+type Operator struct {
+	Enclosures []string        `json:"enclosures" doc:"The enclosures that it is for."`
+	Act        string          `json:"act" doc:"The operation id of the act in tyto's operator API."`
+	Body       json.RawMessage `json:"body" doc:"The body of the act."`
+}
+
+// Outcome is what became of an Operator at one enclosure. Reason is one of the words below or the node's own, "" where it gave
+// none, and Status is of a node's refusal.
+type Outcome struct {
+	Done   bool              `json:"done" doc:"Whether it was done."`
+	At     time.Time         `json:"at,omitzero" doc:"When it was done or refused, in site time."`
+	Late   duration.Duration `json:"late,omitzero" doc:"How long after its instant it was done."`
+	Answer json.RawMessage   `json:"answer,omitempty" doc:"What the node answered, as it wrote it."`
+	Status int               `json:"status,omitempty" doc:"The status that the node refused it with."`
+	Reason string            `json:"reason,omitempty" doc:"Why it was not done: a word of parliament's or the node's own."`
+}
+
+// Why an act of the nodes' came to nothing, beside what a node says.
+const (
+	NotJoined = "not-joined"
+	NoAct     = "no-act"    // the node's API does not have it
+	NoAnswer  = "no-answer" // and yet it may have been done
+	TooBig    = "too-big"   // the answer to a read is
+)
+
+// HeldError is an act or a read that would change behind the site's back what it holds or does itself. By enclosure it has the
+// call of the site's own API that does it.
+type HeldError struct{ Calls map[string]string }
+
+func (*HeldError) Error() string { return "reconcile: the site holds that itself" }
+
+// LackError is an act that the API of some nodes does not have, by enclosure. None of the nodes was told of it.
+type LackError struct{ Enclosures []string }
+
+func (*LackError) Error() string { return "reconcile: a node has no such act" }
+
+// ErrOperator is an Operator that names no act or no enclosure, or one twice, or whose body is no object.
+var ErrOperator = errors.New("reconcile: it is no act on enclosures")
+
+// The calls of the site's API that a HeldError names.
+const (
+	callScale    = "clock/scale"
+	callAdd      = "schedule/add"
+	callClear    = "schedule/clear"
+	callSnapshot = "snapshot"
+	callRestore  = "restore"
+	callOut      = "facts/enclosure"
+	callPath     = "facts/path"
+	callLink     = "facts/link"
+	callLeak     = "facts/leak"
+	callLoop     = "facts/loop"
+	callHold     = "operator/machine-hold"
+)
+
+// actLevel is the act that begins another life of a node's machine.
+const actLevel = "level"
+
+// siteOwned is what of a node is the site's altogether, by the operation ids or how they begin, in the order in which they are
+// looked for: its clock, its schedule and its snapshots.
+var siteOwned = []struct{ id, call string }{
+	{"clock-", callScale},
+	{"schedule-clear", callClear},
+	{"schedule-", callAdd},
+	{"snapshot", callSnapshot},
+	{"restore", callRestore},
+}
+
+func siteCall(id string) string {
+	for _, w := range siteOwned {
+		if strings.HasPrefix(id, w.id) {
+			return w.call
+		}
+	}
+	return ""
+}
+
+// thing is what an act's body names, or one of a list in it.
+type thing struct {
+	Feed      string  `json:"feed"`
+	Component string  `json:"component"`
+	Computer  string  `json:"computer"`
+	Port      string  `json:"port"`
+	Signal    string  `json:"signal"`
+	Links     []thing `json:"links"`
+}
+
+// callInstead is the call that does in place of an act what the site holds at an enclosure, "" where it holds nothing of the
+// kind. An act that is not known here and changes such a thing all the same is put right as by anybody's hand. It requires k.mu.
+func (k *Keeper) callInstead(enclosure, act string, body json.RawMessage) string {
+	if call := siteCall(act); call != "" {
+		return call
+	}
+	var of thing
+	if json.Unmarshal(body, &of) != nil {
+		return "" // the node refuses it
+	}
+	wants := k.wants[enclosure]
+	for _, t := range append(of.Links, of) {
+		key, port := "", ""
+		switch act {
+		case "machine-ac-loss", "machine-ac-restore":
+			if t.Feed == k.site.Kinds[k.site.Enclosures[enclosure].Kind].Feed {
+				key = keyPower
+			}
+		case "machine-ac-cycle":
+			key = keyPower
+		case "machine-link", "machine-links", "machine-cable":
+			if port = t.Component; port != "" {
+				key = widthKey(port)
+			} else {
+				port = statekey.Unplugged(t.Computer, t.Port).String()
+				key = port
+			}
+		case "machine-condition":
+			key = healthKey(t.Component)
+		case "machine-input":
+			if key = statekey.Input(t.Signal).String(); key == k.shareKey(enclosure) {
+				return callHold
+			}
+		}
+		if _, is := wants[key]; !is {
+			continue
+		}
+		switch {
+		case key == keyPower:
+			return callOut
+		case port == "" && slices.Contains(k.site.Kinds[k.site.Enclosures[enclosure].Kind].Flows, t.Component):
+			return callLoop
+		case port == "":
+			return callLeak
+		case k.model.Peer(enclosure, port) == "":
+			return callLink // no cable is in it, so none can be pulled
+		}
+		return callPath
+	}
+	return ""
+}
+
+// Operate gives enclosures an act of their nodes' own API, at one instant as Act does, and then says what became of it at each.
+// It changes no fact, and raises no doubt whatever came of it: who asked for it knows of it. Its schedule has a node drop what it
+// answers, so an act that is answered with more than that it was done is done directly where no instant is asked for, on all
+// nodes at once. One that a node does not have is a LackError, now or later, and no node does it.
+func (k *Keeper) Operate(ctx context.Context, at time.Time, o Operator) (Waiting, map[string]Outcome, error) {
+	if err := k.takes(o); err != nil {
+		return Waiting{}, nil, err
+	}
+	answers, lack := k.known(ctx, o)
+	if len(lack) > 0 {
+		return Waiting{}, nil, &LackError{lack}
+	}
+	w, waits, err := k.admit(ctx, at, Waiting{Operator: &o}, func(w *Waiting) { w.At = k.gate.next(w.At) })
+	if err != nil || waits {
+		return w, nil, err
+	}
+	var all map[string]Outcome
+	all, w.At = k.doOperator(ctx, w.At, w, answers && at.IsZero())
+	return w, all, nil
+}
+
+// takes says whether an Operator is one for this site.
+func (k *Keeper) takes(o Operator) error {
+	named := map[string]bool{}
+	for _, name := range o.Enclosures {
+		if _, is := k.site.Enclosures[name]; !is {
+			return ErrUnknown
+		}
+		named[name] = true
+	}
+	var body map[string]json.RawMessage
+	if o.Act == "" || len(named) == 0 || len(named) != len(o.Enclosures) || json.Unmarshal(o.Body, &body) != nil || body == nil {
+		return ErrOperator
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	calls := map[string]string{}
+	for name := range named {
+		if call := k.callInstead(name, o.Act, o.Body); call != "" {
+			calls[name] = call
+		}
+	}
+	if len(calls) > 0 {
+		return &HeldError{calls}
+	}
+	return nil
+}
+
+// joinedOf is the nodes of those enclosures whose node answers.
+func (k *Keeper) joinedOf(names []string) map[string]nodeapi.Node {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	nodes := map[string]nodeapi.Node{}
+	for _, name := range names {
+		if n := k.nodes[name]; n != nil && n.is() == Joined {
+			nodes[name] = n.api
+		}
+	}
+	return nodes
+}
+
+// doOperator gives nodes an act that the gate counts, and tells of what became of it. The instant is the one that it was done at:
+// the last at any node where it was done directly.
+func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, directly bool) (map[string]Outcome, time.Time) {
+	k.store(false)
+	o := *w.Operator
+	act := nodeapi.Act{Name: o.Act, Body: o.Body}
+	nodes := k.joinedOf(o.Enclosures)
+	under := k.begin(nodes, o.Act)
+	var all map[string]Outcome
+	var results []timing.Result
+	if directly {
+		all = each.In(nodes, len(nodes), func(_ string, n nodeapi.Node) Outcome {
+			answer, err := nodeapi.Ask(ctx, k.base, k.limit(), func(ctx context.Context) (json.RawMessage, error) {
+				return n.DoAnswered(ctx, act)
+			})
+			out := outcome(err)
+			out.Answer, out.At = answer, k.timing.Now()
+			return out
+		})
+		last := func(a, b Outcome) int { return a.At.Compare(b.At) }
+		if len(all) > 0 {
+			at = slices.MaxFunc(slices.Collect(maps.Values(all)), last).At
+		}
+	} else {
+		acts := map[string][]nodeapi.Act{}
+		for name := range nodes {
+			acts[name] = []nodeapi.Act{act}
+		}
+		all = map[string]Outcome{}
+		results = k.timing.Together(ctx, at, acts)
+		for _, r := range results {
+			out := outcome(r.Err)
+			out.At, out.Late = r.At, duration.Measured(r.Late)
+			all[r.Enclosure] = out
+		}
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.actOver(w)
+	k.endActs(under, results)
+	for _, r := range results {
+		if w.ID != 0 && ctx.Err() != nil && r.Err != nil && !isRefusal(r.Err) {
+			k.cutShort = true // the event of it is in a log that ends too
+		}
+	}
+	for name, n := range under {
+		if o.Act == actLevel {
+			n.levels--
+			if out := all[name]; out.Done || out.Reason == NoAnswer {
+				n.leveled = n.reads
+			}
+		}
+	}
+	for _, name := range slices.Sorted(slices.Values(o.Enclosures)) {
+		out, asked := all[name]
+		if !asked {
+			out.Reason = NotJoined
+		}
+		if out.At.IsZero() {
+			out.At = at
+		}
+		all[name] = out
+		value := out.Reason
+		if value == "" && !out.Done {
+			value = strconv.Itoa(out.Status)
+		}
+		k.log.Append(events.Event{At: out.At, Kind: events.Operator, Enclosure: name, Key: o.Act, Value: value, ActID: w.ID})
+		if n := k.nodes[name]; n != nil {
+			poke(n.wake)
+		}
+	}
+	return all, at
+}
+
+// begin counts an act among those under way at nodes, and gives these by enclosure.
+func (k *Keeper) begin(nodes map[string]nodeapi.Node, act string) map[string]*node {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	under := map[string]*node{}
+	for name := range nodes {
+		if n := k.nodes[name]; n != nil {
+			under[name] = n
+			n.acts++
+			if act == actLevel {
+				n.levels++
+			}
+		}
+	}
+	return under
+}
+
+// endActs ends what begin counted, by what became of it at an instant. It requires k.mu.
+func (k *Keeper) endActs(under map[string]*node, results []timing.Result) {
+	for _, r := range results {
+		if n := under[r.Enclosure]; n != nil && k.nodes[r.Enclosure] == n {
+			k.listed(r)
+		}
+	}
+	for _, n := range under {
+		n.acts--
+	}
+}
+
+func outcome(err error) Outcome {
+	var refusal *nodeapi.Refusal
+	switch {
+	case err == nil:
+		return Outcome{Done: true}
+	case errors.As(err, &refusal):
+		return Outcome{Status: refusal.Status, Reason: refusal.Reason}
+	case errors.Is(err, nodeapi.ErrNoAct):
+		return Outcome{Reason: NoAct}
+	case errors.Is(err, timing.ErrNotJoined): // it refused the scale, and so was not asked
+		return Outcome{Reason: NotJoined}
+	case errors.Is(err, nodeapi.ErrTooBig):
+		return Outcome{Reason: TooBig}
+	}
+	return Outcome{Reason: NoAnswer}
+}
+
+// Read is the answer of an enclosure's node to a read of its own API, by the operation id, as the node wrote it. The Outcome is
+// of a read that came to nothing.
+func (k *Keeper) Read(ctx context.Context, enclosure, id, query string) (json.RawMessage, Outcome, error) {
+	if _, is := k.site.Enclosures[enclosure]; !is {
+		return nil, Outcome{}, ErrUnknown
+	}
+	if siteCall(id) == callSnapshot { // it has the node's secrets
+		return nil, Outcome{}, &HeldError{map[string]string{enclosure: callSnapshot}}
+	}
+	n := k.joinedOf([]string{enclosure})[enclosure]
+	if n == nil {
+		return nil, Outcome{Reason: NotJoined}, nil
+	}
+	answer, err := nodeapi.Ask(ctx, k.base, k.pace.Limit, func(ctx context.Context) (json.RawMessage, error) {
+		return n.Read(ctx, id, query)
+	})
+	return answer, outcome(err), nil
+}

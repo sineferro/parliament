@@ -1,0 +1,62 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+# lab-net defines dns, the server that the machines' questions go to, and within, the network of the container itself.
+# A cluster's br_netfilter shows these chains what the bridge carries too, so lab0 to lab0 is let through
+table inet lab {
+  chain in {
+    type filter hook input priority 0; policy accept;
+    iifname "lab0" jump machines
+  }
+  chain machines {
+    ct state established,related accept
+    udp dport 67 accept
+    # the BMCs are in the namespace too
+    ip daddr != 10.77.0.1 accept
+    drop
+  }
+  chain through {
+    type filter hook forward priority 0; policy drop;
+    iifname "lab0" oifname "lab0" accept
+    ct state established,related accept
+    oifname "lab0" ct status dnat accept
+    iifname "lab0" ip daddr $within accept
+  }
+}
+table ip lab-nat {
+  chain in {
+    type nat hook prerouting priority -100;
+    iifname != "lab0" dnat to tcp dport map {
+      20001 : 10.77.0.2 . 22,
+      20002 : 10.77.0.3 . 22,
+    }
+    iifname "lab0" ip daddr 10.77.0.1 meta l4proto { tcp, udp } th dport 53 dnat to $dns
+  }
+  chain out {
+    type nat hook postrouting priority 100;
+    oifname "lab0" ct status dnat masquerade
+    iifname "lab0" oifname != "lab0" masquerade
+  }
+}
+# Where each machine is now, by what its own tap brings, whoever gave it the address. These lead a port first, and those above
+# lead it to the lab file's address as long as the machine has sent nothing. Only an address that a machine can have counts. A
+# key keeps its value until it is deleted, and lately keeps that rare, as a deleted one takes its room until the kernel has
+# swept it out. The room is that for 65535, as none is named here
+table inet lab-learned {
+  map at { type inet_service : ipv4_addr; flags dynamic; }
+  set lately { type ifname . ipv4_addr; flags dynamic, timeout; timeout 5s; }
+  chain tap1 {
+    type filter hook ingress device "tap1" priority 0; policy accept;
+    ip saddr 10.77.0.0/24 ip saddr != { 10.77.0.0, 10.77.0.1, 10.77.0.255 } iifname . ip saddr != @lately \
+      delete @at { 20001 : ip saddr } add @at { 20001 : ip saddr } \
+      add @lately { iifname . ip saddr }
+  }
+  chain tap2 {
+    type filter hook ingress device "tap2" priority 0; policy accept;
+    ip saddr 10.77.0.0/24 ip saddr != { 10.77.0.0, 10.77.0.1, 10.77.0.255 } iifname . ip saddr != @lately \
+      delete @at { 20002 : ip saddr } add @at { 20002 : ip saddr } \
+      add @lately { iifname . ip saddr }
+  }
+  chain in {
+    type nat hook prerouting priority -110; policy accept;
+    iifname != "lab0" dnat ip to tcp dport map @at : tcp dport map { 20001-20002 : 22, }
+  }
+}

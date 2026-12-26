@@ -1,0 +1,866 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package site
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"math"
+	"net"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/sineferro/flightpath/yamlfile"
+	"github.com/sineferro/roost/platform/statekey"
+)
+
+// What a site file may hold at most. No range in it is longer than MaxLinks.
+const (
+	maxBytes      = 4 << 20
+	MaxEnclosures = 4096
+	MaxLinks      = 1 << 17
+)
+
+// maxNames is how many texts the ranges of a file may stand for in all. A source is one again for each enclosure that takes from
+// it.
+const maxNames = 1 << 20
+
+// Why a file is refused. The error says where, too, and what is wrong there.
+var (
+	ErrForm  = errors.New("not as a site file is written")
+	ErrRoost = errors.New("only the roost of the platform has what is left out")
+)
+
+const (
+	apiVersion = "parliament/v0"
+	siteKind   = "Site"
+)
+
+// The scales of a site, beside 0, at which it stands.
+const (
+	MinScale = 0.001
+	MaxScale = 60
+)
+
+type file struct {
+	APIVersion string                 `yaml:"apiVersion"`
+	Kind       string                 `yaml:"kind"`
+	Clock      fileClock              `yaml:"clock"`
+	Kinds      map[string]fileKind    `yaml:"kinds"`
+	Networks   map[string]fileNetwork `yaml:"networks"`
+	Repeat     []fileRepeat           `yaml:"repeat"`
+	fileParts  `yaml:",inline"`
+}
+
+// fileParts is what a repeat may hold too.
+type fileParts struct {
+	Places     map[string]filePlace     `yaml:"places"`
+	Feeds      map[string]fileFeed      `yaml:"feeds"`
+	Buses      map[string]fileBus       `yaml:"buses"`
+	Loops      map[string]fileLoop      `yaml:"loops"`
+	Enclosures map[string]fileEnclosure `yaml:"enclosures"`
+	Links      []fileLink               `yaml:"links"`
+}
+
+type fileClock struct {
+	Start time.Time `yaml:"start"`
+	Scale *float64  `yaml:"scale"`
+}
+
+type filePlace struct {
+	Kind string `yaml:"kind"`
+	In   string `yaml:"in"`
+}
+
+type fileKind struct {
+	Platform string              `yaml:"platform"`
+	Bundle   string              `yaml:"bundle"`
+	Feed     string              `yaml:"feed"`
+	Powered  map[string]string   `yaml:"powered"`
+	Load     string              `yaml:"load"`
+	Delivers map[string]string   `yaml:"delivers"`
+	Share    string              `yaml:"share"`
+	Leaks    []string            `yaml:"leaks"`
+	Flows    []string            `yaml:"flows"`
+	Ports    filePorts           `yaml:"ports"`
+	Network  map[string]filePort `yaml:"network"`
+	Passes   *bool               `yaml:"passes"`
+}
+
+// filePorts is a map of ports to their widths, or a list of ports, whose widths are 0.
+type filePorts []filePortWidth
+
+type filePortWidth struct {
+	names string
+	width int
+	told  bool
+}
+
+var errPorts = errors.New("the ports are a list of names, or each name with its width, a whole number")
+
+// UnmarshalYAML reads either form.
+func (p *filePorts) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.SequenceNode {
+		var names []string
+		if node.Decode(&names) != nil {
+			return errPorts
+		}
+		for _, name := range names {
+			*p = append(*p, filePortWidth{names: name})
+		}
+		return nil
+	}
+	var widths map[string]int
+	if node.Decode(&widths) != nil {
+		return errPorts
+	}
+	for name, width := range sorted(widths) {
+		*p = append(*p, filePortWidth{name, width, true})
+	}
+	return nil
+}
+
+type filePort struct {
+	Of         string `yaml:"of"`
+	Technology string `yaml:"technology"`
+	Joins      Joins  `yaml:"joins"`
+	Rail       string `yaml:"rail"`
+	Plane      string `yaml:"plane"`
+	Number     string `yaml:"number"`
+	Device     string `yaml:"device"`
+}
+
+type fileNetwork struct {
+	Technology string `yaml:"technology"`
+	Shape      Shape  `yaml:"shape"`
+	Blocking   string `yaml:"blocking"`
+	Throughput string `yaml:"throughput"`
+	Rails      *int   `yaml:"rails"`
+
+	Tolerance  fileTolerance `yaml:"tolerance"`
+	AcceptedBy string        `yaml:"deviationAcceptedBy"`
+}
+
+type fileTolerance struct {
+	Blocking   string `yaml:"blocking"`
+	Throughput string `yaml:"throughput"`
+	Cables     int    `yaml:"cables"`
+}
+
+type fileFeed struct {
+	At       string  `yaml:"at"`
+	Capacity float64 `yaml:"capacity"`
+}
+
+type fileBus struct {
+	At       string   `yaml:"at"`
+	From     []string `yaml:"from"`
+	Need     *int     `yaml:"need"`
+	Capacity float64  `yaml:"capacity"`
+}
+
+type fileLoop struct {
+	At     string   `yaml:"at"`
+	Serves []string `yaml:"serves"`
+}
+
+// fileEnclosure is written too, by WriteOut.
+type fileEnclosure struct {
+	Kind   string     `yaml:"kind"`
+	At     string     `yaml:"at"`
+	Feeds  fileSource `yaml:"feeds,flow,omitempty"`
+	Level  *int       `yaml:"level,omitempty"`
+	Group  string     `yaml:"group,omitempty"`
+	Attach string     `yaml:"attach,omitempty"`
+	BMC    fileBMC    `yaml:"bmc,flow,omitempty"`
+	VM     string     `yaml:"vm,omitempty"`
+}
+
+type fileBMC struct {
+	Redfish string `yaml:"redfish,omitempty"`
+	IPMI    string `yaml:"ipmi,omitempty"`
+}
+
+type fileSource struct {
+	From []string `yaml:"from,flow,omitempty"`
+	Need *int     `yaml:"need,omitempty"`
+}
+
+type fileLink struct {
+	A     string `yaml:"a"`
+	B     string `yaml:"b"`
+	Path  string `yaml:"path"`
+	Width *int   `yaml:"width"`
+}
+
+// Read reads a site file that leaves nothing to a roost. What the file breaks is ErrForm, and one that does leave something
+// is ErrRoost; any other error is r's.
+func Read(r io.Reader) (*Site, error) { return ReadWith(r, nil) }
+
+// ReadWith is Read for a file that may leave what a platform says to its roost. platforms gets the site with its kinds and
+// enclosures: buses have no sources yet, and there are no loops and links. It puts what
+// is left out into the kinds, where a port has a width of 0 until then, and refuses what a platform cannot have.
+func ReadWith(r io.Reader, platforms func(*Site) error) (*Site, error) {
+	var f file
+	if err := yamlfile.Read(r, maxBytes, yamlfile.Head{Version: apiVersion, Kind: siteKind}, ErrForm, &f); err != nil {
+		return nil, err
+	}
+	return f.site(platforms)
+}
+
+// broken says where the file breaks a rule, and what is wrong there.
+func broken(where string, rule error, format string, args ...any) error {
+	return fmt.Errorf("%s: %w: %s", where, rule, fmt.Sprintf(format, args...))
+}
+
+func (f *file) site(platforms func(*Site) error) (*Site, error) {
+	scale := 1.0
+	if f.Clock.Scale != nil {
+		scale = *f.Clock.Scale
+	}
+	if !(scale >= MinScale && scale <= MaxScale) {
+		return nil, broken("clock.scale", ErrForm, "%v is not within %v to %v", scale, MinScale, MaxScale)
+	}
+	from, err := f.writeOut()
+	if err != nil {
+		return nil, err
+	}
+	b := builder{
+		Site: Site{
+			Start:      f.Clock.Start.UTC(),
+			Scale:      scale,
+			Places:     map[string]Place{},
+			Kinds:      map[string]Kind{},
+			Feeds:      map[string]Feed{},
+			Buses:      map[string]Bus{},
+			Loops:      map[string]Loop{},
+			Enclosures: map[string]Enclosure{},
+		},
+		from:     from,
+		sections: map[string]string{},
+		powered:  map[string]string{},
+		left:     maxNames,
+	}
+	// Buses and enclosures name each other, so the buses' sources are read last.
+	complete := func(*file) error { return b.complete(platforms) }
+	steps := []func(*file) error{b.places, b.networks, b.kinds, b.feeds, b.buses, b.enclosures, complete, b.busSources, b.loops,
+		b.links}
+	for _, step := range steps {
+		if err := step(f); err != nil {
+			return nil, err
+		}
+	}
+	return &b.Site, nil
+}
+
+type builder struct {
+	Site
+	from     map[string]string // where in the file each part of a repeat is, by where it would be written out
+	sections map[string]string // the section that has each name
+	powered  map[string]string // where in the file each enclosure and bus is
+	left     int               // of maxNames
+}
+
+// names takes n more of maxNames.
+func (b *builder) names(where string, n int) error {
+	if b.left -= n; b.left < 0 {
+		return broken(where, ErrForm, "the ranges of the file come to more than %d names", maxNames)
+	}
+	return nil
+}
+
+// where is where the file has what a message is about, given where it would be with every repeat written out.
+func (b *builder) where(at string) string { return cmp.Or(b.from[at], at) }
+
+func (b *builder) places(f *file) error {
+	in, wheres := map[string][]string{}, map[string]string{}
+	for key, row := range sorted(f.Places) {
+		where := b.where("places." + key)
+		cols, err := b.align(where, key, row.In)
+		if err != nil {
+			return err
+		}
+		if err := checkName(where+".kind", row.Kind); err != nil {
+			return err
+		}
+		for i, name := range cols[0] {
+			if err := b.take(where, name, "places"); err != nil {
+				return err
+			}
+			b.Places[name] = Place{Kind: row.Kind, In: cols[1][i]}
+			if parent := cols[1][i]; parent != "" {
+				in[name], wheres[name] = []string{parent}, where+".in"
+			}
+		}
+	}
+	for name, parents := range sorted(in) {
+		if err := b.known(wheres[name], parents[0], "places"); err != nil {
+			return err
+		}
+	}
+	if c := circle(in); c != nil {
+		return broken(wheres[c[0]], ErrForm, "a circle: %s", strings.Join(c, " in "))
+	}
+	return nil
+}
+
+func (b *builder) kinds(f *file) error {
+	for name, row := range sorted(f.Kinds) {
+		where := "kinds." + name
+		if err := checkName(where, name); err != nil {
+			return err
+		}
+		if row.Platform == "" {
+			return broken(where+".platform", ErrForm, "it is missing")
+		}
+		if err := checkTexts(where+".powered", row.Powered); err != nil {
+			return err
+		}
+		if err := checkTexts(where+".delivers", row.Delivers); err != nil {
+			return err
+		}
+		leaks, err := b.list(where+".leaks", row.Leaks, checkPart)
+		if err != nil {
+			return err
+		}
+		flows, err := b.list(where+".flows", row.Flows, func(where, name string) error {
+			if slices.Contains(leaks, name) {
+				return broken(where, ErrForm, "%q is in leaks already", name)
+			}
+			return checkPart(where, name)
+		})
+		if err != nil {
+			return err
+		}
+		var ports map[string]int
+		if len(row.Ports) > 0 {
+			ports = map[string]int{}
+		}
+		for _, p := range row.Ports {
+			where := where + ".ports." + p.names
+			if p.told && p.width < 1 {
+				return broken(where, ErrForm, "a width of %d", p.width)
+			}
+			cols, err := b.align(where, p.names)
+			if err != nil {
+				return err
+			}
+			for _, port := range cols[0] {
+				if err := checkPart(where, port); err != nil {
+					return err
+				}
+				if _, twice := ports[port]; twice {
+					return broken(where, ErrForm, "%q is there twice", port)
+				}
+				if ports[port] = p.width; !p.told && IsCard(port) {
+					ports[port] = 1
+				}
+			}
+		}
+		network, err := b.network(where, row, ports)
+		if err != nil {
+			return err
+		}
+		told := slices.ContainsFunc(row.Ports, func(p filePortWidth) bool { return p.told })
+		b.Kinds[name] = Kind{Left: Left{Feed: row.Feed == "", Widths: ports != nil && !told}, Platform: row.Platform,
+			Bundle: row.Bundle, Feed: row.Feed, Powered: row.Powered, Load: row.Load, Delivers: row.Delivers, Share: row.Share,
+			Leaks: leaks, Flows: flows, Ports: ports, Network: network, Passes: row.Passes}
+	}
+	return nil
+}
+
+// IsCard says whether a port is a network card of a computer, as host.cable.Eth0. No platform says how many lanes a card has, and
+// its node is told of its cable alone, so one that has no width has 1.
+func IsCard(port string) bool { return statekey.Key(port).Class() == statekey.CableKey }
+
+// complete has platforms put in what the kinds leave out. Every width is there after it.
+func (b *builder) complete(platforms func(*Site) error) error {
+	if platforms != nil {
+		if err := platforms(&b.Site); err != nil {
+			return err
+		}
+	}
+	var left []string
+	for name, k := range sorted(b.Kinds) {
+		if slices.Contains(slices.Collect(maps.Values(k.Ports)), 0) {
+			left = append(left, "kinds."+name+".ports")
+		}
+	}
+	if left != nil {
+		return broken(strings.Join(left, ", "), ErrRoost, "how wide each port is")
+	}
+	return nil
+}
+
+func (b *builder) feeds(f *file) error {
+	for key, row := range sorted(f.Feeds) {
+		where := b.where("feeds." + key)
+		cols, err := b.align(where, key, row.At)
+		if err != nil {
+			return err
+		}
+		if err := checkCapacity(where, row.Capacity); err != nil {
+			return err
+		}
+		for i, name := range cols[0] {
+			at, err := b.position(where, cols[1][i])
+			if err != nil {
+				return err
+			}
+			if err := b.take(where, name, "feeds"); err != nil {
+				return err
+			}
+			b.Feeds[name] = Feed{At: at, Capacity: row.Capacity}
+		}
+	}
+	return nil
+}
+
+func (b *builder) buses(f *file) error {
+	for name, row := range sorted(f.Buses) {
+		where := b.where("buses." + name)
+		at, err := b.position(where, row.At)
+		if err != nil {
+			return err
+		}
+		if err := checkCapacity(where, row.Capacity); err != nil {
+			return err
+		}
+		if err := b.take(where, name, "buses"); err != nil {
+			return err
+		}
+		b.Buses[name], b.powered[name] = Bus{At: at, Capacity: row.Capacity}, where
+	}
+	return nil
+}
+
+func (b *builder) enclosures(f *file) error {
+	units, addresses, settings := map[Position]string{}, map[string]string{}, map[string]string{}
+	bmcs := map[string]string{}
+	for key, row := range sorted(f.Enclosures) {
+		where := b.where("enclosures." + key)
+		cols, err := b.align(where, key, row.At, row.Attach, row.VM, row.Group, row.BMC.Redfish, row.BMC.IPMI)
+		if err != nil {
+			return err
+		}
+		if len(b.Enclosures)+len(cols[0]) > MaxEnclosures {
+			return broken(where, ErrForm, "more than %d enclosures", MaxEnclosures)
+		}
+		if _, ok := b.Kinds[row.Kind]; !ok {
+			return broken(where+".kind", ErrForm, "%q is not in kinds", row.Kind)
+		}
+		switch {
+		case row.VM != "" && row.Attach != "":
+			return broken(where+".vm", ErrForm, "a node that is attached runs already")
+		case row.VM != "" && b.Scale != 1:
+			return broken(where+".vm", ErrForm, "a virtual machine's clock needs a clock.scale of 1, not %v", b.Scale)
+		case row.BMC != (fileBMC{}) && row.Attach == "":
+			return broken(where+".bmc", ErrForm, "it is for a node that is attached: any other gets its addresses here")
+		case row.BMC.IPMI != "" && row.BMC.Redfish == "":
+			return broken(where+".bmc.redfish", ErrForm, "it is missing")
+		}
+		if err := b.placed(where, row); err != nil {
+			return err
+		}
+		from, err := b.list(where+".feeds.from", row.Feeds.From, b.oneOf("feeds", "buses"))
+		if err != nil {
+			return err
+		}
+		if err := b.names(where+".feeds.from", len(from)*len(cols[0])); err != nil {
+			return err
+		}
+		// One without a source has AC always, whatever it needs.
+		need, err := needed(where+".feeds", row.Feeds.Need, max(1, len(from)))
+		if err != nil {
+			return err
+		}
+		for i, name := range cols[0] {
+			at, err := b.position(where, cols[1][i])
+			if err != nil {
+				return err
+			}
+			if err := b.take(where, name, "enclosures"); err != nil {
+				return err
+			}
+			if other, ok := units[at]; ok {
+				return broken(where+".at", ErrForm, "%s has %s", other, cols[1][i])
+			}
+			if at.Unit != 0 {
+				units[at] = name
+			}
+			attach := cols[2][i]
+			if other, ok := addresses[attach]; ok {
+				return broken(where+".attach", ErrForm, "%s has %q", other, attach)
+			}
+			if attach != "" {
+				if !strings.HasPrefix(attach, "unix:/") && !isAddress(attach) {
+					return broken(where+".attach", ErrForm, "%q is neither host:port nor unix:/path", attach)
+				}
+				addresses[attach] = name
+			}
+			bmc := BMC{Redfish: cols[5][i], IPMI: cols[6][i]}
+			// One is of TCP and the other of UDP, so a BMC may have both at one port.
+			for key, address := range sorted(map[string]string{"redfish": bmc.Redfish, "ipmi": bmc.IPMI}) {
+				if address == "" {
+					continue
+				}
+				if !isAddress(address) {
+					return broken(where+".bmc."+key, ErrForm, "%q is not host:port", address)
+				}
+				if other, ok := bmcs[key+" "+address]; ok {
+					return broken(where+".bmc."+key, ErrForm, "%s has %q", other, address)
+				}
+				bmcs[key+" "+address] = name
+			}
+			vm := cols[3][i]
+			if vm != "" {
+				file := filepath.Clean(vm) // which may be written in more than one way
+				if other, ok := settings[file]; ok {
+					return broken(where+".vm", ErrForm, "%s has %q, and two cannot share a directory", other, vm)
+				}
+				settings[file] = name
+			}
+			b.powered[name] = where
+			b.Enclosures[name] = Enclosure{Kind: row.Kind, At: at, From: slices.Clone(from), Need: need, Attach: attach, BMC: bmc,
+				VM: vm, Level: told(row.Level), Group: cols[4][i]}
+		}
+	}
+	return nil
+}
+
+func (b *builder) busSources(f *file) error {
+	sources := map[string][]string{}
+	for name, e := range b.Enclosures {
+		sources[name] = e.From
+	}
+	for name, row := range sorted(f.Buses) {
+		where := b.where("buses." + name)
+		from, err := b.list(where+".from", row.From, b.oneOf("enclosures"))
+		if err != nil {
+			return err
+		}
+		need, err := needed(where, row.Need, len(from))
+		if err != nil {
+			return err
+		}
+		bus := b.Buses[name]
+		bus.From, bus.Need = from, need
+		b.Buses[name], sources[name] = bus, from
+	}
+	if c := circle(sources); c != nil {
+		return broken(b.powered[c[0]], ErrForm, "a circle: %s", strings.Join(c, " from "))
+	}
+	return nil
+}
+
+func (b *builder) loops(f *file) error {
+	for name, row := range sorted(f.Loops) {
+		where := b.where("loops." + name)
+		at, err := b.position(where, row.At)
+		if err != nil {
+			return err
+		}
+		if err := b.take(where, name, "loops"); err != nil {
+			return err
+		}
+		serves, err := b.list(where+".serves", row.Serves, b.oneOf("enclosures"))
+		if err != nil {
+			return err
+		}
+		b.Loops[name] = Loop{At: at, Serves: serves}
+	}
+	return nil
+}
+
+func (b *builder) links(f *file) error {
+	used := map[End]bool{}
+	for i, row := range f.Links {
+		where := b.where(fmt.Sprintf("links[%d]", i))
+		cols, err := b.align(where, row.A, row.B, row.Path)
+		if err != nil {
+			return err
+		}
+		if len(b.Links)+len(cols[0]) > MaxLinks {
+			return broken(where, ErrForm, "more than %d links", MaxLinks)
+		}
+		for i, path := range cols[2] {
+			if path != "" && b.sections[path] != "links" {
+				if err := b.take(where+".path", path, "links"); err != nil {
+					return err
+				}
+			}
+			var ends [2]End
+			for side, text := range []string{cols[0][i], cols[1][i]} {
+				where := where + []string{".a", ".b"}[side]
+				end, err := b.end(where, text)
+				if err != nil {
+					return err
+				}
+				if used[end] {
+					return broken(where, ErrForm, "%q has a link already", text)
+				}
+				used[end], ends[side] = true, end
+			}
+			link := Link{Path: path}
+			if w := row.Width; w != nil {
+				if narrower := min(ends[0].Width, ends[1].Width); *w < 1 || *w > narrower {
+					return broken(where+".width", ErrForm, "%d, and the narrower end has %d", *w, narrower)
+				}
+				link.Width, ends[0].Width, ends[1].Width = *w, *w, *w
+			}
+			link.A, link.B = ends[0], ends[1]
+			b.Links = append(b.Links, link)
+		}
+	}
+	return nil
+}
+
+func (b *builder) end(where, text string) (End, error) {
+	name, port, _ := strings.Cut(text, "/")
+	if err := b.known(where, name, "enclosures"); err != nil {
+		return End{}, err
+	}
+	kind := b.Enclosures[name].Kind
+	width, is := b.Kinds[kind].Ports[port]
+	if !is {
+		return End{}, broken(where, ErrForm, "%q is not in kinds.%s.ports", port, kind)
+	}
+	return End{Enclosure: name, Component: port, Width: width}, nil
+}
+
+func (b *builder) position(where, text string) (Position, error) {
+	where += ".at"
+	place, unit, ok := strings.Cut(text, "/")
+	if err := b.known(where, place, "places"); err != nil {
+		return Position{}, err
+	}
+	if !ok {
+		return Position{Place: place}, nil
+	}
+	n, ok := number(unit)
+	if !ok || n == 0 {
+		return Position{}, broken(where, ErrForm, "%q is not a unit", unit)
+	}
+	return Position{Place: place, Unit: n}, nil
+}
+
+// take gives a name to a section. One name is never two things, as acts and events give a name alone.
+func (b *builder) take(where, name, section string) error {
+	if err := checkName(where, name); err != nil {
+		return err
+	}
+	if has, ok := b.sections[name]; ok {
+		return broken(where, ErrForm, "%q is in %s already", name, has)
+	}
+	b.sections[name] = section
+	return nil
+}
+
+func (b *builder) known(where, name string, sections ...string) error {
+	if !slices.Contains(sections, b.sections[name]) {
+		return broken(where, ErrForm, "%q is not in %s", name, strings.Join(sections, " or "))
+	}
+	return nil
+}
+
+func (b *builder) oneOf(sections ...string) func(where, name string) error {
+	return func(where, name string) error { return b.known(where, name, sections...) }
+}
+
+// isAddress is whether a text is host:port, where the host may be a name.
+func isAddress(text string) bool {
+	host, port, err := net.SplitHostPort(text)
+	n, is := number(port)
+	return err == nil && host != "" && !strings.ContainsFunc(host, func(r rune) bool { return r <= ' ' || r > '~' }) &&
+		is && n > 0 && n < 1<<16
+}
+
+var nameForm = regexp.MustCompile(`^[a-z0-9]+(-+[a-z0-9]+)*$`)
+
+// IsName is whether a text has the form of the names that people give in a site and beside it.
+func IsName(text string) bool { return nameForm.MatchString(text) }
+
+func checkName(where, name string) error {
+	if !IsName(name) {
+		return broken(where, ErrForm, "%q is not lower-case letters, digits and inner hyphens", name)
+	}
+	return nil
+}
+
+// checkPart checks a node's own name for a part of it, which is in the node's form and not in this file's.
+func checkPart(where, name string) error {
+	if name == "" {
+		return broken(where, ErrForm, "an empty name")
+	}
+	return nil
+}
+
+func checkTexts(where string, texts map[string]string) error {
+	for key, text := range sorted(texts) {
+		if key == "" || text == "" {
+			return broken(where, ErrForm, "%q: %q is not a machine key and its text", key, text)
+		}
+	}
+	return nil
+}
+
+func checkCapacity(where string, watts float64) error {
+	if !(watts >= 0) || math.IsInf(watts, 0) {
+		return broken(where+".capacity", ErrForm, "%v is not a number of watts", watts)
+	}
+	return nil
+}
+
+func needed(where string, need *int, most int) (int, error) {
+	n := 1
+	if need != nil {
+		n = *need
+	}
+	if n < 1 || n > most {
+		return 0, broken(where+".need", ErrForm, "it needs %d of %d", n, most)
+	}
+	return n, nil
+}
+
+// list is every name that texts stand for, each checked and there once.
+func (b *builder) list(where string, texts []string, check func(where, name string) error) ([]string, error) {
+	var names []string
+	seen := map[string]bool{}
+	for _, text := range texts {
+		cols, err := b.align(where, text)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range cols[0] {
+			if err := check(where, name); err != nil {
+				return nil, err
+			}
+			if seen[name] {
+				return nil, broken(where, ErrForm, "%q is there twice", name)
+			}
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// align is alignTexts for what the site keeps of the file.
+func (b *builder) align(where string, texts ...string) ([][]string, error) {
+	cols, err := alignTexts(where, texts...)
+	if err != nil {
+		return nil, err
+	}
+	return cols, b.names(where, len(cols)*len(cols[0]))
+}
+
+// alignTexts expands texts that pair up by order. One without a range is repeated beside those that have one.
+func alignTexts(where string, texts ...string) ([][]string, error) {
+	cols, n := make([][]string, len(texts)), 0
+	for i, text := range texts {
+		if !strings.ContainsAny(text, "{}") {
+			continue
+		}
+		col, err := Expand(text, MaxLinks)
+		if err != nil {
+			return nil, broken(where, ErrForm, "%v", err)
+		}
+		if n != 0 && len(col) != n {
+			return nil, broken(where, ErrForm, "%d and %d do not pair up", n, len(col))
+		}
+		cols[i], n = col, len(col)
+	}
+	for i, text := range texts {
+		if cols[i] == nil {
+			if i == 0 && n > 1 { // it is a name or a port, of which there is one
+				of := slices.IndexFunc(cols, func(col []string) bool { return col != nil })
+				return nil, broken(where, ErrForm, "%q has a range, and %q has none", texts[of], text)
+			}
+			cols[i] = slices.Repeat([]string{text}, max(1, n))
+		}
+	}
+	return cols, nil
+}
+
+// Expand is the names that a text with one range stands for, in its order and at most most of them.
+func Expand(text string, most int) ([]string, error) {
+	before, rest, _ := strings.Cut(text, "{")
+	body, after, ok := strings.Cut(rest, "}")
+	if !ok || strings.ContainsAny(before+body+after, "{}") {
+		return nil, fmt.Errorf("%q does not hold one range", text)
+	}
+	var names []string
+	for part := range strings.SplitSeq(body, ",") {
+		first, last, ok := strings.Cut(part, "..")
+		if !ok {
+			last = first
+		}
+		lo, okLo := number(first)
+		hi, okHi := number(last)
+		if !okLo || !okHi || lo > hi {
+			return nil, fmt.Errorf("%q in %q is neither a number nor a range as 1..18", part, text)
+		}
+		if hi-lo >= most-len(names) {
+			return nil, fmt.Errorf("%q is more than %d", text, most)
+		}
+		for n := lo; n <= hi; n++ {
+			names = append(names, before+strconv.Itoa(n)+after)
+		}
+	}
+	return names, nil
+}
+
+// number reads a number written in the one way that a name made from it has.
+func number(text string) (int, bool) {
+	n, err := strconv.Atoi(text)
+	return n, err == nil && n >= 0 && strconv.Itoa(n) == text
+}
+
+// circle is a way from a name back to itself, the name at both ends, or nil.
+func circle(next map[string][]string) []string {
+	done := map[string]bool{}
+	var trail []string
+	var walk func(string) bool
+	walk = func(name string) bool {
+		if done[name] {
+			return false
+		}
+		if i := slices.Index(trail, name); i >= 0 {
+			trail = append(trail[i:], name)
+			return true
+		}
+		trail = append(trail, name)
+		if slices.ContainsFunc(next[name], walk) {
+			return true
+		}
+		trail = trail[:len(trail)-1]
+		done[name] = true
+		return false
+	}
+	for name := range sorted(next) {
+		if walk(name) {
+			return trail
+		}
+	}
+	return nil
+}
+
+// sorted goes by key, so that a file with two faults is always refused for the same one.
+func sorted[V any](m map[string]V) func(yield func(string, V) bool) {
+	return func(yield func(string, V) bool) {
+		for _, key := range slices.Sorted(maps.Keys(m)) {
+			if !yield(key, m[key]) {
+				return
+			}
+		}
+	}
+}

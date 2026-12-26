@@ -1,0 +1,103 @@
+# How it works, and why this way
+
+This page says how the mechanisms work that a contributor is most likely to trip on: what each guarantees, why it is so, and what
+breaks if it is made simpler. [Design decisions](design-decisions.md) says what parliament holds to. The comment of each package
+and type has the whole of it, and wins where the two differ.
+
+## One instant for all: timing
+
+**Guarantee.** All nodes of an act do it at one instant of site time, or an event says which was `late` or gave no answer.
+
+**How.** `Timing.Together` puts the act into the schedule of each node, for that instant by the clock of that node. A node's clock
+is read five times at a join, and the reading with the shortest way counts. The act is sent a lead ahead: three times the longest
+round trip to a node that answers, within `timing.minLead` and `timing.maxLead`, and what it takes to send as many acts to one
+node.
+
+**Trap.** An act whose instant is further off is held here and not in a node's schedule. A change of the scale would else find it
+in a schedule, for an instant that is another by then. `SetScale` waits for the acts that are under way, and for each `Join` and
+`Check`.
+
+## Errands and targets: reconcile
+
+**Guarantee.** Each key of each node comes to hold what the facts say, or the status says that it `differs`.
+
+**How.** What a key should hold is its target. A target changes by an act, or by what follows from what a node was read to hold,
+and either way all nodes are told together, for one instant. A node is told alone what it missed, and what somebody else changed
+on it. What is under way for one key is an errand. The comment of the package has the states that it goes through.
+
+**Trap.** A key whose act was sent and not yet read is unseen, and nobody may judge it. A check that compares the last reading
+with the target at any moment tells of a difference that is none, and tells the node again.
+
+## The gate
+
+**Guarantee.** These never go on at once: two acts of one instant, an act and a change of scale, and anything at all and a hold
+of the site, as a restore needs it.
+
+**Why.** Nothing else would order two acts of one instant on a node. In a pause every instant is the same.
+
+**How.** `Keeper.admit` is the one way in for whoever asks for an act. One for now is also of after each that waits and is due, or
+the older of the two would win. `queue` has those that wait, and each change of it wakes all who go by it.
+
+**Trap.** Whoever waits for the gate has to let go when its context ends, or a client that went away holds back all others.
+`Keeper.await` does.
+
+## Links in one request
+
+**Guarantee.** All links of a node that one act changes go in one request, and change at one instant. A node takes the request
+whole or not at all.
+
+**How.** A refusal does not say which link it is for. So the halves are asked for, until that is known. The one goes by itself
+from then on, so that it holds up no other.
+
+**Trap.** One read of a node halves at most `reconcile.mostHalved` groups. A node that refuses every link would else go unread for
+long.
+
+## A new run of a node
+
+**Guarantee.** A node that began anew is told all facts again, and if nobody asked for it the run is not valid.
+
+**How.** The changes of a node come with its seed, which is another in each run. A node that was given one with `--seed` has it in
+every run, and is told apart by the time of the machine's last change.
+
+**Trap.** A node that did not answer for a while is no new run. It is `lost` after five seconds and at least `reconcile.minTries`
+failed reads: a pause of this process is not one of the node. Where a look at its clock was under way as it went silent, it is
+`lost` only once that has ended, up to `timing.settling` later.
+
+## What the next run goes on from
+
+**Guarantee.** With `--dir`, whenever parliament or its computer ends, the file `kept` is whole, and has each act of which a node
+was told.
+
+**How.** `wholefile.Replace` writes a file beside it, syncs that, renames it over the old one and syncs the directory. The keeper
+saves before it tells a node of an act, and before the act is answered.
+
+**Trap.** Saving after the nodes were told is faster, and loses an act that a node has done. So the time that a save takes is in
+the lead, twice, as one may be under way already. The first save that is much slower than those before it still makes an act late.
+
+## Snapshots and restores
+
+**Guarantee.** The snapshots of all nodes, and of the networks inside, are of one instant, and between the acts that were asked
+for before and after it.
+
+**Trap.** A restore stands the site still. A node restores once the requests that it has under way are over, and one that it
+answers after a delay is never over while its clock stands. So the clock of a node that does not get on is moved by a minute,
+which its BMC then shows. Its snapshot is given again after that, up to `snapshot.gives` times.
+
+## Processes: fleet
+
+**Guarantee.** Every node that parliament started ends with it. On Linux and FreeBSD that holds after a SIGKILL of parliament too,
+but for a program with capabilities or a user of its own, for which the system forgets it. No run begins beside a node of an
+earlier one that still answers in its directory.
+
+**How.** These systems end the child when its parent does, and Linux already when the thread that started it ends. So that thread
+is locked, stays, and waits for the child.
+
+**Trap.** A node that was started from a goroutine which is not locked to its thread ends when Go lets go of the thread. macOS,
+NetBSD and OpenBSD have no such thing: there the nodes of a parliament that was killed run on. The next run finds them by their
+sockets. A PID would not do: after a restart, or on another computer, it is another program's.
+
+## The fake node
+
+`nodeapi/fake` is a node in memory, and most tests run on it. `nodetest.Behaves`, and what is beside it for the platforms that
+have such a part, hold it and a real tyto to the same behaviour. A change of what parliament relies on goes there first, or the
+tests pass on a node that is none. The package comment of `fake` names the few things that are of the fake alone.

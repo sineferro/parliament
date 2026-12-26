@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# In a group: the way of its machines' frames to the switches, which are with parliament. With no more rights than the nodes
+set -eu
+. /etc/lab/env
+# shellcheck disable=SC2046 # each line is an option and its value
+set -- $(grep -v '^#' /etc/lab/ports)
+while :; do
+  flightpath ethernet-ports --to "$SWITCHES" "$@" || true
+  echo "lab-ethernet: flightpath ended, and no machine here has a network until it is back" >&2
+  sleep 2
+done

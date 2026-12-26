@@ -1,0 +1,40 @@
+# A compute tray: a host, two GPUs with two NVLink ports each, two InfiniBand adapters with a port each, a leak detector,
+# and a load that follows the host's power.
+# Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: example-tray
+computers:
+  host: {}
+components:
+  gpu0: {kind: gpu}
+  gpu1: {kind: gpu}
+  gpu0-nvlink0: {kind: port, board: gpu0}
+  gpu0-nvlink1: {kind: port, board: gpu0}
+  gpu1-nvlink0: {kind: port, board: gpu1}
+  gpu1-nvlink1: {kind: port, board: gpu1}
+  hca0: {kind: port}
+  hca1: {kind: port}
+  leak0: {kind: leak-detector}
+  chassis: {kind: chassis}
+links:
+  gpu0-nvlink0: {width: 4}
+  gpu0-nvlink1: {width: 4}
+  gpu1-nvlink0: {width: 4}
+  gpu1-nvlink1: {width: 4}
+  hca0: {width: 4}
+  hca1: {width: 4}
+power:
+  sources: {feed: {external: true}}
+  graph: {feed: []}
+signals:
+  chassis.power: {from: "on(host.power, 1000, 100)"}
+wiring:
+  bmc: {sensors: ["chassis.*"], power: host, boot: 10s}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: propagate, standby: propagate, host-reset: propagate,
+      dc-cycle: propagate, ac-cycle: propagate}
+hosts:
+  host: {complete: OSRunning}

@@ -1,0 +1,10 @@
+# An image is one line of text, as tray-bios-1.1, with the newline at its end. Its digest alone tells the BMC what it is.
+apiVersion: roost/v1
+kind: Images
+images:
+  - {sha256: f19c3672a6480157d7e718d47cc4dca4d2f26fc3019b503a5218addd8c174e32, sets: {bios.fw: "1.0"}} # tray-bios-1.0
+  - {sha256: e394c223d47713bb24791c9f0b06568be1f6625fdd3c1d6f8d60a1bc4de802eb, sets: {bios.fw: "1.1"}} # tray-bios-1.1
+  - {sha256: e63e3f2f058d71b7e5a25e34f78aca8f5397454c79fc0263b23982077f27046a, sets: {bmc.image: "1.0"}} # tray-bmc-1.0
+  - {sha256: eda8c96ceb260b5b0fa994ec341c12f9b587b1104387324f073da913a2c1bd84, sets: {bmc.image: "1.1"}} # tray-bmc-1.1
+  - {sha256: aad7edc2953c9ea68fde8b8880ef44727ae93194fffe4631684a5d26b6806a83, sets: {cpld.fw: "1.0"}} # tray-cpld-1.0
+  - {sha256: 6002f6d842e238695f0c5a15e94101acee5537bf43a0af7b63223d0c8281fed9, sets: {cpld.fw: "1.1"}} # tray-cpld-1.1

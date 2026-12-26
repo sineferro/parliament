@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package api
+
+import (
+	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/snapshot"
+)
+
+// reasonTexts is what each reason of a refusal says to a client. Those that a call says more of have it in its means.
+var reasonTexts = map[string]string{
+	"bad-body": "The call is not as it is to be: " +
+		"a member is missing, unknown or of another type, or a value is out of its range " +
+		"or no word, instant or length of time that the call knows.",
+	"past":     "The instant has passed.",
+	"invalid":  "The site has nothing of that name.",
+	"conflict": "The port has the plug of a link's first end, which never moves.",
+	"stopping": "The site is being stopped.",
+
+	"no-entry":    "This run has given no act that number.",
+	"not-pending": "The act is under way, was done or was taken back, or is the end of a move of plugs, which cannot be.",
+
+	"other-run":   "The status that is accepted is of an earlier run.",
+	"not-exited":  "The enclosure's node does not answer, and parliament may not end it: it was attached, or refuses the token.",
+	"not-started": "The enclosure's node did not come up. `cause` has the word for it.",
+	"not-ended":   "What the network ran has not ended yet. Ask again.",
+
+	"no-act":    "The tyto of the nodes of `enclosures` has no such act, and no node was told of it.",
+	"no-answer": "The node did not answer.",
+
+	reconcile.NetworkDown: "The network is not up.",
+	reconcile.NoFault:     "The network has no fault of the kind.",
+	reconcile.NoManager:   "The network's subnet manager does not run.",
+	reconcile.NoPartition: "The network has no partition of the P_Key in `of`.",
+	reconcile.NoSwitch:    "The network has no switch of the name in `of` that has power.",
+	reconcile.NoAPI:       "The network serves no API, or its enclosure has no power.",
+
+	"exists":      "There is a file of that name.",
+	"not-written": "The file cannot be written, as on a disk that is full. None is there.",
+	"no-file":     "There is no file of that path that parliament can read.",
+
+	snapshot.NotJoined: "A node does not answer, or an enclosure has none that the snapshot has one for.",
+	snapshot.NoSnapshot: "A node gives no snapshot, or one over 16 MiB, which is `too-big`, or took it after the instant, " +
+		"which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.",
+	snapshot.ScaleRefused: "The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual " +
+		"machine or an emulated BMC.",
+	snapshot.ActScheduled: "Somebody put an act into a node's schedule, which no snapshot has: `pending`.",
+	snapshot.SiteStands: "The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale " +
+		"that it had. It goes on by a scale, or by another restore.",
+	snapshot.HalfRestored: "A restore did not reach every node. Until another does, the site takes no act, scale or " +
+		"snapshot.",
+	snapshot.NotRestored:   "A node did not stand still, or every node refused its part, so none was given or took any.",
+	snapshot.NotSnapshot:   "The file is broken, or is no snapshot of a site.",
+	snapshot.OtherVersion:  "The file is of another version of the format.",
+	snapshot.OtherSite:     "The snapshot is of a site with another file.",
+	snapshot.OtherName:     "The snapshot is of a site with another name.",
+	snapshot.OtherAccounts: "The snapshot is of a site with other accounts.",
+	snapshot.OtherRoost:    "The snapshot is of a site with another roost.",
+	snapshot.OtherNetworks: "The snapshot has a network that does not run inside, or that did not take its state.",
+}

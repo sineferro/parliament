@@ -1,0 +1,242 @@
+# The site file
+
+A site file states what the enclosures of a site share: where they sit, what feeds them, what cools them and how they are cabled.
+It is one YAML document of at most 4 MiB. A key that is not listed here is refused, and so is one given twice.
+[site/testdata/two-trays.yaml](../../site/testdata/two-trays.yaml) is a whole one, and
+[racks.yaml](../../examples/two-racks/racks.yaml) one with [a rack that is repeated](#repeat). The format may still change.
+
+| Key | Holds |
+|---|---|
+| `apiVersion` | `parliament/v0` |
+| `kind` | `Site` |
+| `clock` | How the site's time runs |
+| `places` | The places, by name |
+| `kinds` | How each platform's own names meet the shared facts, by name |
+| `feeds` | Power from outside the site, by name |
+| `buses` | Power that enclosures feed, by name |
+| `loops` | Coolant that enclosures share, by name |
+| `enclosures` | The nodes, by name: at most 4096 |
+| `links` | A list of the cables: at most 131072 |
+| `networks` | What cables make one network, by name: [fabrics](../guides/fabric-report.md) are worked out from them |
+| `repeat` | A list of parts that are there several times, as the racks of a row |
+
+## Names
+
+A name is of lower-case letters, digits and inner hyphens. A place, feed, bus, loop, enclosure and path never share one, as acts
+and events give only the name. Kinds and networks have names of their own.
+
+What a node calls its parts (`feed`, `load`, machine keys, ports and leak detectors) is written as the node writes it.
+
+## Ranges
+
+`tray-{1..3}` is `tray-1`, `tray-2`, `tray-3`, `r1/{6..9,39..42}` is eight units, and `r1/{1,9,17,25}` is four, as
+of servers 8 units high. A list may mix both, as `{1,3..5}`. A text holds one range at most. Numbers are not padded and never run
+backwards.
+
+| Where | A range gives |
+|---|---|
+| A name in `places`, `feeds` and `enclosures` | One of them for each number. `at`, `in`, `attach`, `bmc`, `vm` and `group` beside it pair up with it by order |
+| `a`, `b` and `path` of a link | One link for each number, the three paired up by order |
+| A name in `ports` | One port for each number, all of one width where it has one |
+| A name in `network` of a kind | One port for each number. `rail`, `plane`, `number` and `device` beside it pair up with it by order |
+| `from`, `serves`, `leaks` and `flows` | Every one of the names, never paired: of `from: ["whip-{1..2}"]` each enclosure of the row has both |
+
+Texts that pair up have ranges of one length. One without a range is the same for all.
+
+## Positions
+
+`at` is a place, as `r1`, or a place and a unit, as `r1/12`, counted from 1. Two enclosures cannot have the same unit. Any number
+can be at a place with no unit.
+
+## `clock`
+
+| Key | Holds | Without it |
+|---|---|---|
+| `start` | The site time that a run begins at, as `2030-01-02T03:04:05Z` | The wall's |
+| `scale` | How fast the time runs, 0.001 to 60, and only 1 where an enclosure has a `vm` | 1 |
+
+## `places`
+
+| Key | Holds | Without it |
+|---|---|---|
+| `kind` | A label, as `rack` or `hall`. No label is special | Refused |
+| `in` | The place that it is in. Places are a tree of any depth | It is at the top |
+
+## `kinds`
+
+The `kind` at the head of the file says what the file is, and that of an enclosure is one of `kinds`. What a machine is made of is
+in its [platform](#what-comes-from-the-roost), in the roost. A kind says what a site makes of that.
+
+| Key | Holds | Without it |
+|---|---|---|
+| `platform` | The platform that the nodes serve | Refused |
+| `bundle` | The bundle of that platform | None is named |
+| `feed` | The external feed of the hardware that AC is taken from | The one that its platform has. Without a roost: none is named |
+| `powered` | Machine keys, and the texts by which its node says that a port is ready for a link, as it is once there is power. For now it stands for all of its ports | Not shown |
+| `load` | The machine key of what it draws, in watts | Not shown |
+| `delivers` | Machine keys and the texts that say it delivers to a bus | It delivers whenever it has AC |
+| `share` | The signal that takes what it [gives to its buses](../guides/operator.md#the-shares-of-a-bus), in watts, by tyto's name as `shelf.load`. Its platform has it with `input: true` | It is not told |
+| `leaks` | A list of its leak detectors | It has none |
+| `flows` | A list of its components that are ok only while coolant flows, as a flow sensor. Each is made `critical` while a loop that serves the enclosure is `lost` or `isolated` | It is not told of its loops |
+| `ports` | Its components that can end a link: a list of them, as `["nv{0..1}", host.cable.Eth0]`, or a map with the width of each with the cable in, as `{"nv{0..1}": 4}` | It has none |
+| `network` | Those of its `ports` that are of a network, by name | None is |
+| `network.of` | One of `networks` | Refused |
+| `network.technology` | That of its lanes, where it is not the network's: a card for HDR on switches for NDR. A cable has the lesser rate of its ends | The network's |
+| `network.joins` | Of a switch: what the port is meant for, `hosts`, `switches` or `any`. That it is there makes the enclosure a switch of the network | It is the port of an adapter, which passes nothing on |
+| `network.rail` | Of an adapter: its number in the host, from 1 to 64, or `none` for one that is meant to be in no rail, as for storage | Not told |
+| `network.plane` | Its plane, from 1 to 8. A switch may have ports of several | 1 |
+| `network.number` | Its port number in InfiniBand, from 1 to 254: of a switch's port as `ibnetdiscover` has it, of an adapter's at its `device`. `parliament routes` [goes by it](../guides/routes-report.md#names) | Of a switch: taken from the name where that is safe, and the report says so. Of an adapter: 1 |
+| `network.device` | Of an adapter: the device that it is in the host's system, as `mlx5_0` | Not told: `parliament routes` knows the adapter only if it calls itself as the port here |
+| `passes` | Of a switch with ports of several planes: `true` if it passes traffic from one to another | Not told: a report has no figures |
+
+The name of a port is the start, or the whole, of the machine key by which its node shows it:
+
+- `nv0` is a component that shows its width at `nv0.link-width`. The node is told the width that it has, by `machine-links`, which
+  takes all of its links at once. A part that is taken out or sits badly keeps that as `nv0.link-set`.
+- `host.cable.Eth0` is a network card of the computer `host`, whose EthernetInterface in Redfish has the `Id` `Eth0`. The node is
+  told whether the card's cable is out, by `machine-cable`, one act for each, and whether the far end has power, by
+  `machine-links`. The width means nothing to it. It counts as the lanes of the port in a report on a [network](#networks), so a
+  card that is in one is written with its width.
+
+A port that no cable is in has no link: its node is told a width of 0, or that the cable of the card is out. So name only ports
+that the nodes have, and leave out a card whose network is not of this site.
+
+## What comes from the roost
+
+The roost has the hardware of each platform, in `platforms/NAME/hardware.yaml`. A command that is given it by `--roost` takes from
+there what the kinds leave out, and compares what they say:
+
+| Of a kind | Its platform has it in | Left out | Written |
+|---|---|---|---|
+| `platform`, `bundle` | The directories and the `bundles/` of the roost | `bundle` may be, where there is one | Has to be there |
+| The `feed` | `power.sources`, those with `external: true` | It is the one there is | Has to be one of them |
+| The `ports` | `links`, with the `width` of each | A list has the widths of the links | A width has to be that of the link |
+| A network card, as `host.cable.Eth0` | `computers` alone: no platform says how many lanes a card has | In a list it has a width of 1 | The computer has to be there |
+| `powered`, `delivers`, `load` | `signals`, `components`, `computers` and their regions | They are not shown | The machine has to be able to hold the key, and the word where a key has a few |
+| The `share` | `signals` with `input: true` | It is not told | Has to be one of them |
+| `leaks`, `flows` | `components` | It has none | Have to be there |
+| `network`, `passes` | Nothing: they are what the site is cabled for | | |
+
+A `hardware.yaml` may have a block `enclosure`, by which roost describes a machine towards its rack, as what powers it and what it
+delivers. **Parliament does not read that block yet**: write `powered`, `load`, `delivers`, `share`, `leaks` and `flows` into the
+kind. A tyto that was built with a roost from before that block refuses the file.
+
+All that differs is told at once, and no node is started. `serve` and `run` have a roost wherever they start a node. `check`,
+`report`, `routes`, `lab` and `make` have it as an option, and without it nothing is compared. A file with a list of ports needs
+it for all but cards, and one that gives every width, as a drawing or a cluster that is real, needs none.
+
+A kind whose nodes all have `attach` may have a platform that the roost does not have. It has to give the widths itself, and its
+`feed`: without one its nodes are not told of their AC.
+
+## `feeds`
+
+| Key | Holds | Without it |
+|---|---|---|
+| `at` | Its position | Refused |
+| `capacity` | Watts | Not stated |
+
+## `buses`
+
+| Key | Holds | Without it |
+|---|---|---|
+| `at` | Its position | Refused |
+| `from` | A list of the enclosures that feed it | Refused |
+| `need` | How many of them must deliver for the bus to be up | 1 |
+| `capacity` | Watts | Not stated |
+
+A bus cannot feed an enclosure that it is fed by, directly or through others.
+
+## `loops`
+
+| Key | Holds | Without it |
+|---|---|---|
+| `at` | Its position | Refused |
+| `serves` | A list of the enclosures on it. They learn of the state of the loop as their kinds' `flows` say | It serves none |
+
+## `enclosures`
+
+| Key | Holds | Without it |
+|---|---|---|
+| `kind` | One of `kinds` | Refused |
+| `at` | Its position | Refused |
+| `feeds` | What powers it | It always has AC |
+| `feeds.from` | A list of feeds and buses | It always has AC |
+| `feeds.need` | How many of them must deliver for it to have AC | 1 |
+| `level` | Of a switch: 1 for a leaf, 2 for what is above the leaves, and so on up to 16. Cables cannot tell an empty leaf from a spine | Not told |
+| `group` | Of a host: the hosts whose rails are to share leaves. Of a switch in a dragonfly: its group | Not told |
+| `attach` | The operator address of a node that runs already, `host:port` or `unix:/path`, one for each. Never a token | A node is started |
+| `bmc` | Where the BMC of a node with `attach` is, for the [inventory](../guides/operator.md#nodes-that-run-already) and for scenarios. The node does not say it. Never a login | It is not known |
+| `bmc.redfish` | `host:port`, where the host may be a name | Refused, where `bmc` is there |
+| `bmc.ipmi` | The same for IPMI | It is not known |
+| `vm` | The file of settings, tyto's `--vm`, by which the node runs its host as a [virtual machine](../guides/operator.md#hosts-that-are-virtual-machines). A relative path starts at the site file's directory. Each has a file of its own, and none is for a node that is attached | The host is simulated |
+
+## `links`
+
+| Key | Holds | Without it |
+|---|---|---|
+| `a` | One end, an enclosure and one of its kind's ports, as `tray-1/nv0`. An end has one link | Refused |
+| `b` | The other end. It is the one whose plug can be [moved to another port](../guides/operator.md#the-cable-of-a-link) while the site runs | Refused |
+| `path` | What the cable runs through. Links of one path fail together | It fails alone |
+| `width` | The width that both ports have with this cable in, where that is less than their own: 1 for an adapter from a port of four lanes to a card of one | Each port has its own |
+
+## `networks`
+
+A network is cables of one technology that are meant to be one fabric. InfiniBand for computing, another for storage, Ethernet and
+NVLink are a network each. A cable is of the network that its two ports are of. `parliament report`
+[tells](../guides/fabric-report.md) what each one is worth. Running a site takes nothing from here.
+
+| Key | Holds | Without it |
+|---|---|---|
+| `technology` | That of a lane: `SDR`, `DDR`, `QDR`, `FDR10`, `FDR`, `EDR`, `HDR`, `NDR` or `XDR` of InfiniBand, `Ethernet 10`, `Ethernet 25`, `Ethernet 50` or `Ethernet 100`, or `NVLink`. A port has as many lanes as its width in `ports` | Refused |
+| `shape` | What it is meant to be: `fat-tree`, `rail-only` or `dragonfly` | Not told |
+| `blocking` | The blocking factor that it may have at most, as `2:1` | Not told |
+| `throughput` | The worst-case throughput that it is to have at least, as `1/2`: the part of its rate that each adapter keeps under the worst traffic. `"1"` is in quotes | Not told |
+| `rails` | How many rails it is meant to have, with every host aligned to them | Not told |
+| `tolerance` | How far off that it may be before a check [fails](../guides/fabric-report.md#ideals-and-tolerances) | Not at all |
+| `tolerance.blocking` | The blocking factor that is still taken, as `3:1` where `blocking` is `2:1` | That of `blocking` |
+| `tolerance.throughput` | The throughput that is still taken, as `1/3` where `throughput` is `1/2` | That of `throughput` |
+| `tolerance.cables` | How many cables may not fit the shape, and how many the rails | 0 |
+| `deviationAcceptedBy` | Who has decided what the network is like, or why, in any words, as `pillar in row 3`. A report shows it and how far off the network is, and no check fails for that | Nobody has |
+
+`shape`, `blocking`, `throughput` and `rails` are an ideal, and a network that is off it is no error: a site of it is checked,
+served and run like any other.
+
+## `repeat`
+
+What a site has several times is written once. This is two racks, each with the feed of a row of its own:
+
+```yaml
+repeat:
+  - for: {rack: ["r{1..2}"], row: [row-a, row-b]}
+    places:
+      "{rack}": {kind: rack, in: "{row}"}
+    buses:
+      "{rack}-busbar": {at: "{rack}", from: ["{rack}-shelf-{1..4}"]}
+    enclosures:
+      "{rack}-shelf-{1..4}": {kind: shelf, at: "{rack}/{1..4}", feeds: {from: ["{row}-feed"]}}
+      "{rack}-tray-{1..18}": {kind: tray, at: "{rack}/{11..28}", feeds: {from: ["{rack}-busbar"]}}
+```
+
+| Key | Holds | Without it |
+|---|---|---|
+| `for` | Words, each of lower-case letters, and a list of the texts that each stands for | Refused |
+| `places` | As the file's own, and so are those below | It adds none |
+| `feeds` | | It adds none |
+| `buses` | | It adds none |
+| `loops` | | It adds none |
+| `enclosures` | | It adds none |
+| `links` | | It adds none |
+
+The parts are there once for each text of a word, at most 4096 times. The lists of the words pair up by order, a range in them
+gives every one of its names, and `row{1,1,2,2}` gives two racks to each row. All have one length.
+
+`{rack}` stands for its text in every name and text of the parts, and never in a number. Nothing else is added or changed: the
+file means what it would with the parts written out below its own. So the names are `r1-busbar` and `r2-tray-18`, in scenarios and
+in the API as here. The parts may name whatever the file has, and the rest of the file may name what is in them, as a loop that
+serves `r1-tray-{1..18}`. A word is replaced before ranges are read, so it may be in one: `{{units}}` with
+`units: ["1..4", "5,7"]`.
+
+Links come after the file's own, all of the first rack and then all of the next, which is their order in `/facts/links` too. All
+that repeats write out may come to 32 MiB. A repeat holds no other, and no `kinds`. An error gives the repeat, counted from 0, the
+texts of its words, and the name as it is written there:
+`repeat[0] with rack r2, row row-b: enclosures.{rack}-shelf-{1..4}.feeds.from`.

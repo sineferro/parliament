@@ -1,0 +1,15 @@
+apiVersion: roost/v1
+kind: ControllerSet
+captures: [{machine: tray}]
+capabilities:
+  reset: {}
+stated:
+  - {at: "/redfish/v1/Systems/1#/PowerState", source: host.power}
+  - {at: "/redfish/v1/Systems/1/Processors/GPU_0/Ports/NVLink_0#/ActiveWidth", source: gpu0-nvlink0.link-width}
+  - {at: "/redfish/v1/Systems/1/Processors/GPU_0/Ports/NVLink_1#/ActiveWidth", source: gpu0-nvlink1.link-width}
+  - {at: "/redfish/v1/Systems/1/Processors/GPU_1/Ports/NVLink_0#/ActiveWidth", source: gpu1-nvlink0.link-width}
+  - {at: "/redfish/v1/Systems/1/Processors/GPU_1/Ports/NVLink_1#/ActiveWidth", source: gpu1-nvlink1.link-width}
+  - {at: "/redfish/v1/Chassis/1/NetworkAdapters/HCA_0/Ports/1#/ActiveWidth", source: hca0.link-width}
+  - {at: "/redfish/v1/Chassis/1/NetworkAdapters/HCA_1/Ports/1#/ActiveWidth", source: hca1.link-width}
+  - {at: "/redfish/v1/Chassis/1/EnvironmentMetrics#/PowerWatts/Reading", source: "q:chassis.power"}
+  - {at: "/redfish/v1/Chassis/1/ThermalSubsystem/LeakDetection/LeakDetectors/1#/DetectorState", source: leak0.health}

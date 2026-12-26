@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package platforms
+
+import (
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sineferro/roost/platform"
+
+	"github.com/sineferro/parliament/site"
+)
+
+const rackRoost = "../examples/rack/roost"
+
+// sited is a site with one enclosure of each kind, on a feed.
+func sited(kinds string, enclosures ...string) string {
+	text := "apiVersion: parliament/v0\nkind: Site\nplaces: {r1: {kind: rack}}\nfeeds: {whip: {at: r1}}\nkinds:\n"
+	for line := range strings.Lines(kinds) {
+		text += "  " + line
+	}
+	return text + "\nenclosures:\n  " + strings.Join(enclosures, "\n  ") + "\n"
+}
+
+const aTray = "t: {kind: k, at: r1, feeds: {from: [whip]}}"
+
+func read(roost, text string) (*site.Site, error) {
+	return site.ReadWith(strings.NewReader(text), Of(roost))
+}
+
+func TestLeftOut(t *testing.T) {
+	s, err := read(rackRoost, sited(`k: {platform: tray, ports: ["gpu0-nvlink{0..1}", hca0, host.cable.1]}`, aTray))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"gpu0-nvlink0": 4, "gpu0-nvlink1": 4, "hca0": 4, "host.cable.1": 1}
+	if k := s.Kinds["k"]; k.Feed != "feed" || !maps.Equal(k.Ports, want) {
+		t.Errorf("it is %+v", k)
+	}
+}
+
+// What a file says and what it leaves out come to one site.
+func TestWrittenAgrees(t *testing.T) {
+	for name, k := range map[string]string{
+		"all": `k: {platform: tray, bundle: b1, feed: feed, powered: {host.power: "on"}, load: "q:chassis.power", leaks: [leak0],
+    ports: {"gpu0-nvlink{0..1}": 4, host.cable.Eth0: 4}}`,
+		"nothing": "k: {platform: tray}",
+		"keys that a machine may have": `k: {platform: tray, powered: {node.power: main, host.boot-progress: OSRunning,
+    host.setting.x: y, host.cable.1: z, "q:gpu0.serial": a, "f:gpu0.absent": b, gpu0.health: ok, hca0.link-width: "4",
+    "q:/redfish/v1/Chassis/1#/A": c, host.resets: "1", "q:gpu0.part-number": d, "q:gpu0.uuid": e, "q:gpu0.guid": f,
+    "q:hca0.guid.1": g, "q:hca0.mac.1": h}}`,
+	} {
+		if _, err := read(rackRoost, sited(k, aTray)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestWrittenDiffers(t *testing.T) {
+	const ports = "gpu0-nvlink0, gpu0-nvlink1, gpu1-nvlink0, gpu1-nvlink1, hca0, hca1"
+	for name, c := range map[string]struct{ kind, says string }{
+		"a feed": {"platform: tray, feed: other",
+			`kinds.k.feed: not as the platform is: "other" is no external feed of it, and it has feed`},
+		"a lower width": {`platform: switch, ports: {"p{0..7}": 2, p9: 1}`,
+			"p0, p1, p2, p3, p4, p5, p6, p7: a width of 2, and the link has 4"},
+		"a higher width": {"platform: tray, ports: {hca1: 8, hca0: 4}",
+			"kinds.k.ports: not as the platform is: hca1: a width of 8, and"},
+		"no such port": {"platform: tray, ports: [hca9]", "hca9: no component with a link, and it has " + ports},
+		"no link":      {"platform: tray, ports: [gpu0]", "gpu0: no component with a link"},
+		"no such computer": {"platform: tray, ports: [dpu.cable.1]",
+			"dpu.cable.1: no card of a computer, and its computers are host"},
+		"a load of no signal": {`platform: tray, load: "q:chassis.nope"`,
+			`kinds.k.load: not as the platform is: "q:chassis.nope" is no signal of it, and it has chassis.power`},
+		"the identity of no part": {`platform: tray, powered: {"q:gpu9.uuid": x}`, `"q:gpu9.uuid" is no signal of it`},
+		"a load of no key":        {"platform: tray, load: power", `"power" is no machine key`},
+		"a load of words":         {"platform: tray, load: host.power", "no number of watts"},
+		"a key of nothing": {`platform: tray, powered: {hots.power: "on"}`,
+			`kinds.k.powered: not as the platform is: "hots.power" is of nothing`},
+		"a key that is not there": {`platform: tray, powered: {gpu0.power: "on"}`,
+			`"gpu0.power" is a key at which it holds nothing`},
+		"a setting of a part": {"platform: tray, powered: {gpu0.setting.x: y}", "is of no computer, and it has host"},
+		"a word that never is": {`platform: shelf, delivers: {output.power: "On"}`,
+			`output.power is never "On", and may be off, on, powering-off, powering-on`},
+		"a share that is no input": {"platform: shelf, share: shelf.power",
+			`kinds.k.share: not as the platform is: "shelf.power" is no signal`},
+		"a given value": {`platform: shelf, powered: {"i:shelf.power": "1"}`,
+			`"i:shelf.power" is no signal with input: true`},
+		"a detector": {"platform: tray, leaks: [leak0, leak1]",
+			"kinds.k.leaks: not as the platform is: leak1: no component, and it has"},
+		"a flow sensor": {"platform: tray, flows: [flow0]",
+			"chassis, gpu0, gpu0-nvlink0, gpu0-nvlink1, gpu1, gpu1-nvlink0, gpu1-nvlink1, hca0 and 2 more"},
+		"a bundle": {"platform: tray, bundle: b9", `kinds.k.bundle: not as the platform is: "b9", and it has b1`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, err := read(rackRoost, sited("k: {"+c.kind+"}", aTray))
+			if s != nil || !errors.Is(err, ErrOther) || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("it gives %v, want %s", err, c.says)
+			}
+		})
+	}
+}
+
+func TestEveryError(t *testing.T) {
+	_, err := read(rackRoost, sited("k: {platform: tray, feed: a, bundle: b9, ports: {hca0: 1, x: 1}}\n"+
+		"m: {platform: nope}\nn: {platform: switch, feed: b}", aTray, "u: {kind: m, at: r1}"))
+	for _, says := range []string{"kinds.k.feed", "kinds.k.bundle", "x: no component", "hca0: a width of 1",
+		`kinds.m.platform: no such platform: "nope", and the roost has ibswitch, shelf, switch, tray`, "kinds.n.feed"} {
+		if err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%v does not say %s", err, says)
+		}
+	}
+}
+
+// An attached node may serve what this roost does not have. Its kind then has to say all itself.
+func TestAttached(t *testing.T) {
+	const far = "t: {kind: k, at: r1, attach: h:1}"
+	s, err := read(rackRoost, sited("k: {platform: far, feed: ac, ports: {a: 3}}", far))
+	if err != nil || s.Kinds["k"].Feed != "ac" {
+		t.Errorf("it gives %v", err)
+	}
+	if _, err := read(rackRoost, sited("k: {platform: far, ports: [a]}", far)); !errors.Is(err, site.ErrRoost) {
+		t.Errorf("with a width that nobody says it gives %v", err)
+	}
+	if _, err := read(rackRoost, sited("k: {platform: far}", far, "u: {kind: k, at: r1}")); !errors.Is(err, ErrNone) {
+		t.Errorf("beside one that is started it gives %v", err)
+	}
+	if _, err := read(rackRoost, sited("k: {platform: tray, feed: ac}", far)); !errors.Is(err, ErrOther) {
+		t.Errorf("of a platform that is there it gives %v", err)
+	}
+}
+
+func TestBundles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, "platforms/tray"), os.DirFS(rackRoost+"/platforms/tray")); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "roost.yaml"), []byte("apiVersion: roost/v1\nkind: Roost\n"), 0o600)
+	bundles := filepath.Join(dir, "platforms/tray/bundles")
+	one, err := os.ReadFile(filepath.Join(bundles, "b1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(bundles, "b2.yaml"), one, 0o600)
+	_, err = read(dir, sited("k: {platform: tray}", aTray))
+	if err == nil || !strings.Contains(err.Error(), "it is left out, and it has b1, b2") {
+		t.Errorf("without one of two it gives %v", err)
+	}
+	if _, err := read(dir, sited("k: {platform: tray, bundle: b2}", aTray)); err != nil {
+		t.Errorf("with one of two it gives %v", err)
+	}
+	os.WriteFile(filepath.Join(dir, "platforms/tray/hardware.yaml"), []byte("kind: Hardware\n"), 0o600)
+	if _, err := read(dir, sited("k: {platform: tray, bundle: b2}", aTray)); !errors.Is(err, platform.ErrVersion) ||
+		!strings.Contains(err.Error(), "kinds.k.platform: ") {
+		t.Errorf("a platform that is broken gives %v", err)
+	}
+	if _, err := read(bundles, sited("k: {platform: tray}", aTray)); !errors.Is(err, ErrRoost) {
+		t.Errorf("no roost gives %v", err)
+	}
+}
+
+func TestAPlatformWithoutAFeed(t *testing.T) {
+	for written, says := range map[string]string{
+		"":      "",
+		"inner": `kinds.k.feed: not as the platform is: "inner" is no external feed of it, and it has none`,
+	} {
+		sources := map[string]platform.PowerSource{"inner": {}}
+		k := site.Kind{Feed: written}
+		is := check{where: "kinds.k", hw: &platform.Hardware{Power: platform.Power{Sources: sources}}}
+		is.feed(&k)
+		err := errors.Join(is.wrong...)
+		if k.Feed != written || (err != nil) != (says != "") || err != nil && err.Error() != says {
+			t.Errorf("%q is %q, %v", written, k.Feed, err)
+		}
+	}
+}

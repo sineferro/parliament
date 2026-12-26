@@ -1,0 +1,16 @@
+apiVersion: roost/v1
+kind: ControllerSet
+captures: [{machine: switch}]
+capabilities:
+  reset: {}
+stated:
+  - {at: "/redfish/v1/Systems/1#/PowerState", source: host.power}
+  - {at: "/redfish/v1/Fabrics/1/Switches/1/Ports/0#/ActiveWidth", source: p0.link-width}
+  - {at: "/redfish/v1/Fabrics/1/Switches/1/Ports/1#/ActiveWidth", source: p1.link-width}
+  - {at: "/redfish/v1/Fabrics/1/Switches/1/Ports/2#/ActiveWidth", source: p2.link-width}
+  - {at: "/redfish/v1/Fabrics/1/Switches/1/Ports/3#/ActiveWidth", source: p3.link-width}
+  - {at: "/redfish/v1/Fabrics/1/Switches/1/Ports/4#/ActiveWidth", source: p4.link-width}
+  - {at: "/redfish/v1/Fabrics/1/Switches/1/Ports/5#/ActiveWidth", source: p5.link-width}
+  - {at: "/redfish/v1/Fabrics/1/Switches/1/Ports/6#/ActiveWidth", source: p6.link-width}
+  - {at: "/redfish/v1/Fabrics/1/Switches/1/Ports/7#/ActiveWidth", source: p7.link-width}
+  - {at: "/redfish/v1/Chassis/1/EnvironmentMetrics#/PowerWatts/Reading", source: "q:chassis.power"}

@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package api
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/sineferro/roost/clock"
+
+	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/parliament/nodeapi/fake"
+)
+
+func TestOperator(t *testing.T) {
+	r := newRig(t)
+	status, got := r.call("POST", "/v0/operator/"+fake.Stall, `{"enclosures": ["a", "b"], "body": {"phase": "apply"}}`)
+	took, _ := got.(map[string]any)
+	all, _ := took["enclosures"].(map[string]any)
+	a, _ := all["a"].(map[string]any)
+	if status != 200 || len(took) != 2 || a["done"] != true || !reflect.DeepEqual(a["answer"], jsonOf(t, `{"id": 1}`)) ||
+		siteInstant(t, a["at"]).IsZero() || len(all) != 2 {
+		t.Errorf("a stall answered %d %v", status, got)
+	}
+	status, got = r.call("POST", "/v0/operator/machine-button", `{"enclosures": ["a"], "body": {"computer": "x"}}`)
+	took, _ = got.(map[string]any)
+	a, _ = took["enclosures"].(map[string]any)["a"].(map[string]any)
+	if status != 200 || a["done"] != false || a["status"] != 400. || a["reason"] != "invalid" {
+		t.Errorf("what the node refused answered %d %v", status, got)
+	}
+	r.until("the event of it", func(e events.Event) bool {
+		return e.Kind == events.Operator && e.Enclosure == "a" && e.Key == "machine-button" && e.Value == "invalid"
+	})
+	if s := r.get("/v0/status"); s["valid"] != true {
+		t.Errorf("after them the run is not valid: %v", s["why"])
+	}
+}
+
+func TestOperatorWaits(t *testing.T) {
+	r := newRig(t)
+	status, got := r.call("POST", "/v0/schedule/add",
+		`{"act": "operator-machine-button", "body": {"enclosures": ["a"], "body": {"computer": "host"}}, "after": "1h"}`)
+	took, _ := got.(map[string]any)
+	if status != 200 || took["id"] != 1. || len(took) != 2 {
+		t.Fatalf("answered %d %v", status, got)
+	}
+	want := []any{map[string]any{"id": 1., "due": took["due"], "act": "operator-machine-button",
+		"body": jsonOf(t, `{"enclosures": ["a"], "body": {"computer": "host"}}`)}}
+	if waiting := r.get("/v0/schedule")["entries"]; !reflect.DeepEqual(waiting, want) {
+		t.Errorf("there waits %v, want %v", waiting, want)
+	}
+	if status, _ := r.call("POST", "/v0/schedule/clear", `{"id": 1}`); status != 204 {
+		t.Errorf("taking it back answered %d", status)
+	}
+}
+
+func TestOperatorRefusals(t *testing.T) {
+	r := newRig(t, func(r *rig) {
+		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Seats: true})
+	})
+	const button, lacking = "/v0/operator/machine-button", `{"reason": "no-act", "enclosures": {"a": "no-act"}}`
+	for _, c := range []struct {
+		name, method, path, body string
+		status                   int
+		want                     string
+	}{
+		{"no JSON", "POST", button, `a`, 400, `{"reason": "bad-body"}`},
+		{"no enclosure", "POST", button, `{"body": {}}`, 400, `{"reason": "bad-body"}`},
+		{"an unknown member", "POST", button, `{"enclosures": ["a"], "act": "x"}`, 400, `{"reason": "bad-body"}`},
+		{"a body that is no object", "POST", button, `{"enclosures": ["a"], "body": []}`, 400, `{"reason": "bad-body"}`},
+		{"an instant in the act itself", "POST", button, `{"enclosures": ["a"], "after": "9s"}`, 400, `{"reason": "bad-body"}`},
+		{"a later act that the node does not have", "POST", "/v0/schedule/add",
+			`{"act": "operator-new-act", "body": {"enclosures": ["a"]}, "after": "9s"}`, 400, lacking},
+		{"an act that the node does not have", "POST", "/v0/operator/new-act", `{"enclosures": ["a"]}`, 400, lacking},
+		{"a later one that the site holds", "POST", "/v0/schedule/add",
+			`{"act": "operator-schedule-add", "body": {"enclosures": ["a"]}, "after": "9s"}`, 409,
+			`{"reason": "site-holds", "enclosures": {"a": "schedule/add"}}`},
+		{"64 KiB", "POST", button, `{"enclosures": ["a"]` + strings.Repeat(" ", 64<<10) + `}`, 413, `{"reason": "too-large"}`},
+		{"no such enclosure", "POST", button, `{"enclosures": ["c"]}`, 400, `{"reason": "invalid"}`},
+		{"what the site holds", "POST", "/v0/operator/machine-link",
+			`{"enclosures": ["a", "b"], "body": {"component": "nv0", "width": 0}}`, 409,
+			`{"reason": "site-holds", "enclosures": {"a": "facts/path", "b": "facts/path"}}`},
+		{"another method", "PUT", button, `{}`, 405, `{"reason": "no-method"}`},
+
+		{"a snapshot", "GET", "/v0/operator/snapshot?enclosure=a", ``, 409,
+			`{"reason": "site-holds", "enclosures": {"a": "snapshot"}}`},
+		{"a read of none", "GET", "/v0/operator/updates", ``, 400, `{"reason": "bad-body"}`},
+		{"a read that is not there", "GET", "/v0/operator/x?enclosure=a", ``, 404, `{"reason": "no-route", "enclosure": "a"}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if status, got := r.call(c.method, c.path, c.body); status != c.status || !reflect.DeepEqual(got, jsonOf(t, c.want)) {
+				t.Errorf("answered %d %v, want %d %s", status, got, c.status, c.want)
+			}
+		})
+	}
+}
+
+func TestOperatorReads(t *testing.T) {
+	r := newRig(t)
+	status, got := r.call("GET", "/v0/operator/machine-changes?after=7&enclosure=a", "")
+	if want := jsonOf(t, `{"read": "machine-changes", "query": "after=7"}`); status != 200 || !reflect.DeepEqual(got, want) {
+		t.Errorf("answered %d %v, want %v", status, got, want)
+	}
+	for _, c := range []struct {
+		name   string
+		answer error
+		status int
+		want   string
+	}{
+		{"no answer", nodeapi.ErrNoAnswer, 502, `{"reason": "no-answer", "enclosure": "a"}`},
+		{"too much", nodeapi.ErrTooBig, 502, `{"reason": "too-big", "enclosure": "a"}`},
+		{"a refusal", &nodeapi.Refusal{Status: 409, Reason: "not-now"}, 409, `{"reason": "not-now", "enclosure": "a"}`},
+		{"one without a word", &nodeapi.Refusal{Status: 409}, 409, `{"reason": "refused", "enclosure": "a"}`},
+	} {
+		r.nodes["a"].Refuse(c.answer)
+		if status, got := r.call("GET", "/v0/operator/updates?enclosure=a", ""); status != c.status ||
+			!reflect.DeepEqual(got, jsonOf(t, c.want)) {
+			t.Errorf("%s answered %d %v, want %d %s", c.name, status, got, c.status, c.want)
+		}
+	}
+}

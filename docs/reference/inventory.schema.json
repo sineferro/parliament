@@ -1,0 +1,126 @@
+{
+  "$defs": {
+    "BMC": {
+      "additionalProperties": false,
+      "properties": {
+        "ipmi": {
+          "description": "Where its IPMI is, as `host:port` over UDP.",
+          "type": "string"
+        },
+        "macs": {
+          "description": "The network cards that it shows.",
+          "items": {
+            "$ref": "#/$defs/MAC"
+          },
+          "type": "array"
+        },
+        "password": {
+          "description": "The password of that user.",
+          "type": "string"
+        },
+        "redfish": {
+          "description": "Where its Redfish is, as `host:port`.",
+          "type": "string"
+        },
+        "user": {
+          "description": "The user to log in as.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "redfish",
+        "user",
+        "password",
+        "macs"
+      ],
+      "type": "object"
+    },
+    "MAC": {
+      "additionalProperties": false,
+      "properties": {
+        "mac": {
+          "description": "Its address, as Redfish writes it.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The path of its EthernetInterface in Redfish.",
+          "type": "string"
+        },
+        "role": {
+          "description": "Whether the card is the machine's or the BMC's own.",
+          "enum": [
+            "host",
+            "bmc"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "path",
+        "mac"
+      ],
+      "type": "object"
+    },
+    "Record": {
+      "additionalProperties": false,
+      "properties": {
+        "attached": {
+          "description": "Whether somebody else started its node.",
+          "type": "boolean"
+        },
+        "bmcs": {
+          "description": "Its BMCs.",
+          "items": {
+            "$ref": "#/$defs/BMC"
+          },
+          "type": "array"
+        },
+        "incarnation": {
+          "description": "How often parliament has started or joined a node for it.",
+          "type": "integer"
+        },
+        "name": {
+          "description": "The enclosure.",
+          "type": "string"
+        },
+        "place": {
+          "description": "The place that it is in.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "The unit of that place, 0 for none.",
+          "type": "integer"
+        },
+        "unknown": {
+          "description": "What nobody told of an attached one.",
+          "items": {
+            "enum": [
+              "bmcs",
+              "ipmi",
+              "login",
+              "macs"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "place",
+        "unit",
+        "bmcs",
+        "incarnation"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "For the tools under test. Scenarios go by it, and `flightpath nvlink --bmcs` takes it as it is.",
+  "items": {
+    "$ref": "#/$defs/Record"
+  },
+  "title": "The inventory of a site that parliament runs",
+  "type": "array"
+}

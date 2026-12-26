@@ -1,0 +1,60 @@
+# The API. The machines' and BMCs' Services lead to ports of the pod, which are the same in config/. All of them lead there while one
+# container of the pod is not ready too, as when DHCP is started again
+apiVersion: v1
+kind: Service
+metadata: {name: {{yaml .Name}}}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: {{yaml .Name}}}
+  ports: [{name: https, port: 443, targetPort: 7443}]
+{{- if .Grouped}}
+---
+# A name for the Kubernetes pod of each group, ready or not, wherever it is
+apiVersion: v1
+kind: Service
+metadata: {name: {{.Name}}-groups}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/part-of: {{yaml .Name}}}
+  ports: [{name: operator-1, port: 15001}]
+{{- if .Ethernet}}
+---
+# where the groups carry the frames of their machines to
+apiVersion: v1
+kind: Service
+metadata: {name: {{.Name}}-ethernet}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: {{yaml .Name}}}
+  ports: [{name: ethernet, port: 8433, protocol: UDP}]
+{{- end}}
+{{- end}}
+{{- range .BMCs}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bmc-{{.Name}}}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: {{yaml ($.Object .Group)}}}
+  ports:
+  - {name: redfish, port: 443, targetPort: {{.BMC}}}
+  - {name: ipmi, port: 623, targetPort: {{.BMC}}, protocol: UDP}
+  # a BMC says its own port for the console, and ipmitool takes no other than the one that it asked at
+  - {name: console, port: {{.BMC}}, targetPort: {{.BMC}}, protocol: UDP}
+{{- end}}
+{{- if .Forwards}}{{range $m := .Reached}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: host-{{.Name}}}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: {{yaml $.Name}}}
+  ports:
+{{- range $.Forwards}}
+  - {name: p{{.Port}}, port: {{.Port}}, targetPort: {{$m.HostPort .}}}
+{{- end}}
+{{- end}}{{end}}

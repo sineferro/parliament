@@ -1,0 +1,35 @@
+# An InfiniBand switch: a host, six ports numbered from 1, and a load that follows the host's power. Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: example-ibswitch
+computers:
+  host: {}
+components:
+  p1: {kind: port}
+  p2: {kind: port}
+  p3: {kind: port}
+  p4: {kind: port}
+  p5: {kind: port}
+  p6: {kind: port}
+  chassis: {kind: chassis}
+links:
+  p1: {width: 4}
+  p2: {width: 4}
+  p3: {width: 4}
+  p4: {width: 4}
+  p5: {width: 4}
+  p6: {width: 4}
+power:
+  sources: {feed: {external: true}}
+  graph: {feed: []}
+signals:
+  chassis.power: {from: "on(host.power, 100, 10)"}
+wiring:
+  bmc: {sensors: ["chassis.*"], power: host, boot: 10s}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: propagate, standby: propagate, host-reset: propagate,
+      dc-cycle: propagate, ac-cycle: propagate}
+hosts:
+  host: {complete: OSRunning}

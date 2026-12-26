@@ -1,0 +1,11 @@
+apiVersion: roost/v1
+kind: ControllerSet
+captures: [{machine: shelf}]
+capabilities:
+  reset: {}
+stated:
+  - {at: "/redfish/v1/Systems/1#/PowerState", source: output.power}
+  - {at: "/redfish/v1/PowerEquipment/PowerShelves/1/Outlets/1#/PowerState", source: output.power, shared: true}
+  - {at: "/redfish/v1/PowerEquipment/PowerShelves/1/Outlets/1#/PowerWatts/Reading", source: "q:shelf.power"}
+  - {at: "/redfish/v1/PowerEquipment/PowerShelves/1/PowerSupplies/1#/Status/Health", source: psu1.health}
+  - {at: "/redfish/v1/PowerEquipment/PowerShelves/1/PowerSupplies/2#/Status/Health", source: psu2.health}

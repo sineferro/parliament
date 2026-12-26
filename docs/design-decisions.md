@@ -1,0 +1,76 @@
+# Design decisions
+
+Why parliament is built the way it is. Each entry has a choice that a reader might question, and the reason for it.
+[Concepts](concepts.md) and [architecture](architecture.md) come first.
+
+## Who owns what
+
+**What is inside an enclosure is its node's, and parliament only reads it.** A fact has one owner, and whoever else holds
+it has a copy that may be stale. So parliament reads whether a shelf delivers, and does not work it out.
+
+**What a network is worth is flightpath's to say.** The figures and the rule by which a network is held against what it was meant
+to be come from one library, so a network's file gets the same report from `flightpath report` as its site does from
+`parliament report`. `TestAFileAndItsSiteScoreAlike` holds them to that.
+
+**Parliament and flightpath by itself have one operator API.** Both hold cables, power and faults and let somebody drive them.
+With the same names, bodies and words a driver works with both. [The contract](reference/contract.md) has where they differ.
+
+**What the site holds is changed by a call of the site, and not in one node.** A layer does not let what it holds be changed below
+it. Such an act on a node is refused, with the call that changes the fact.
+
+## Time
+
+**The nodes are told of an act ahead of its instant.** All do it by their own schedules at the same instant, however long each
+request took. The price is that the status shows a fact up to the lead before its instant.
+
+**Site time is counted by parliament alone.** No node moves it, and it never goes back. The clock of a node is never set: how far
+it is off is measured, and allowed for.
+
+**A site with virtual machines stays at scale 1 and takes no snapshot.** The clock of a guest is the wall's. It cannot be stopped
+or saved.
+
+**A cable that is moved is out for two seconds.** Whoever watches a port that has another neighbour at once would take it to have
+two. How long a real one is out depends on who moves it, so the time is a [stand-in](stand-ins.md).
+
+## Trust in a run
+
+**The status gives a verdict, with reasons in fixed words.** It has each reason for which a result of the run means less than it
+seems, and hides none to look better.
+
+**Only an operator accepts a doubt.** By the number of the status that they have read, so that nothing newer is accepted unseen.
+
+**What is assumed is no fault.** It is listed as a stand-in, for a reader to know, and does not make a run invalid.
+
+**An act that waited is dropped when parliament ends.** Site time begins anew in the next run, so its instant means nothing there.
+The run says so, and is not valid until that is accepted.
+
+**Facts of one site file are never taken for another.** What a name meant then it may not mean now. Where no fact was changed and
+no act waited, a changed file is taken.
+
+## Snapshots
+
+**The site does not stand still for a snapshot.** Each node takes its own by an act in its schedule, all at one instant. The file
+is of a site at work.
+
+## Files that people and programs read
+
+**A text of the user's is one word where shell, nftables or dnsmasq reads it.** Each of them quotes in another way, or not at all.
+It is refused by its place in the file that has it. YAML can quote any text, so there it is quoted where needed.
+
+**The Services of a lab lead to a pod that is not ready.** Else a DHCP server that is started again would take the API, the BMCs
+and the machines away for as long.
+
+## Building
+
+**The layers are held by a test.** Its table is closed, so a package without a place fails, which a list of what is forbidden
+would not do.
+
+**The build of an image has no default for flightpath.** Its `main` is another program from day to day. A release puts the tag
+there that it was tested with.
+
+**The lab's image begins from that of qemu-build.** It is the QEMU that tyto is tested with, and has virtual functions, which
+Debian's lacks. It is taken whole, although a lab needs one of its three emulators and little of its firmware: what a later layer
+deletes would still be fetched, and a copy of some files would no longer be what was released and checked.
+
+**A lab's machines boot by the firmware that comes with that QEMU**, and not by Debian's `ovmf`. It is the pair that tyto takes by
+itself, it is tested with this QEMU, and its source is in the same archive.

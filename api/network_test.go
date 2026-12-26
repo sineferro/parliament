@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/sineferro/parliament/fabrics"
+	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/site"
+)
+
+// networks is one, lan, with each error for what its fault is of.
+type networks struct{ told chan reconcile.FaultAct }
+
+func (networks) Knows(a reconcile.FaultAct) error {
+	switch {
+	case a.Network != "lan":
+		return reconcile.ErrUnknown
+	case a.Kind == "fire":
+		return reconcile.ErrFault
+	}
+	return nil
+}
+
+func (networks) LeavesMoved(site.Link) bool { return false }
+
+func (n networks) Do(_ context.Context, a reconcile.FaultAct, _ int) error {
+	if a.Of == "" {
+		n.told <- a
+		return nil
+	}
+	if a.Of == "silent" {
+		return errors.New("it did not answer")
+	}
+	return &reconcile.FaultError{Reason: a.Of}
+}
+
+func TestNetworkFault(t *testing.T) {
+	n := networks{make(chan reconcile.FaultAct, 1)}
+	r := newRig(t, func(r *rig) { r.cfg.Keeper.Inside(n) })
+	const path = "/v0/networks/fault"
+	status, body := r.call("POST", path, `{"network": "lan", "kind": "api-down", "on": true}`)
+	if m, _ := body.(map[string]any); status != 200 || len(m) != 1 || m["at"] == nil {
+		t.Errorf("answered %d %v", status, body)
+	}
+	if got := <-n.told; got != (reconcile.FaultAct{Network: "lan", Fault: reconcile.Fault{Kind: "api-down"}, On: true}) {
+		t.Errorf("the network was told %+v", got)
+	}
+	status, body = r.call("POST", "/v0/schedule/add",
+		`{"act": "networks-fault", "body": {"network": "lan", "kind": "switch-stop", "of": "s", "on": false}, "after": "1h"}`)
+	m, _ := body.(map[string]any)
+	if status != 200 || m["id"] != 1. {
+		t.Errorf("answered %d %v", status, body)
+	}
+	want := []any{map[string]any{"id": m["id"], "due": m["due"], "act": "networks-fault",
+		"body": map[string]any{"network": "lan", "kind": "switch-stop", "of": "s", "on": false}}}
+	if got := r.get("/v0/schedule")["entries"]; !reflect.DeepEqual(got, any(want)) {
+		t.Errorf("there waits %v, want %v", got, want)
+	}
+	if status, _ := r.call("POST", "/v0/schedule/clear", `{"id": 1}`); status != 204 {
+		t.Errorf("taking it back answered %d", status)
+	}
+	for _, c := range []struct {
+		body   string
+		status int
+		reason string
+	}{
+		{`{"kind": "api-down", "on": true}`, 400, "bad-body"},
+		{`{"network": "lan", "on": true}`, 400, "bad-body"},
+		{`{"network": "lan", "kind": "api-down"}`, 400, "bad-body"},
+		{`{"network": "lan", "kind": "api-down", "on": true, "after": "1s"}`, 400, "bad-body"},
+		{`{"network": "lan", "kind": "api-down", "on": true, "for": 1}`, 400, "bad-body"},
+		{`{"network": "lan", "kind": "fire", "on": true}`, 400, "bad-body"},
+		{`{"network": "wan", "kind": "api-down", "on": true}`, 400, "invalid"},
+		{`{"network": "lan", "kind": "x", "of": "no-switch", "on": true}`, 409, "no-switch"},
+		{`{"network": "lan", "kind": "x", "of": "silent", "on": true}`, 502, "no-answer"},
+	} {
+		status, got := r.call("POST", path, c.body)
+		if status != c.status || !reflect.DeepEqual(got, any(map[string]any{"reason": c.reason})) {
+			t.Errorf("%s: answered %d %v, want %d %s", c.body, status, got, c.status, c.reason)
+		}
+	}
+}
+
+func TestNetworkStart(t *testing.T) {
+	var says error
+	var told bytes.Buffer
+	r := newRig(t, func(r *rig) {
+		r.cfg.StartNetwork, r.cfg.Errors = func(context.Context, string) error { return says }, &told
+	})
+	for _, c := range []struct {
+		err    error
+		status int
+		reason string
+	}{{nil, 204, ""}, {reconcile.ErrUnknown, 400, "invalid"}, {fabrics.ErrNotEnded, 409, "not-ended"},
+		{fabrics.ErrNotStarted, 502, "not-started"}, {errors.New("a fault of the program"), 500, "internal-error"}} {
+		says = c.err
+		status, got := r.call("POST", "/v0/networks/start", `{"network": "lan"}`)
+		if reason, _ := child(got, "reason").(string); status != c.status || reason != c.reason {
+			t.Errorf("%v: answered %d %v, want %d %s", c.err, status, got, c.status, c.reason)
+		}
+	}
+	if got := told.String(); got != "internal-error: a fault of the program\n" {
+		t.Errorf("of the faults of the program it told %q", got)
+	}
+}
+
+func TestStatusOfNetworks(t *testing.T) {
+	now := fabrics.Status{Kind: fabrics.Ethernet, Phase: fabrics.Up, Faults: []reconcile.Fault{}}
+	r := newRig(t, func(r *rig) {
+		r.cfg.Networks = func() map[string]fabrics.Status {
+			return map[string]fabrics.Status{"lan": now}
+		}
+	})
+	want := map[string]any{"lan": map[string]any{"kind": "ethernet", "phase": "up", "failures": 0., "faults": []any{}}}
+	if got := r.get("/v0/status"); !reflect.DeepEqual(got["networks"], any(want)) || got["valid"] != true {
+		t.Errorf("there are %v, and valid is %v", got["networks"], got["valid"])
+	}
+	now.Trouble = "a manager that ends"
+	if got := r.get("/v0/status"); !reflect.DeepEqual(got["why"], any([]any{"network-trouble"})) {
+		t.Errorf("why is %v", got["why"])
+	}
+	now.Trouble, now.Phase = "", fabrics.Starting
+	if got := r.get("/v0/status"); !reflect.DeepEqual(got["why"], any([]any{"network-down"})) {
+		t.Errorf("why is %v", got["why"])
+	}
+	if got := newRig(t).get("/v0/status"); !reflect.DeepEqual(got["networks"], any(map[string]any{})) {
+		t.Errorf("a site without any has %v", got["networks"])
+	}
+}

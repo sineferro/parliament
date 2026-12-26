@@ -1,0 +1,25 @@
+# The compute trays are turned on before the switch tray: they boot with their links down.
+apiVersion: parliament/v0
+kind: Scenario
+steps:
+  - {name: faster, clock-scale: {scale: 10}}
+  - name: ac-off
+    facts-feed: {feed: "whip-{1..2}", on: false}
+  - wait: {limit: 1m, machine: {enclosure: "tray-{1..2}", keys: {node.power: ac-off}}}
+  - name: ac-on
+    facts-feed: {feed: "whip-{1..2}", on: true, after: 30s}
+  - wait: {limit: 10m, request: {enclosure: "tray-{1..2}", path: /redfish/v1}}
+  - name: trays-on
+    operator: {enclosure: "tray-{1..2}", act: machine-button, body: {computer: host}}
+  - wait: {limit: 5m, machine: {enclosure: "tray-{1..2}", keys: {host.power: "on", nv0.link-width: 0}}}
+  - name: links-down # and for want of the switch alone, so parliament has seen the trays come on
+    wait: {limit: 1m, status: {"/facts/links/{0..1}/up": false, "/facts/links/{0..1}/why/0/enclosure": sw-1}}
+  - name: switch-on
+    operator: {enclosure: sw-1, act: machine-button, body: {computer: host}}
+  - wait: {limit: 5m, links: {"tray-{1..2}/nv0": up}}
+  - changes:
+      since: trays-on
+      limit: 1m
+      order:
+        - {kind: change, enclosure: "tray-{1..2}", key: host.power, value: "on"}
+        - {kind: change, enclosure: sw-1, key: host.power, value: "on"}

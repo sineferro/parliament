@@ -1,0 +1,17 @@
+compute: InfiniBand NDR, 8 hosts, 12 switches, 64 cables, as the file has it
+  radix                         8 (4 of 400 Gb/s for hosts, 4 of 400 Gb/s): leaf-1, leaf-2, leaf-3, leaf-4 and 4 more
+                                8 (8 of 400 Gb/s): spine-1, spine-2, spine-3, spine-4
+  blocking factor               1:1
+  worst-case throughput         1
+  hop count                     1 switch between 48 pairs, 3 switches between 448 pairs
+  bisection, one way            6400 Gb/s
+  bisection (Dally), both ways  12800 Gb/s
+  ways                          up and then down; any for bisection (Dally)
+  rail-optimized                yes: 4 rails, 1 on a leaf, 2 groups of 4
+                                48 of 48 pairs and 8 of 8 hosts are right
+  cables down                   nothing
+  cut off                       nothing
+  does not fit                  nothing
+  intended                      shape fat-tree: yes, off by 0 cables
+                                blocking factor 1:1: yes, it is 1:1
+                                rails 4: yes, off by 0 cables

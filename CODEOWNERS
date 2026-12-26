@@ -1,0 +1,5 @@
+# Recorded networks and the roost of a lab need a code owner's review.
+/network/testdata/ @cammoraton
+/examples/routes/ @cammoraton
+/images/roost/ @cammoraton
+/scripts/release-modules.txt @cammoraton

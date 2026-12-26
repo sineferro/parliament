@@ -1,0 +1,70 @@
+name: build
+# What a release has, built and checked: the program for each system, and the images of a lab, of which one is started. On every
+# push to main, by hand, and on every pull request, through full.yml. Nothing is kept: release.yml builds its own from the
+# sources alone.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  # A commit on main has a group of its own, as a release needs every run of it.
+  group: build-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+jobs:
+  cross:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, darwin, freebsd, netbsd, openbsd]
+    name: build ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: parliament
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: parliament/go.mod
+          # A key is saved once, by the first job to end that has it, so each workflow has its own: under a shared one a job may
+          # find only what another compiled.
+          cache-dependency-path: |
+            */go.sum
+            parliament/.github/workflows/build.yml
+      - run: make -C parliament cross CROSS_OS=${{ matrix.os }}
+  dist:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: parliament
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: parliament/go.mod
+          # A key is saved once, by the first job to end that has it, so each workflow has its own: under a shared one a job may
+          # find only what another compiled.
+          cache-dependency-path: |
+            */go.sum
+            parliament/.github/workflows/build.yml
+      - name: the programs of a release, with only allowlisted modules and the right version
+        run: make -C parliament dist
+  images:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: parliament
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: parliament/go.mod
+          # A key is saved once, by the first job to end that has it, so each workflow has its own: under a shared one a job may
+          # find only what another compiled.
+          cache-dependency-path: |
+            */go.sum
+            parliament/.github/workflows/build.yml
+      - run: make -C parliament images

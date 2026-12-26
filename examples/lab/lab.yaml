@@ -1,0 +1,9 @@
+# One rack with four trays, two of them with a virtual machine that boots Debian. docs/guides/lab.md goes through it.
+# kustomize/ and compose/ beside it are what `parliament lab` writes from it, and overlay/ is laid over the first of them
+apiVersion: parliament/v0
+kind: Lab
+trays: 4
+machines: 2
+memory: 1024
+disk: 4096
+network: namespace

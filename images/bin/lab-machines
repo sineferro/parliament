@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Each machine with the address that it has now, and whether that is learned from what it sent or the one that the lab file
+# starts it with. For root with NET_ADMIN, as only that may read the map
+set -eu
+map=$(nft list map inet lab-learned at) || {
+  echo "lab-machines: only root with NET_ADMIN reads what is learned, and of machines in groups nothing is." \
+    "config/machines and groups/*/machines have the addresses that they begin with" >&2
+  exit 1
+}
+grep -v '^#' /etc/lab/machines | while read -r name address _ key; do
+  now=$(printf %s "$map" | tr -s '{},\t\n' ' ' | sed -n "s/.* $key : \([0-9.]*\) .*/\1/p")
+  echo "$name ${now:-$address} $([ -n "$now" ] && echo learned || echo start)"
+done

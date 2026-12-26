@@ -1,0 +1,13 @@
+8 adapter ports, 4 switches, 16 cables; ranks host by host
+  engine                        minhop, as asked
+  cables missing                nothing, of 16 compared
+  cables not in the site        nothing, of 16 compared
+  faults                        none
+  all-to-all                    keeps 1, in step 1.000 (linear shift, all rounds at once)
+  allreduce by ring             keeps 1 (each to the next rank)
+  allreduce by doubling         keeps 1, in step 1.000 (recursive doubling)
+  nearest neighbour             keeps 1 (both ways in a grid of 2 x 4)
+  random permutation            keeps 1 (seed 1)
+  effective bisection bandwidth 1.000 of what the adapters could send, 1.000 at the least, over 200 random halves
+  deadlock                      none
+  not told                      whether OpenSM sets SL2VL tables, as there is no opensm-sl2vl.dump

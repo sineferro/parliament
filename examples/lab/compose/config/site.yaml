@@ -1,0 +1,15 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+apiVersion: parliament/v0
+kind: Site
+places:
+  r1: {kind: rack}
+kinds:
+  # the second card is in no cable, which its node is told
+  tray: {platform: tray, bundle: b1, feed: feed-a, powered: {host.power: "on"}, ports: {host.cable.2: 1}}
+feeds:
+  r1-feed: {at: r1}
+enclosures:
+  r1-tray-01: {kind: tray, at: r1/1, feeds: {from: [r1-feed]}, vm: vm-r1-tray-01.yaml}
+  r1-tray-02: {kind: tray, at: r1/2, feeds: {from: [r1-feed]}, vm: vm-r1-tray-02.yaml}
+  r1-tray-03: {kind: tray, at: r1/3, feeds: {from: [r1-feed]}}
+  r1-tray-04: {kind: tray, at: r1/4, feeds: {from: [r1-feed]}}

@@ -1,0 +1,20 @@
+# The lab {{.Name}}: {{yaml .Of}}, {{len .Reached}} of them with a virtual machine.
+# It wants two Secrets in its namespace, both the user's to make: {{.Name}}, with the keys {{.Keys}}, and
+# {{.Name}}-tls, of type kubernetes.io/tls, for {{.Name}}.NAMESPACE.svc
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [statefulset.yaml, services.yaml, policy.yaml]
+configMapGenerator:
+{{- range .Parts}}{{$dir := .Dir}}
+- name: {{.Object .Group}}-config
+  files:
+{{- range .Config}}
+  - {{$dir}}/{{.}}
+{{- end}}
+{{- if not .Group}}
+  - {{$dir}}/site.yaml
+{{- end}}
+{{- range .Machines}}
+  - {{$dir}}/vm-{{.Name}}.yaml
+{{- end}}
+{{- end}}

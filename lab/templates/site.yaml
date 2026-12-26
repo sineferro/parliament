@@ -1,0 +1,40 @@
+apiVersion: parliament/v0
+kind: Site
+places:
+{{- range .Names}}
+  {{.}}: {kind: rack}
+{{- end}}
+{{- if gt (len .Switches) 1}}
+  spines: {kind: rack}
+{{- end}}
+{{- if .Switches}}
+networks:
+  ethernet: {technology: Ethernet 25}
+{{- end}}
+kinds:
+  # the second card is in no cable, which its node is told
+  tray: {platform: tray, bundle: b1, feed: feed-a, powered: {host.power: "on"}, ports: { {{- if .Switches}}host.cable.1: 1, {{end}}host.cable.2: 1}{{if .Switches}}, network: {host.cable.1: {of: ethernet}}{{end}}}
+{{- if .Switches}}
+  # swp64 is in no cable of the site. It is where the uplink is, at {{.Uplink}}
+  switch: {platform: switch, bundle: b1, feed: feed, powered: {host.power: "on"}, ports: {"swp{1..63}": 1}, network: {"swp{1..63}": {of: ethernet, joins: any}}}
+{{- end}}
+feeds:
+{{- range .Names}}
+  {{.}}-feed: {at: {{.}}}
+{{- end}}
+{{- if gt (len .Switches) 1}}
+  spines-feed: {at: spines}
+{{- end}}
+enclosures:
+{{- range .Trays}}
+  {{.Name}}: {kind: tray, at: {{.Rack}}/{{.Unit}}, feeds: {from: [{{.Rack}}-feed]}{{if .Machine}}, vm: vm-{{.Name}}.yaml{{end}}}
+{{- end}}
+{{- range .Switches}}
+  {{.Name}}: {kind: switch, at: {{.Rack}}/{{.Unit}}, feeds: {from: [{{.Rack}}-feed]}}
+{{- end}}
+{{- if .Switches}}
+links:
+{{- range .Cables}}
+  - {a: {{.A}}, b: {{.B}}, path: {{.Path}}}
+{{- end}}
+{{- end}}

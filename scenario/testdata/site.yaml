@@ -1,0 +1,21 @@
+# An artificial rack: two trays and a switch on one busbar, which either of two shelves can feed. The switch has power at its
+# ports only once it is turned on, as the trays have.
+apiVersion: parliament/v0
+kind: Site
+places:
+  r1: {kind: rack}
+kinds:
+  tray: {platform: demo-tray, feed: feed-a, powered: {host.power: "on"}, ports: {nv0: 2}}
+  switch: {platform: demo-switch, feed: feed-a, powered: {host.power: "on"}, ports: {"p{0..1}": 2}}
+  shelf: {platform: demo-shelf, feed: ac}
+feeds:
+  "whip-{1..2}": {at: r1}
+buses:
+  busbar: {at: r1, from: ["shelf-{1..2}"]}
+enclosures:
+  "tray-{1..2}": {kind: tray, at: "r1/{11..12}", feeds: {from: [busbar]}}
+  sw-1: {kind: switch, at: r1/19, feeds: {from: [busbar]}}
+  shelf-1: {kind: shelf, at: r1/6, feeds: {from: [whip-1]}}
+  shelf-2: {kind: shelf, at: r1/7, feeds: {from: [whip-2]}}
+links:
+  - {a: "tray-{1..2}/nv0", b: "sw-1/p{0..1}", path: cartridge-1}

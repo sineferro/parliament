@@ -1,0 +1,7 @@
+apiVersion: roost/v1
+kind: ControllerSet
+captures: [{machine: switch}]
+capabilities:
+  reset: {}
+stated:
+  - {at: "/redfish/v1/Systems/1#/PowerState", source: host.power}

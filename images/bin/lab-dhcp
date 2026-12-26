@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# DHCP on the machines' own network, where nobody else serves it. It is nobody's process, but for NET_ADMIN, which dnsmasq keeps
+set -eu
+exec dnsmasq -k --conf-file=/etc/lab/dhcp.conf --log-facility=- --pid-file=

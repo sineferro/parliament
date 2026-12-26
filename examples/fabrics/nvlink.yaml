@@ -1,0 +1,40 @@
+# An NVLink domain: four trays with four GPUs each, and each GPU with a link of four lanes to each of four switches. No switch is
+# cabled to another, so all are leaves. The names are made up.
+#
+#   parliament report examples/fabrics/nvlink.yaml
+apiVersion: parliament/v0
+kind: Site
+networks:
+  scale-up: {technology: NVLink}
+places:
+  rack: {kind: rack}
+kinds:
+  # The platforms are made up too: a report starts no node.
+  tray:
+    platform: demo-tray
+    ports: {"gpu1-link{1..4}": 4, "gpu2-link{1..4}": 4, "gpu3-link{1..4}": 4, "gpu4-link{1..4}": 4}
+    network:
+      "gpu1-link{1..4}": {of: scale-up}
+      "gpu2-link{1..4}": {of: scale-up}
+      "gpu3-link{1..4}": {of: scale-up}
+      "gpu4-link{1..4}": {of: scale-up}
+  switch:
+    platform: demo-switch
+    ports: {"p{1..16}": 4}
+    network: {"p{1..16}": {of: scale-up, joins: hosts}}
+enclosures:
+  "tray-{1..4}": {kind: tray, at: rack}
+  "switch-{1..4}": {kind: switch, at: rack, level: 1}
+repeat:
+  # Link N of every GPU goes to switch N: ports 1 to 4 are the GPUs of tray 1, ports 5 to 8 those of tray 2, and so on.
+  - for:
+      tray: ["{1..4}"]
+      first: ["1", "5", "9", "13"]
+      second: ["2", "6", "10", "14"]
+      third: ["3", "7", "11", "15"]
+      last: ["4", "8", "12", "16"]
+    links:
+      - {a: "tray-{tray}/gpu1-link{1..4}", b: "switch-{1..4}/p{first}"}
+      - {a: "tray-{tray}/gpu2-link{1..4}", b: "switch-{1..4}/p{second}"}
+      - {a: "tray-{tray}/gpu3-link{1..4}", b: "switch-{1..4}/p{third}"}
+      - {a: "tray-{tray}/gpu4-link{1..4}", b: "switch-{1..4}/p{last}"}

@@ -1,0 +1,76 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+# The API. The machines' and BMCs' Services lead to ports of the pod, which are the same in config/. All of them lead there while one
+# container of the pod is not ready too, as when DHCP is started again
+apiVersion: v1
+kind: Service
+metadata: {name: lab}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: lab}
+  ports: [{name: https, port: 443, targetPort: 7443}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bmc-r1-tray-01}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: lab}
+  ports:
+  - {name: redfish, port: 443, targetPort: 10001}
+  - {name: ipmi, port: 623, targetPort: 10001, protocol: UDP}
+  # a BMC says its own port for the console, and ipmitool takes no other than the one that it asked at
+  - {name: console, port: 10001, targetPort: 10001, protocol: UDP}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bmc-r1-tray-02}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: lab}
+  ports:
+  - {name: redfish, port: 443, targetPort: 10002}
+  - {name: ipmi, port: 623, targetPort: 10002, protocol: UDP}
+  # a BMC says its own port for the console, and ipmitool takes no other than the one that it asked at
+  - {name: console, port: 10002, targetPort: 10002, protocol: UDP}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bmc-r1-tray-03}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: lab}
+  ports:
+  - {name: redfish, port: 443, targetPort: 10003}
+  - {name: ipmi, port: 623, targetPort: 10003, protocol: UDP}
+  # a BMC says its own port for the console, and ipmitool takes no other than the one that it asked at
+  - {name: console, port: 10003, targetPort: 10003, protocol: UDP}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bmc-r1-tray-04}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: lab}
+  ports:
+  - {name: redfish, port: 443, targetPort: 10004}
+  - {name: ipmi, port: 623, targetPort: 10004, protocol: UDP}
+  # a BMC says its own port for the console, and ipmitool takes no other than the one that it asked at
+  - {name: console, port: 10004, targetPort: 10004, protocol: UDP}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: host-r1-tray-01}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: lab}
+  ports:
+  - {name: p22, port: 22, targetPort: 20001}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: host-r1-tray-02}
+spec:
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: lab}
+  ports:
+  - {name: p22, port: 22, targetPort: 20002}

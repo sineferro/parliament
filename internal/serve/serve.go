@@ -1,0 +1,620 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+// Package serve runs a site: its nodes, the keeper of its facts, its time, and the operator API over them.
+package serve
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sineferro/flightpath/program"
+
+	"github.com/sineferro/parliament/api"
+	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/fabrics"
+	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/site"
+	"github.com/sineferro/parliament/snapshot"
+	"github.com/sineferro/parliament/timing"
+)
+
+// How many events are kept: what keptCycles of all power going off and on again write, within these bounds.
+const (
+	minKept    = 100_000
+	maxKept    = 2_000_000
+	keptCycles = 4
+)
+
+const restartPause = time.Second // so that a node which cannot stay up is not started without end at full speed
+
+// Config is a site to run. Fleet's Tokens and Logins come from AttachTokens, and its Log is Log.
+type Config struct {
+	Fleet        fleet.Config
+	SiteFile     string // the whole path of the one file that the run directory is of, "" for any
+	Listen       string // the operator API's address, host:port of loopback or unix:/path, with Cert host:port of any
+	Cert, Key    string // the files of the operator API's certificate, "" for plain HTTP
+	ClientCA     string // the file of the CA that signs the clients' certificates, "" where they need none
+	TokenFile    string // the operator API's token, made where there is none, "" for one in the run directory
+	AttachTokens string // the file of the attached nodes' tokens and logins, "" for none
+
+	InsecureFiles bool // these files, the key and the accounts are taken though others than their owner can read them
+
+	Restart bool   // a node that ends by itself is started again
+	From    string // the file of a snapshot that the site is to become before it is ready, "" for none
+	Keep    bool   // the run directory keeps what the site is, and the next run with this goes on from it, but for From
+	Fresh   bool   // and this one does not
+	Log     *slog.Logger
+
+	Networks *fabrics.Config // those that run inside, nil for none
+	Version  string          // of the program, for whoever asks a network
+}
+
+// Ready is where a running site is reached.
+type Ready struct {
+	API       string `json:"api"` // a URL, http:// or https://, or unix:/path
+	TokenFile string `json:"tokenFile"`
+	Inventory string `json:"inventory"`
+
+	Nodes map[string]Node `json:"-"`
+}
+
+// Node is how an enclosure's node is reached. Of the BMC of one that is attached there is what the user told, if anything.
+type Node struct {
+	API *nodeapi.Client
+	BMC fleet.BMC
+}
+
+// NotUp is the code of a site that did not come up, though nothing is wrong with what it was given, that ended by itself, or that
+// ended without its last state kept.
+const NotUp program.Code = 10
+
+// ErrUnkept is a site that ended without what it was then in its run directory. That still has what was there before.
+var ErrUnkept = errors.New("serve: the run directory does not have what the site was at its end")
+
+// Run runs a site until ctx ends, which is no error, and then stops all that it started. It calls ready once every node was read,
+// or did not answer. Its errors have the codes of a program.
+func Run(ctx context.Context, cfg Config, ready func(Ready)) error {
+	starts := false
+	return coded(run(ctx, cfg, func() { starts = true }, ready), starts)
+}
+
+// coded gives the error of a run its code. starts says that every node was started.
+func coded(err error, starts bool) error {
+	_, not := errors.AsType[*fleet.StartError](err)
+	no, is := errors.AsType[*snapshot.Error](err)
+	switch {
+	case is && no.OfFile(): // some of which only the nodes can tell
+		return program.Usage.Of(err)
+	case slices.ContainsFunc([]error{ErrOpen, ErrOtherSite, snapshot.ErrKeptOther, snapshot.ErrKeptRoost, fleet.ErrOpenDir},
+		func(e error) bool { return errors.Is(err, e) }):
+		return program.Refused.Of(err)
+	case starts || not:
+		return NotUp.Of(err)
+	}
+	return program.Usage.Of(err)
+}
+
+// fromFile names the file of a snapshot that the site did not become.
+func fromFile(path string, err error) error {
+	if _, is := errors.AsType[*snapshot.Error](err); is {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return err
+}
+
+// run calls starts once every node that it starts is up.
+func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) error {
+	dir, err := fleet.Claim(ctx, cfg.Fleet.Clock, cfg.Fleet.Dir)
+	if err != nil && ctx.Err() != nil {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	defer dir.Close() // the last of all, as the next run reads what this one writes until then
+	if cfg.SiteFile != "" {
+		if err := remember(cfg.Fleet.Dir, cfg.SiteFile); err != nil {
+			return err
+		}
+	}
+	token, tokenFile, err := apiToken(cfg.TokenFile, cfg.Fleet.Dir, cfg.InsecureFiles)
+	if err != nil {
+		return err
+	}
+	if cfg.AttachTokens != "" {
+		cfg.Fleet.Tokens, cfg.Fleet.Logins, err = attachTokens(cfg.AttachTokens, cfg.InsecureFiles, cfg.Fleet.Site)
+		if err != nil {
+			return err
+		}
+	}
+	if cfg.Fleet.Accounts != "" {
+		given := cfg.Fleet.Accounts
+		if cfg.Fleet.Accounts, err = closedAccounts(given, cfg.Fleet.Dir, cfg.InsecureFiles); err != nil {
+			return err
+		}
+		if cfg.Fleet.Accounts != given {
+			defer os.Remove(cfg.Fleet.Accounts)
+		}
+	}
+	of, err := snapshot.OfSite(cfg.Fleet.Site, cfg.Fleet.Name, cfg.Fleet.Accounts)
+	if err != nil {
+		return err
+	}
+	var from *snapshot.Snapshot
+	if cfg.From != "" {
+		if from, err = snapshot.Read(cfg.From, of, cfg.Fleet.Site); err != nil {
+			return fromFile(cfg.From, err)
+		}
+	}
+	kept, err := keptIn(cfg.Fleet.Dir, of, cfg.Fresh)
+	if err != nil {
+		return err
+	}
+	var last *reconcile.Kept
+	if kept.last != nil && cfg.Keep && !cfg.Fresh && from == nil {
+		if last, err = kept.last.For(of, cfg.Fleet.Site); err != nil {
+			return kept.refused(err)
+		}
+	}
+	l, address, err := listen(cfg.Listen, cfg.Cert != "")
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	if cfg.Cert != "" {
+		if l, err = secure(l, cfg); err != nil {
+			return err
+		}
+		address = "https://" + address
+	} else if !strings.HasPrefix(address, "unix:") {
+		address = "http://" + address
+	}
+	var unkept error
+	cfg.Fleet.Log = cfg.Log
+	err = dir.Run(ctx, cfg.Fleet, func(f *fleet.Fleet) error {
+		starts()
+		s := newSite(f, cfg, of)
+		defer s.giveBack(slices.Collect(maps.Keys(s.turns))...)
+		if last != nil {
+			if err := s.resume(*last); err != nil {
+				return err
+			}
+		}
+		if err := kept.begin(last == nil); err != nil {
+			return err
+		}
+		if err := s.inside(ctx, kept.networks); err != nil {
+			return err
+		}
+		startKeeping := func() {
+			if cfg.Keep {
+				s.keeper.Keep(func(k reconcile.Kept) error { return s.tellUnkept(kept.save(k)) })
+			}
+		}
+		became := func() {}
+		if from != nil {
+			became = s.snapshots.Becoming()
+		}
+		if from == nil { // else the file has the last run's until the site is the snapshot's
+			startKeeping()
+		}
+		defer func() {
+			s.keeper.End()
+			if s.unkept != nil {
+				unkept = fmt.Errorf("%w: %w", ErrUnkept, s.unkept)
+			}
+		}()
+		ctx, cancel := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		defer wg.Wait()
+		defer cancel()
+		wg.Go(func() { s.keeper.Run(ctx) })
+		wg.Go(func() { s.watch(ctx) })
+		if s.networks != nil {
+			wg.Go(func() { s.networks.Run(ctx) })
+		}
+		if cfg.AttachTokens != "" {
+			wg.Go(func() { s.refusals(ctx) })
+		}
+
+		served := make(chan error, 1)
+		wg.Go(func() {
+			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, Keeper: s.keeper, Timing: s.timing,
+				Log: s.log, Site: s.snapshots, Records: f.Records, BMCClocks: s.clocks, Start: s.asked,
+				Clock: cfg.Fleet.Clock, Errors: &handshakes{log: cfg.Log}, Networks: s.shown, StartNetwork: s.startNetwork})
+		})
+		all, err := s.dial(slices.Collect(maps.Keys(s.turns))...)
+		if err != nil {
+			return err
+		}
+		// The site runs on without one that it did not read.
+		if err := s.keeper.Join(ctx, all...); errors.Is(err, nodeapi.ErrTooOld) {
+			return err
+		}
+		if from != nil {
+			if err := s.snapshots.Restore(ctx, from); err != nil {
+				return fromFile(cfg.From, err)
+			}
+			startKeeping()
+			became()
+		}
+		if s.networks != nil {
+			s.networks.Start()
+		}
+		seen := s.log.Last()
+		wg.Go(func() { s.tell(ctx, seen) })
+		if ctx.Err() == nil {
+			read := s.keeper.State().Enclosures
+			for _, name := range slices.Sorted(maps.Keys(read)) {
+				if state := read[name].State; state != reconcile.Joined {
+					s.warn("a node was not read", name, "state", state, "error", s.keeper.Failure(name))
+				}
+				for _, what := range read[name].Failed {
+					s.warn(wentWrong, name, "what", what)
+				}
+			}
+			nodes := map[string]Node{}
+			for _, r := range f.Records() {
+				c, err := s.client(r.Name)
+				if err != nil {
+					return err
+				}
+				n := Node{API: c}
+				if len(r.BMCs) > 0 {
+					n.BMC = r.BMCs[0]
+				}
+				nodes[r.Name] = n
+			}
+			ready(Ready{API: address, TokenFile: tokenFile, Inventory: f.Inventory(), Nodes: nodes})
+		}
+		return <-served
+	})
+	if ctx.Err() != nil {
+		err = nil
+	}
+	return cmp.Or(err, unkept)
+}
+
+type running struct {
+	fleet     *fleet.Fleet
+	cfg       Config
+	log       *events.Log
+	timing    *timing.Timing
+	keeper    *reconcile.Keeper
+	snapshots *snapshot.Site
+	networks  *fabrics.Networks      // nil for none
+	turns     map[string]*sync.Mutex // one end or restart of an enclosure's node at a time
+
+	mu    sync.Mutex
+	tries map[string]context.CancelFunc // by enclosure, ends the last of its again
+
+	unkept error // of the last time that what the site is was kept, which the keeper does one at a time
+}
+
+// logSize is how many events the log of a site keeps.
+func logSize(s *site.Site) int {
+	// A feed and a bus are a fact each, an enclosure's AC and a link are one too and are keys of their nodes besides.
+	things := len(s.Feeds) + len(s.Buses) + 3*len(s.Links)
+	for _, e := range s.Enclosures {
+		k := s.Kinds[e.Kind]
+		things += 2 + len(k.Powered) + len(k.Delivers)
+		if k.Load != "" {
+			things++
+		}
+		if k.Share != "" {
+			things++
+		}
+	}
+	// Each goes off and on, and the third is for what is late or changes once more on the way.
+	return min(max(minKept, keptCycles*3*things), maxKept)
+}
+
+func newSite(f *fleet.Fleet, cfg Config, of snapshot.Of) *running {
+	site, base := cfg.Fleet.Site, cfg.Fleet.Clock
+	s := &running{fleet: f, cfg: cfg, log: events.New(logSize(site)), turns: map[string]*sync.Mutex{},
+		tries: map[string]context.CancelFunc{}}
+	s.timing = timing.New(base, site.Start, site.Scale, func(e events.Event) { s.log.Append(e) })
+	s.keeper = reconcile.New(site, facts.New(site), s.timing, s.log, base, reconcile.Pace{})
+	s.snapshots = snapshot.New(snapshot.Config{Of: of, Plan: site, Keeper: s.keeper, Timing: s.timing, Log: s.log, Clock: base,
+		End: s.end})
+	for name := range site.Enclosures {
+		s.turns[name] = new(sync.Mutex)
+	}
+	return s
+}
+
+// inside opens the networks that run inside, over the cables as they are, with their files in dir.
+func (s *running) inside(ctx context.Context, dir string) error {
+	if s.cfg.Networks == nil {
+		return nil
+	}
+	var err error
+	s.networks, err = fabrics.Open(ctx, s.cfg.Networks, fabrics.Site{Cables: s.keeper.Cables, BMC: s.bmc, Time: s.timing,
+		Base: s.cfg.Fleet.Clock, Log: s.log, Logger: s.cfg.Log, Dir: dir, Name: "parliament", Version: s.cfg.Version})
+	if err != nil {
+		return err
+	}
+	s.keeper.Inside(s.networks)
+	s.snapshots.Networks = s.networks
+	return nil
+}
+
+// shown is the networks that run inside, for the API.
+func (s *running) shown() map[string]fabrics.Status {
+	if s.networks == nil {
+		return map[string]fabrics.Status{}
+	}
+	return s.networks.Status()
+}
+
+func (s *running) startNetwork(ctx context.Context, name string) error {
+	if s.networks == nil {
+		return reconcile.ErrUnknown
+	}
+	return s.networks.Restart(ctx, name)
+}
+
+// bmc is where an enclosure's BMC is, as the inventory has it.
+func (s *running) bmc(enclosure string) (fabrics.BMC, bool) {
+	for _, r := range s.fleet.Records() {
+		if r.Name == enclosure && len(r.BMCs) > 0 {
+			return fabrics.BMC{Redfish: r.BMCs[0].Redfish, User: r.BMCs[0].User, Password: r.BMCs[0].Password}, true
+		}
+	}
+	return fabrics.BMC{}, false
+}
+
+// resume has the site go on from what the last run kept, and says what of that is not as it was.
+func (s *running) resume(k reconcile.Kept) error {
+	if err := s.keeper.Resume(k); err != nil {
+		return err
+	}
+	doubts, _ := s.log.Doubts()
+	s.cfg.Log.Info("the site goes on from what the run directory kept", "why", doubts)
+	evs, _, _ := s.log.After(0, int(s.log.Last())) //nolint:gosec // it is small, as nothing ran yet
+	for _, e := range evs {
+		if e.Kind == events.Dropped {
+			s.cfg.Log.Warn("an act that waited will not be done", "act", e.Value)
+		}
+	}
+	return nil
+}
+
+// tellUnkept tells of an err of keeping what the site is, once while it stays the same.
+func (s *running) tellUnkept(err error) error {
+	if err != nil && (s.unkept == nil || err.Error() != s.unkept.Error()) {
+		s.cfg.Log.Error("what the site is was not kept, and is tried for until it is", "error", err)
+	}
+	s.unkept = err
+	return err
+}
+
+// dial is the nodes of enclosures as they run now. An error is an address that no node can have.
+func (s *running) dial(names ...string) ([]reconcile.Newcomer, error) {
+	var all []reconcile.Newcomer
+	for _, name := range names {
+		c, err := s.client(name)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, reconcile.Newcomer{Enclosure: name, API: c, Incarnation: s.fleet.Node(name).Incarnation})
+	}
+	return all, nil
+}
+
+// client speaks to the node of an enclosure, by the token that the fleet has for it at each request.
+func (s *running) client(name string) (*nodeapi.Client, error) {
+	return nodeapi.Dial(s.fleet.Node(name).Operator, func() string { return s.fleet.Node(name).Token })
+}
+
+// clocks asks the node of an enclosure for its controllers' clocks.
+func (s *running) clocks(ctx context.Context, name string) ([]nodeapi.ControllerClock, error) {
+	c, err := s.client(name)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	return c.ControllerClocks(ctx)
+}
+
+// watch sees to each node that ends by itself, until ctx ends.
+func (s *running) watch(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for {
+		select {
+		case e := <-s.fleet.Exits():
+			ctx := s.trying(ctx, e.Enclosure)
+			wg.Go(func() {
+				s.exited(e)
+				if s.cfg.Restart {
+					s.again(ctx, e.Enclosure)
+				}
+			})
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+const wentWrong = "something went wrong in a node"
+
+// warn tells of a node, and where to look on: the address of one that is attached, and the log of any other.
+func (s *running) warn(text, enclosure string, more ...any) {
+	where := []any{"log", fleet.LogFile(s.cfg.Fleet.Dir, enclosure)}
+	if to := s.cfg.Fleet.Site.Enclosures[enclosure].Attach; to != "" {
+		where = []any{"address", to}
+	}
+	s.cfg.Log.Warn(text, slices.Concat([]any{"enclosure", enclosure}, more, where)...)
+}
+
+// tell warns of what comes to nodes after event number seq, until ctx ends.
+func (s *running) tell(ctx context.Context, seq uint64) {
+	for {
+		evs, next, _ := s.log.After(seq, 1000)
+		for _, e := range evs {
+			switch {
+			case e.Kind == events.Lost && e.Value == "": // whoever sees to the others tells of them
+				s.warn("a node does not answer", e.Enclosure, "error", s.keeper.Failure(e.Enclosure))
+			case e.Kind == events.NodeFailed:
+				s.warn(wentWrong, e.Enclosure, "what", e.Key)
+			case e.Kind == events.Contested:
+				s.warn("a node is changed back again and again, as where another parliament has it too", e.Enclosure,
+					"key", e.Key)
+			}
+		}
+		seq = next
+		if s.log.Wait(ctx, seq) != nil {
+			return
+		}
+	}
+}
+
+func (s *running) exited(e fleet.Exit) {
+	s.cfg.Log.Warn("a node ended", "enclosure", e.Enclosure, "incarnation", e.Incarnation, "code", e.Code)
+	turn := s.turns[e.Enclosure]
+	turn.Lock()
+	defer turn.Unlock()
+	now := s.timing.Now()
+	// A restart that was quicker than this has another node there, which joins in place of the one that ended.
+	if s.fleet.Node(e.Enclosure).Incarnation == e.Incarnation {
+		s.keeper.Leave(e.Enclosure)
+	}
+	s.log.Append(events.Event{At: now, Kind: events.Lost, Enclosure: e.Enclosure,
+		Source: events.Source{Incarnation: e.Incarnation}, Value: reconcile.Exited})
+}
+
+// trying is a context for again, which ends too where a restore leaves the enclosure without a node.
+func (s *running) trying(ctx context.Context, name string) context.Context {
+	ctx, cancel := context.WithCancel(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if last := s.tries[name]; last != nil {
+		last()
+	}
+	s.tries[name] = cancel
+	return ctx
+}
+
+// again starts a node that ended until it is up, a pause before each try. Somebody else may have started it meanwhile.
+func (s *running) again(ctx context.Context, name string) {
+	for told := ""; ; {
+		pause := s.cfg.Fleet.Clock.NewTimer(restartPause)
+		select {
+		case <-pause.C():
+		case <-ctx.Done():
+			pause.Stop()
+			return
+		}
+		err := s.restart(ctx, name, false)
+		if err == nil || ctx.Err() != nil || errors.Is(err, fleet.ErrNotExited) {
+			return
+		}
+		if err.Error() != told {
+			told = err.Error()
+			s.cfg.Log.Error("a node was not started again, and is tried for until it is", "enclosure", name, "error", err)
+		}
+	}
+}
+
+// restart gives an enclosure whose node ended or hangs another run of it. asked is that an operator did.
+func (s *running) restart(ctx context.Context, name string, asked bool) error {
+	_, read, err := s.start(ctx, name, asked)
+	if err != nil {
+		return err
+	}
+	_ = read(ctx) // the site runs on without one that it did not read
+	return nil
+}
+
+// asked is restart for the API, whose answer has a word alone. There is nothing to do for a node that runs and answers.
+func (s *running) asked(ctx context.Context, name string) error {
+	err := s.restart(ctx, name, true)
+	if errors.Is(err, fleet.ErrNotExited) && s.keeper.Await(ctx, name) == nil {
+		return nil
+	}
+	if err != nil && ctx.Err() == nil && !errors.Is(err, fleet.ErrNotExited) {
+		s.cfg.Log.Error("a node did not start", "enclosure", name, "error", err)
+	}
+	return err
+}
+
+// end is a snapshot.Config's End. A start that is under way is over before that, and its node has joined, so it is ended too.
+func (s *running) end(names []string, restore func() bool) {
+	for _, name := range names {
+		s.turns[name].Lock()
+		defer s.turns[name].Unlock()
+	}
+	if !restore() {
+		return
+	}
+	s.mu.Lock()
+	for _, name := range names {
+		if last := s.tries[name]; last != nil {
+			last()
+		}
+	}
+	s.mu.Unlock()
+	for _, name := range names {
+		s.fleet.Stop(name)
+	}
+	s.giveBack(names...)
+}
+
+// giveBack has the nodes of enclosures that are attached go on as they did before they joined. It takes no context, as they are
+// to where the site's has ended.
+func (s *running) giveBack(names ...string) {
+	var wg sync.WaitGroup
+	for _, name := range names {
+		if s.cfg.Fleet.Site.Enclosures[name].Attach == "" {
+			continue
+		}
+		wg.Go(func() {
+			if err := s.timing.GiveBack(context.Background(), name); err != nil {
+				s.cfg.Log.Warn("an attached node was not given back its scale", "enclosure", name, "error", err)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// start gives the run that it started, which joins, and what waits until the keeper read it. A node that is lost is ended before
+// that, as it may hang for good.
+func (s *running) start(ctx context.Context, name string, asked bool) (run int, read func(context.Context) error, err error) {
+	turn := s.turns[name]
+	turn.Lock()
+	defer turn.Unlock()
+	if ctx.Err() != nil {
+		return 0, nil, ctx.Err()
+	}
+	was := s.fleet.Node(name).Incarnation
+	_, not := s.keeper.Nodes()
+	lost := not[name] == reconcile.Lost
+	if lost {
+		s.fleet.Stop(name)
+	}
+	if err := s.fleet.Restart(ctx, name); err != nil {
+		if s.fleet.Node(name).Incarnation != was || lost && !errors.Is(err, fleet.ErrNotExited) {
+			s.keeper.Leave(name) // or it would wait on for a run that is over
+		}
+		return 0, nil, err
+	}
+	n, err := s.dial(name)
+	if err != nil {
+		return 0, nil, err
+	}
+	n[0].Asked = asked
+	read, err = s.keeper.Add(n...)
+	return n[0].Incarnation, read, err
+}

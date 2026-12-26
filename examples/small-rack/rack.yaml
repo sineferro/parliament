@@ -1,0 +1,24 @@
+# Two shelves feed one busbar, each from a feed of its own, and either is enough. Four trays hang on the busbar, cabled in pairs
+# by an NVLink port of their first GPU. The platforms are of the invented roost of examples/rack.
+apiVersion: parliament/v0
+kind: Site
+places:
+  r1: {kind: rack}
+kinds:
+  shelf:
+    platform: shelf
+    delivers: {output.power: "on"}
+  tray:
+    platform: tray
+    powered: {host.power: "on"}
+    ports: [gpu0-nvlink0]
+feeds:
+  "whip-{1..2}": {at: r1}
+buses:
+  busbar: {at: r1, from: ["shelf-{1..2}"], need: 1}
+enclosures:
+  shelf-1: {kind: shelf, at: r1/1, feeds: {from: [whip-1]}}
+  shelf-2: {kind: shelf, at: r1/2, feeds: {from: [whip-2]}}
+  "tray-{1..4}": {kind: tray, at: "r1/{11..14}", feeds: {from: [busbar]}}
+links:
+  - {a: "tray-{1,3}/gpu0-nvlink0", b: "tray-{2,4}/gpu0-nvlink0"}

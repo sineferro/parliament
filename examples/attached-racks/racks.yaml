@@ -1,0 +1,45 @@
+# The two racks of examples/two-racks, of which parliament starts no node: each rack is a pod, whose tytos run already. So
+# `parliament serve` needs --attach-tokens alone. tokens.yaml beside this is such a file, once it is closed to others:
+# `install -m 0600 examples/attached-racks/tokens.yaml tokens`.
+#
+# In a pod the shelf's operator API is at port 20001 and its Redfish at 10001, and the trays' are at the next two of each. The
+# pods are those of a StatefulSet `racks` with a headless Service `racks`, so their names lead to them wherever they are.
+#
+# docs/guides/operator.md says how to start such a rack.
+apiVersion: parliament/v0
+kind: Site
+places:
+  hall: {kind: hall}
+kinds:
+  shelf:
+    platform: shelf
+    feed: feed
+    delivers: {output.power: "on"}
+  tray:
+    platform: tray
+    feed: feed
+    powered: {host.power: "on"}
+    ports: {gpu0-nvlink0: 4}
+feeds:
+  "whip-{1..2}": {at: hall}
+repeat:
+  - for: {rack: ["r{1..2}"], whip: ["whip-{1..2}"], pod: ["racks-{0..1}.racks"]}
+    places:
+      "{rack}": {kind: rack, in: hall}
+    buses:
+      "{rack}-busbar": {at: "{rack}", from: ["{rack}-shelf"]}
+    enclosures:
+      "{rack}-shelf":
+        kind: shelf
+        at: "{rack}/1"
+        feeds: {from: ["{whip}"]}
+        attach: "{pod}:20001"
+        bmc: {redfish: "{pod}:10001"}
+      "{rack}-tray-{1..2}":
+        kind: tray
+        at: "{rack}/{11..12}"
+        feeds: {from: ["{rack}-busbar"]}
+        attach: "{pod}:{20002..20003}"
+        bmc: {redfish: "{pod}:{10002..10003}"}
+    links:
+      - {a: "{rack}-tray-1/gpu0-nvlink0", b: "{rack}-tray-2/gpu0-nvlink0", path: "{rack}-cable"}

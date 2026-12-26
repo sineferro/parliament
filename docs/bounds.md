@@ -1,0 +1,147 @@
+# Bounds
+
+What parliament reads comes from files, from nodes and BMCs that may be broken, and from clients. This page lists the limits it
+holds them to, and the limits on its own work. A value is named by its constant, `package.name`. One with a small letter is in the
+sources of that package.
+
+## The model
+
+What sends the input may malfunction, and is not an attacker: see [the threat model](security.md#threat-model). A new limit gets
+its line here. Times are of the real clock, whatever the scale of the site, but where the table says site time.
+
+## Files that people write
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| A site file | 4 MiB | `site.maxBytes` | Refused, by its place in the file, as is each in this table |
+| Its enclosures, and the times that a part is repeated | 4096 | `site.MaxEnclosures` | |
+| Its links, and the texts of one range | 131072 | `site.MaxLinks` | |
+| All texts that its ranges stand for, and each source again for each enclosure that takes from it | 1048576 | `site.maxNames` | |
+| The text that its repeats come to, written out | 32 MiB | `site.maxRepeated` | |
+| The scale of a site | 0, or 0.001 to 60 | `site.MinScale`, `site.MaxScale` | |
+| The level of a switch, the rails, the planes and the number of a port in a network | 16, 64, 8 and 254 | `site.maxLevel`, `site.maxRails`, `site.MaxPlanes`, `site.maxNumber` | |
+| A scenario | 1 MiB, 1000 steps, ranges of 4096 | `scenario.MaxBytes`, `scenario.MaxSteps`, `scenario.MaxRange` | |
+| A file of networks | 1 MiB | `fabrics.maxFile` | |
+| A lab file | 1 MiB | `lab.maxBytes` | |
+| The machines of a lab, the ports of each and its slots | 999, 10 and 8 | `lab.maxMachines`, `lab.maxPorts`, `lab.maxSlots` | |
+| The virtual functions of a slot, and all functions of a machine that has any | 127 and 128 | `lab.maxVirtual`, `lab.maxOfAll` | |
+| The lines of OpenSM's options and log, for `parliament routes` | 1 GiB | `network.maxLog` | Refused |
+
+The platforms of a roost are read by roost, whose own limits hold. The other files of `parliament routes` and the network of
+`parliament make` are read by flightpath, whose [own page](https://github.com/sineferro/flightpath/blob/main/docs/bounds.md) has
+their limits. These files of the user's are read whole and have no limit: the accounts, the tokens, the certificates and the
+status that `parliament report --status` takes.
+
+## Files that parliament writes
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| A snapshot | 48 MiB for each enclosure and as much for the site | `snapshot.maxPerNode` | Refused, `not-snapshot`, and nothing changes |
+| `kept` in the run directory | None: parliament alone writes it, and reads it whole at its start | | |
+| The log of a node | 1 MiB, with one before it | `fleet.maxLog` | The older one goes, or what it had where that cannot be put aside |
+| A line that a node prints | 200 bytes | `fleet.maxLine` | It is cut |
+| The path of a node's socket | 103 bytes | `fleet.maxSocket` | The run directory is refused as too long |
+
+## Nodes
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| An answer of a node | 16 MiB | `nodeapi.MaxAnswer` | It counts as no answer. A read that a driver asked for is `too-big` |
+| A request to a node that sets no limit of its own | 10 s | `nodeapi.defaultLimit` | No answer |
+| A request of the site's time to a node, and an act once it is due | 2 s | `timing.patience` | `missed` |
+| All that joins a node to the site's time, or checks its clock | 10 s | `timing.settling` | No answer |
+| A request by which the site reads a node or puts it right | 1.67 s | `reconcile.DefaultPace`, `reconcile.minTries` | No answer |
+| A request for a snapshot or a restore | 5 s | `snapshot.patience` | `no-answer` |
+| How long a node has for its part of a restore before its clock is moved on by a minute | 1 s, and 4 s after that | `snapshot.nudgeWait`, `snapshot.patience` | It is moved again |
+| How often a node is given its part of one restore | 3 | `snapshot.gives` | `moved` |
+| The links that one request sets | 256, and 16 KiB | `nodeapi.MaxLinks`, `nodeapi.MaxLinksBody` | More requests |
+| The changes of a node that are read without a pause | 4 pages of 4096 | `reconcile.mostPages`, `nodeapi.MaxChanges` | A `gap`: its machine is read whole, at each read until its changes come to an end |
+| How long a node may not answer | 5 s, and three reads in a row | `reconcile.DefaultPace`, `reconcile.minTries` | It is `lost`: at once, or up to 10 s later where a look at its clock was under way, which has `timing.settling` |
+| How late an act may be | 100 ms | `timing.grace` | `late` |
+| The lead of an act | 100 to 250 ms, and up to 1 s for many acts to one node | `timing.minLead`, `timing.maxLead`, `timing.maxSend` | A node that is slower is `late` |
+| What saves add to that lead with `--dir`: twice the longest of the last 8 | 1 s | `reconcile.maxSaving`, `reconcile.lastSaves` | The nodes are told late, and it is `late`. So is the act of the first save that is much slower than those before it |
+| Repairs of a key of a node but its share of a load, as where somebody else changes it too | 10 within 10 s | `reconcile.contestedRepairs`, `reconcile.contestedWithin`, `reconcile.contestedPause` | `contested`, and then at most one repair a second |
+| Groups of links that are halved after one read | 16 | `reconcile.mostHalved` | The next read goes on |
+| The load that a node says it draws | 1 GW | `facts.maxLoad` | It counts as `unread` |
+| What a node writes of its addresses and login as it starts | 1 MiB | `fleet.maxRecord` | `no-record` |
+| The start of a node | 2 min | `fleet.startDeadline` | `not-ready` |
+| `tyto --version`, for the roost that it has | 10 s and 4 KiB | `fleet.versionLimit`, `fleet.maxVersion` | `check` ends with 2, and a start goes on without a word of it |
+| The end of a node after SIGTERM | 10 s | `fleet.stopGrace` | SIGKILL |
+| The wait for nodes that a killed parliament left in the run directory | 5 s | `fleet.leftGrace` | The start is refused |
+| The wait before an inventory that could not be written is tried again | 1 s | `fleet.rewriteEvery` | |
+| The wait before a node is started again | 1 s | `serve.restartPause` | |
+| The wait between two looks at the file of tokens, while a node refuses its own | 1 s | `serve.tokensPause` | |
+| The wait before `kept` is tried again after it could not be written | 1 s | `reconcile.keepAgain` | |
+
+## BMCs
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| All that one BMC is asked for its clocks | 5 s | `api.clockLimit` | `no-answer` |
+| An answer to that | 1 MiB | `api.maxAnswer` | It is cut there, and is `no-clock` |
+| A request of a scenario to a BMC | 10 s | `scenario.bmcTime` | No answer |
+
+## Clients
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| The header of a request | 10 s | `api.headerLimit` | The connection is closed |
+| A connection between two requests | 2 min | `api.idleLimit` | The connection is closed |
+| The events of one answer | 10000 | `max` of `changes` | Refused, `bad-body` |
+| The body of a request | 64 KiB, and 30 s | `usualBody` and `bodyIn` of flightpath's `operator` | Refused |
+| Requests under way when the site ends | 2 s | `api.grace` | They are cut off |
+| A token | At least 16 characters | `serve.minToken` | Refused at the start |
+| The delay of a cable | 3600 s | `facts.MaxDelay` | Refused |
+
+## What a run keeps
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| Events | 100000 to 2000000, by the size of the site | `serve.minKept`, `serve.maxKept`, `serve.keptCycles` | The oldest go, and a reader is told `whole: false` |
+| The scales that a site had, and the readings of a node's clock | 1024 | `timing.maxHistory` | The oldest go |
+| The instants for which a node was last given acts | 100 | `timing.keptAsked` | The oldest go |
+
+## Networks inside
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| An act on a network, with the wait for those on the same network before it | 10 s from its instant on | `reconcile.faultLimit` | `no-answer`. It may have been done |
+| The end of a network | 30 s | `fabrics.closing` | It cannot be started again yet |
+| The faults of a snapshot, for a network that is up | 1 min | `fabrics.giveUp` | A `network-refused` event that says why |
+| A round of these faults, and the wait of a restore for them | 5 s | `fabrics.refailIn` | The next round, and the site goes on |
+| A change of a network that is being written as a snapshot is taken | 1 s | `fabrics.holding` | The network is saved without it |
+
+## Work side by side
+
+| What | Limit | Constant |
+|---|---|---|
+| Nodes that are starting | `--parallel`, by default the number of processors | |
+| Nodes that are asked for a snapshot | 32 | `snapshot.atOnce` |
+| Acts that are being sent to one node | 8 | `timing.atOnce` |
+| Connections to one node that stay open for the next requests | 16 | `nodeapi.keptOpen` |
+| Requests of a scenario | 256, and 8 for acts of one instant | `scenario.atOnce`, `scenario.atOneInstant` |
+
+These have no limit but the size of the site, which is up to 4096 nodes:
+
+- A change of the scale, and an act that a driver gives to nodes, go to every node of theirs at once. The answers of such an act
+  are held together, each of 16 MiB at most.
+- A look at the [clocks of the BMCs](guides/operator.md#the-bmcs-clocks) goes to every BMC at once.
+- A change of the scale waits for the slowest node that answers at all: five looks at its clock in a row, twice where the site
+  stood, and each may take the 2 s of `timing.patience`. For a node that takes almost as long each time that is about 30 s, and
+  55 s to end a pause, and acts wait meanwhile, while the nodes are read as ever. One that
+  does not answer holds it up for a single request.
+- A restore waits until nothing is under way, a change of the scale among that, and no limit of its own ends the wait.
+
+The acts that wait have no limit in number either. Each new one costs more the more there are, as `--dir` has all of them saved
+again.
+
+## A scenario's own waits
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| A request to parliament | 30 s | `scenario.parliamentTime` | The step fails |
+| An answer of parliament, and of a BMC | 64 MiB, and 16 MiB | `scenario.maxAnswer`, `scenario.maxBMCAnswer` | The step fails, as too big |
+| A snapshot or a restore | 5 min | `scenario.snapshotTime` | The step fails |
+| From the instant of several acts until all are over | 30 s | `scenario.actTime` | The step fails |
+| Until the instant of several acts | 500 ms, and four times that whenever parliament does not take them in time | `scenario.sendAhead` | A later one is tried |
+| Two looks at something that is waited for | 250 ms | `scenario.pollEvery` | |

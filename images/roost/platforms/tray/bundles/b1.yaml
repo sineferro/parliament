@@ -1,0 +1,5 @@
+# The older firmware, which a lab begins with
+apiVersion: roost/v1
+kind: Bundle
+controllers: {bmc: L1}
+components: {bios.fw: "1.0", bmc.image: "1.0", cpld.fw: "1.0"}

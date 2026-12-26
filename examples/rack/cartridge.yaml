@@ -1,0 +1,27 @@
+# A cartridge is pulled: GPU 0 of every tray loses its link to the first switch, and GPU 1 keeps both of its own. Then it is put
+# back.
+apiVersion: parliament/v0
+kind: Scenario
+steps:
+  - {name: faster, clock-scale: {scale: 10}}
+  - wait: {limit: 10m, links: {"sw-1/p{0..7}": up, "sw-2/p{0..7}": up}}
+  - {name: pulled, facts-path: {path: cartridge-1, out: true}}
+  - wait: {limit: 10m, links: {"sw-1/p{0..3}": down, "sw-1/p{4..7}": up, "sw-2/p{0..7}": up}}
+  - name: trays-show-it
+    wait:
+      limit: 10m
+      request:
+        enclosure: "tray-{1..4}"
+        path: /redfish/v1/Systems/1/Processors/GPU_0/Ports/NVLink_0
+        expect: {at: {/ActiveWidth: 0}}
+  - name: switch-shows-it
+    wait:
+      limit: 10m
+      request: {enclosure: sw-1, path: /redfish/v1/Fabrics/1/Switches/1/Ports/3, expect: {at: {/ActiveWidth: 0}}}
+  - name: other-gpu-keeps-its-link
+    request:
+      enclosure: "tray-{1..4}"
+      path: /redfish/v1/Systems/1/Processors/GPU_1/Ports/NVLink_0
+      expect: {at: {/ActiveWidth: 4}}
+  - {name: back, facts-path: {path: cartridge-1, out: false}}
+  - wait: {limit: 10m, links: {"sw-1/p{0..3}": up}}

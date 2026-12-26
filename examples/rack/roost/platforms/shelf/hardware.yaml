@@ -1,0 +1,22 @@
+# A power shelf: two supplies and one output. The output is a computer to tyto, as that is what a BMC can switch, and it is on
+# again by itself when AC returns. Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: example-shelf
+computers:
+  output: {}
+components:
+  psu1: {kind: psu}
+  psu2: {kind: psu}
+  shelf: {kind: chassis}
+power:
+  sources: {feed: {external: true}}
+  graph: {feed: [psu1, psu2]}
+signals:
+  shelf.power: {from: "on(output.power, 2500, 50)"}
+wiring:
+  bmc: {sensors: ["shelf.*"], power: output, boot: 10s}
+statechart:
+  output:
+    regions: [power]
+    parentEvents: {ac-loss: propagate, ac-restore: power-on, standby: propagate, ac-cycle: propagate}

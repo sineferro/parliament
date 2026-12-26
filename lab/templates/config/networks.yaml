@@ -1,0 +1,19 @@
+apiVersion: parliament/v0
+kind: Networks
+networks:
+  {{yaml .Carries}}:
+    ethernet:
+      uplink: {{yaml (print .Uplink "=up0")}}
+{{- if .Machines}}
+      taps:
+{{- range .Machines}}
+      - {{yaml (print .Name "/" .Card "=port" .Machine)}}
+{{- end}}
+{{- end}}
+{{- if .Grouped}}
+      remoteListen: "ADDRESS:8433" # lab-serve puts the container's in
+      remote:
+{{- range .Reached}}
+      - {{yaml (print .Name "/" .Card)}}
+{{- end}}
+{{- end}}

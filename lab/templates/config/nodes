@@ -1,0 +1,4 @@
+# for lab-nodes: each node, the port of its BMC, that of its operator API, and what else tyto is told
+{{- range .BMCs}}
+{{.Name}} {{.BMC}} {{.Operator}} {{.Options}}
+{{- end}}

@@ -1,0 +1,11 @@
+# Written by parliament lab, which replaces it as a whole. Changes go to the lab file or to what is laid over this.
+# read by the scripts of the image
+NAME=lab
+BRIDGE=10.77.0.1/24
+DHCP=yes
+GATEWAY=10.77.0.1
+NAMED=
+SYSTEM=yes
+DISK=4096
+KVM=
+POWERED=

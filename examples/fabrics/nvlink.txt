@@ -1,0 +1,13 @@
+scale-up: NVLink, 4 hosts, 4 switches, 64 cables, as the file has it
+  radix                         16 (16 of 4 lanes for hosts): switch-1, switch-2, switch-3, switch-4
+  blocking factor               none (no switch above the leaves)
+  worst-case throughput         1
+  hop count                     1 switch between 480 pairs
+  bisection, one way            32 lanes
+  bisection (Dally), both ways  64 lanes
+  ways                          up and then down; any for bisection (Dally)
+  rail-optimized                cannot be told: no adapter is told to have a rail
+  cables down                   nothing
+  cut off                       4 pieces that no cable joins, of which each figure is the worst
+  does not fit                  nothing
+  intended                      nothing

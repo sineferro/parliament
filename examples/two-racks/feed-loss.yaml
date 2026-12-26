@@ -1,0 +1,12 @@
+# The feed of the first rack goes, and its trays with it. The second rack runs on until its one cable is pulled.
+apiVersion: parliament/v0
+kind: Scenario
+steps:
+  - {name: faster, clock-scale: {scale: 10}}
+  - {name: feed-lost, facts-feed: {feed: whip-1, on: false}}
+  - wait: {limit: 1m, machine: {enclosure: "r1-tray-{1..2}", keys: {node.power: ac-off}}}
+  - wait: {limit: 1m, status: {/facts/buses/r1-busbar/up: false, /facts/buses/r2-busbar/up: true}}
+  - {request: {enclosure: "r2-tray-{1..2}", path: /redfish/v1/Systems/1, expect: {at: {/PowerState: "On"}}}}
+  - wait: {limit: 1m, links: {r1-tray-1/gpu0-nvlink0: down, r2-tray-1/gpu0-nvlink0: up}}
+  - {name: cable-out, facts-path: {path: r2-cable, out: true}}
+  - wait: {limit: 1m, machine: {enclosure: "r2-tray-{1..2}", keys: {gpu0-nvlink0.link-width: "0"}}}

@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# DHCP between the machines and the server elsewhere, whose name may not be there yet
+set -eu
+. /etc/lab/env
+until s=$(getent ahostsv4 "$SERVER" | awk '{print $1; exit}') && [ -n "$s" ]; do sleep 1; done
+exec dnsmasq -k --port=0 --log-dhcp --log-facility=- --pid-file= --dhcp-split-relay="${BRIDGE%/*},$s,eth0"

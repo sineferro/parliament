@@ -1,0 +1,40 @@
+# The cold start of a rack in its documented order: AC off at every shelf, a wait, AC on, the BMCs come up, the switch trays are
+# turned on, then the compute trays, and every link comes up.
+apiVersion: parliament/v0
+kind: Scenario
+steps:
+  - {name: faster, clock-scale: {scale: 10}}
+  - name: ac-off
+    facts-feed: {feed: "whip-{1..2}", on: false}
+  - wait: {limit: 1m, status: {/facts/buses/busbar/up: false, "/facts/enclosures/tray-{1..2}/ac": false}}
+  - wait: {limit: 1m, machine: {enclosure: "tray-{1..2}", keys: {node.power: ac-off}}}
+  - {name: dark, no-answer: {enclosure: "tray-{1..2}"}}
+  - name: ac-on
+    facts-feed: {feed: "whip-{1..2}", on: true, after: 30s}
+  - name: bmcs-up
+    wait: {limit: 10m, request: {enclosure: "tray-{1..2}", path: /redfish/v1}}
+  - wait: {limit: 10m, request: {enclosure: sw-1, path: /redfish/v1}}
+  - name: switch-on
+    operator: {enclosure: sw-1, act: machine-button, body: {computer: host}}
+  - wait: {limit: 5m, machine: {enclosure: sw-1, keys: {host.power: "on"}}}
+  - name: trays-on
+    operator: {enclosure: "tray-{1..2}", act: machine-button, body: {computer: host}}
+  - name: links-up
+    wait: {limit: 5m, links: {"tray-{1..2}/nv0": up}}
+  - request: {enclosure: "tray-{1..2}", path: /redfish/v1/Systems/host, expect: {at: {/PowerState: "On"}}}
+  - name: the-bus-came-first
+    changes:
+      since: ac-off
+      limit: 1m
+      order:
+        - {kind: fact, key: bus/busbar, value: down}
+        - {kind: fact, key: bus/busbar, value: up}
+        - {kind: change, enclosure: sw-1, key: host.power, value: "on"}
+        - {kind: change, enclosure: "tray-{1..2}", key: host.power, value: "on"}
+  - name: at-one-instant
+    changes:
+      since: ac-off
+      together:
+        - {kind: fact, enclosure: "tray-{1..2}", key: ac, value: "off"}
+        - {kind: fact, enclosure: sw-1, key: ac, value: "off"}
+      tolerance: 50ms

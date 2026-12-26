@@ -1,0 +1,57 @@
+# A rack: four compute trays with two GPUs each, two switch trays, and two power shelves on a feed each. The shelves feed one
+# busbar, and either is enough. Every GPU has a link to each switch. Beside that is an InfiniBand fabric: the first adapter of
+# each tray is cabled to one leaf and the second to the other, and each leaf to both spines. All of it is invented.
+apiVersion: parliament/v0
+kind: Site
+places:
+  r1: {kind: rack}
+networks:
+  nvl: {technology: NVLink}
+  ib: {technology: NDR}
+kinds:
+  tray:
+    platform: tray
+    powered: {host.power: "on"}
+    load: "q:chassis.power"
+    leaks: [leak0]
+    ports: ["gpu0-nvlink{0..1}", "gpu1-nvlink{0..1}", "hca{0..1}"]
+    network:
+      "gpu0-nvlink{0..1}": {of: nvl}
+      "gpu1-nvlink{0..1}": {of: nvl}
+      "hca{0..1}": {of: ib}
+  switch:
+    platform: switch
+    powered: {host.power: "on"}
+    load: "q:chassis.power"
+    ports: ["p{0..7}"]
+    network: {"p{0..7}": {of: nvl, joins: hosts}}
+  ibswitch:
+    platform: ibswitch
+    powered: {host.power: "on"}
+    load: "q:chassis.power"
+    ports: ["p{1..6}"]
+    network: {"p{1..6}": {of: ib, joins: any}}
+  shelf:
+    platform: shelf
+    delivers: {output.power: "on"}
+    load: "q:shelf.power"
+feeds:
+  "whip-{1..2}": {at: r1, capacity: 6000}
+buses:
+  busbar: {at: r1, from: ["shelf-{1..2}"], need: 1, capacity: 6000}
+enclosures:
+  shelf-1: {kind: shelf, at: r1/1, feeds: {from: [whip-1]}}
+  shelf-2: {kind: shelf, at: r1/2, feeds: {from: [whip-2]}}
+  "tray-{1..4}": {kind: tray, at: "r1/{11..14}", feeds: {from: [busbar]}}
+  "sw-{1..2}": {kind: switch, at: "r1/{15..16}", feeds: {from: [busbar]}}
+  "leaf-{1..2}": {kind: ibswitch, at: "r1/{17..18}", feeds: {from: [busbar]}}
+  "spine-{1..2}": {kind: ibswitch, at: "r1/{19..20}", feeds: {from: [busbar]}}
+links: # one cartridge for each GPU of a tray and each switch, and the InfiniBand cables each by itself
+  - {a: "tray-{1..4}/gpu0-nvlink0", b: "sw-1/p{0..3}", path: cartridge-1}
+  - {a: "tray-{1..4}/gpu1-nvlink0", b: "sw-1/p{4..7}", path: cartridge-2}
+  - {a: "tray-{1..4}/gpu0-nvlink1", b: "sw-2/p{0..3}", path: cartridge-3}
+  - {a: "tray-{1..4}/gpu1-nvlink1", b: "sw-2/p{4..7}", path: cartridge-4}
+  - {a: "tray-{1..4}/hca0", b: "leaf-1/p{1..4}", path: "hca0-cable-{1..4}"}
+  - {a: "tray-{1..4}/hca1", b: "leaf-2/p{1..4}", path: "hca1-cable-{1..4}"}
+  - {a: "leaf-1/p{5..6}", b: "spine-{1..2}/p1", path: "uplink-1-{1..2}"}
+  - {a: "leaf-2/p{5..6}", b: "spine-{1..2}/p2", path: "uplink-2-{1..2}"}

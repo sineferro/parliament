@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# A lab in one container, for compose. nerdctl's has neither a shared network namespace nor an order of containers, by which
+# each step would be a container of its own, as in a pod. Root for the network and for DHCP, and all else has no way back to it
+set -eu
+lab-net
+. /etc/lab/env
+groups=1000
+[ -z "$KVM" ] || [ ! -e /dev/kvm ] || groups=$(stat -c %g /dev/kvm)
+drop="setpriv --reuid 1000 --regid 1000 --groups $groups --inh-caps=-all --bounding-set=-all --no-new-privs"
+$drop lab-disks
+# not started again should it end, as that would take a process that keeps all rights of the container
+if [ -e /etc/lab/dhcp.conf ]; then lab-dhcp & fi
+exec $drop lab-serve
