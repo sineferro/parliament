@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -353,32 +354,18 @@ func TestSiteIsOfOneInstant(t *testing.T) {
 		is, _ := of.layout(r.ctx, nil) // by itself, as a request would leave most of the time between two reads to others
 		return is.Seq, evented(is.Facts)
 	}
-	leak, state, to, loss := []string{"small", "none"}, []string{"lost", "ok"}, "b/nv1", 0.5
-	const acts = 2000
-	at := r.cfg.Timing.Now().Add(time.Second)
-	for i := range acts {
-		on := i/8%2 == 0
-		act := []facts.Act{
-			{Feed: &facts.FeedAct{Feed: "whip", On: !on}}, {Bus: &facts.BusAct{Bus: "bar", Broken: on}},
-			{Loop: &facts.LoopAct{Loop: "cool", State: state[i/8%2]}}, {Path: &facts.PathAct{Path: "cable", Out: on}},
-			{Leak: &facts.LeakAct{Place: "a", Size: leak[i/8%2]}}, {Leak: &facts.LeakAct{Place: "r1", Size: leak[i/8%2]}},
-			{Enclosure: &facts.EnclosureAct{Enclosure: "a", Out: on}}, {Link: &facts.LinkAct{Link: "a/nv0", Loss: &loss}},
-		}[i%8]
-		if i == acts/2 {
-			act = facts.Act{Link: &facts.LinkAct{Link: "a/nv0", To: &to}}
-		}
-		if _, err := r.cfg.Keeper.Act(r.ctx, at.Add(time.Duration(i)*time.Millisecond/2), act); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var wg sync.WaitGroup
-	for range 4 {
+	const readers, enough = 4, 30 // the acts go on until each reader has had so many answers between them
+	var wg, begun sync.WaitGroup
+	var reading atomic.Int32
+	reading.Store(readers)
+	begun.Add(readers)
+	for range readers {
 		wg.Go(func() {
+			defer reading.Add(-1)
 			seq, seen := read()
+			begun.Done()
 			between := 0
-			for over := false; !over; {
-				_, waiting := r.cfg.Keeper.Schedule()
-				over = len(waiting) == 0 || r.ctx.Err() != nil
+			for between < enough && r.ctx.Err() == nil {
 				next, is := read()
 				if next == seq && reflect.DeepEqual(is, seen) {
 					continue
@@ -399,10 +386,28 @@ func TestSiteIsOfOneInstant(t *testing.T) {
 					return
 				}
 			}
-			if between < 2 {
+			if between < enough {
 				t.Errorf("only %d answers were given between the acts", between)
 			}
 		})
+	}
+	begun.Wait()
+	leak, state, to, loss := []string{"small", "none"}, []string{"lost", "ok"}, "b/nv1", 0.5
+	for i := 0; reading.Load() > 0; i++ {
+		on := i/8%2 == 0
+		act := []facts.Act{
+			{Feed: &facts.FeedAct{Feed: "whip", On: !on}}, {Bus: &facts.BusAct{Bus: "bar", Broken: on}},
+			{Loop: &facts.LoopAct{Loop: "cool", State: state[i/8%2]}}, {Path: &facts.PathAct{Path: "cable", Out: on}},
+			{Leak: &facts.LeakAct{Place: "a", Size: leak[i/8%2]}}, {Leak: &facts.LeakAct{Place: "r1", Size: leak[i/8%2]}},
+			{Enclosure: &facts.EnclosureAct{Enclosure: "a", Out: on}}, {Link: &facts.LinkAct{Link: "a/nv0", Loss: &loss}},
+		}[i%8]
+		if i == enough/2 {
+			act = facts.Act{Link: &facts.LinkAct{Link: "a/nv0", To: &to}}
+		}
+		if _, err := r.cfg.Keeper.Act(r.ctx, time.Time{}, act); err != nil {
+			t.Errorf("act %d: %v", i, err)
+			break
+		}
 	}
 	wg.Wait()
 }
