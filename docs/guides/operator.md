@@ -391,6 +391,16 @@ at every enclosure as `site-holds`, and `enclosures` has the call to use:
 | `schedule-clear` | `schedule/clear` |
 | `restore`, and all of `snapshot` | `restore` and `snapshot`. The read is refused too, as it has the node's secrets |
 
+What an enclosure holds at one that [sits in it](../reference/site-file.md#an-enclosure-in-another) is no fact that a call sets.
+So `machine-choose` of the choice that the kind has as `perst` is refused as `held-by-another`, and `heldBy` has the enclosure
+that holds it. It changes with the power of that one, as by the button of its host:
+
+```
+{"reason":"held-by-another","heldBy":{"dpu-1":"server-1"}}
+```
+
+As long as the fact is `unknown` nobody holds it, and the act is done. What the node then has is put right once that is known.
+
 All else is allowed, as the loss of a feed that the site does not have. An act that is newer than parliament may change what the
 site holds all the same: that is put right, and is `reasserted`.
 
@@ -798,6 +808,19 @@ by `machine-input` is put right.
 
 A node that refuses its share, as one whose tyto does not have the act or whose signal takes no input, is `refused`, once, and
 `differs` from then on. It is not asked again until it is another run or life.
+
+### What one enclosure does to another, and when
+
+Parliament reads each node ten times in a real second, and tells another what follows. So where one enclosure changes by itself,
+what hangs on it changes 0.1 to 0.25 s later in real time: a bus that falls with its shelf, a link, or
+[PERST](../reference/site-file.md#an-enclosure-in-another). In site time that is as many times more as the scale is: 1 to 2.5 s
+at a scale of 10. A tool that waits until a server is `Off`, and then does what an enclosure in it takes only in reset, is
+refused if it is faster than that. Have a test of such a step run at a scale of 1. An act on a shared fact has no such delay.
+
+What was read of an enclosure before its AC fell lets nothing go on once AC is back: until it is read again it holds what sits
+in it in reset, and its ports that go by `powered` have no link, as `not-read`. A bus goes by the reading of before, so that all
+that hangs on a feed has its AC back at one instant. If a shelf then takes a while to deliver, the bus falls once more as soon
+as that is read.
 
 ### The BMCs' clocks
 

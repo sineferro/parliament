@@ -55,7 +55,9 @@ func WriteOut(text []byte, platforms func(*Site) error, change func(name string,
 func (e *Enclosure) row() fileEnclosure {
 	r := fileEnclosure{Kind: e.Kind, At: e.At.Place, Group: e.Group, Attach: e.Attach,
 		BMC: fileBMC(e.BMC), VM: e.VM}
-	if e.At.Unit != 0 {
+	if r.In = e.In; e.In != "" {
+		r.At = ""
+	} else if e.At.Unit != 0 {
 		r.At += fmt.Sprintf("/%d", e.At.Unit)
 	}
 	if e.Level != 0 {

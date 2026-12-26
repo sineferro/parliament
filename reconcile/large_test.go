@@ -26,7 +26,7 @@ import (
 // second tray has a cable from its card to that of the tray before it.
 func racks(n int) *site.Site {
 	s := demo()
-	s.Kinds["shelf"] = site.Kind{Feed: "feed-a", Load: "load", Delivers: map[string]string{"output": "on"},
+	s.Kinds["shelf"] = site.Kind{Feed: "feed-a", Load: "load", Delivers: site.States{{"output": "on"}},
 		Share: "out.load"}
 	s.Kinds["switch"] = s.Kinds["tray"]
 	trays := s.Kinds["tray"]

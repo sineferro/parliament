@@ -113,6 +113,8 @@ func TestStepsFail(t *testing.T) {
 			[]string{"operator: {enclosure: tray-1, act: bang}"}},
 		{"what the site does itself", 0, ErrRefused, "machine-ac-loss done", "site-holds at tray-1: facts/enclosure", nil,
 			[]string{"operator: {enclosure: tray-1, act: machine-ac-loss, body: {feed: feed-a}}"}},
+		{"what another enclosure holds", 0, ErrRefused, "machine-choose done", "held-by-another at tray-1, held by sw-1", nil,
+			[]string{"operator: {enclosure: tray-1, act: machine-choose, body: {component: slot}}"}},
 		{"what the site does itself, for another reason", 0, ErrRefused, "machine-ac-loss refused: invalid", "site-holds", nil,
 			[]string{"operator: {enclosure: tray-1, act: machine-ac-loss, body: {feed: feed-a}, expect: {refused: invalid}}"}},
 		{"a node with no answer", 0, ErrNoAnswer, "tray-1: bang done", "no-answer", func(d *demo) { d.nodes["tray-1"].Silence() },

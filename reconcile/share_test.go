@@ -26,7 +26,7 @@ type shelves struct {
 func runShelves(t *testing.T, test func(r shelves)) {
 	t.Helper()
 	run(t, func(_ *rig, s *site.Site, _, _ *fake.Config) {
-		s.Kinds["shelf"] = site.Kind{Delivers: map[string]string{fake.HostPower: "on"}, Load: "own", Share: "out.load"}
+		s.Kinds["shelf"] = site.Kind{Delivers: site.States{{fake.HostPower: "on"}}, Load: "own", Share: "out.load"}
 		s.Enclosures["second"] = s.Enclosures["shelf"]
 		s.Buses["bar"] = site.Bus{From: []string{"shelf", "second"}, Need: 1}
 	}, func(rg *rig) {
@@ -248,7 +248,7 @@ func TestShareStandIns(t *testing.T) {
 	} {
 		s := demo()
 		s.Kinds["shelf"] = site.Kind{Feed: "ac", Load: "x", Leaks: []string{"x"}, Share: c.share,
-			Delivers: map[string]string{"x": "on"}}
+			Delivers: site.States{{"x": "on"}}}
 		s.Enclosures["second"] = s.Enclosures["shelf"]
 		s.Buses["bar"] = site.Bus{From: c.from, Need: 1}
 		k := New(s, facts.New(s), &direct{}, events.New(1), clock.NewDriven(epoch), Pace{})

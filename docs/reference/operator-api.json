@@ -608,8 +608,17 @@
             "type": "boolean"
           },
           "out": {
-            "description": "Whether it is out of its position.",
+            "description": "Whether it is out of its position, or what it sits in is.",
             "type": "boolean"
+          },
+          "perst": {
+            "description": "Whether what it sits in holds it in reset, where the site tells it so.",
+            "enum": [
+              "asserted",
+              "released",
+              "unknown"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -1269,7 +1278,7 @@
             "type": "boolean"
           },
           "powered": {
-            "description": "Whether it has power at its ports, without which its links are down.",
+            "description": "Whether any of its ports is ready, without which its links are down.",
             "type": "boolean"
           },
           "seed": {
@@ -1449,6 +1458,13 @@
               "type": "string"
             },
             "description": "Those that are the cause, each with a word for it.",
+            "type": "object"
+          },
+          "heldBy": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "By enclosure, the one that it sits in, which holds that.",
             "type": "object"
           },
           "reason": {
@@ -3588,6 +3604,7 @@
                     "reason": {
                       "enum": [
                         "half-restored",
+                        "held-by-another",
                         "site-holds"
                       ]
                     }
@@ -3595,7 +3612,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `site-holds`: The site does that itself, and no node was told. `enclosures` has the call to use."
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power. `heldBy` has which holds it.\n- `site-holds`: The site does that itself, and no node was told. `enclosures` has the call to use."
           },
           "413": {
             "content": {
@@ -3887,6 +3904,7 @@
                       "enum": [
                         "conflict",
                         "half-restored",
+                        "held-by-another",
                         "site-holds"
                       ]
                     }
@@ -3894,7 +3912,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power. `heldBy` has which holds it.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
           },
           "413": {
             "content": {

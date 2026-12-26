@@ -85,11 +85,11 @@ What it changed is told like anything else, by numbers that go on.
 A new run counts anew, and a number means nothing in another, whatever `whole` says. In parliament the status and the changes have
 the `run`. In tyto the numbers begin anew with each `life` of the machine too.
 
-*They differ:* parliament's changes are in the order in which it learnt of them, so `at` may go back. For a number past the last,
-both say `whole: false`, and `seq` is the last number in parliament and the one that was sent in tyto. tyto takes `after` alone,
-answers at once and gives all that it has. parliament and flightpath take two more: `max`, how many to give, which is 1000 where
-it is left out and 10000 at most, and `wait`, how long to wait for a change if there is none, up to `1m`. So ask again until an
-answer has none.
+*They differ:* parliament's changes are in the order in which it learnt of them, so `at` may go back, but never for one fact.
+For a number past the last, both say `whole: false`, and `seq` is the last number in parliament and the one that was sent in
+tyto. tyto takes `after` alone, answers at once and gives all that it has. parliament and flightpath take two more: `max`, how
+many to give, which is 1000 where it is left out and 10000 at most, and `wait`, how long to wait for a change if there is none,
+up to `1m`. So ask again until an answer has none.
 
 ## Do this at an instant
 
@@ -122,7 +122,7 @@ A name that tyto has a list of has a word of its own there, as `no-controller`. 
 | `past` | tyto does an act at once whose instant has passed |
 | `other-version`, `other-site`, `other-name`, `other-accounts`, `other-roost`, `other-networks` | In tyto that is `not-snapshot`. The file is sound, and the word says what it wants: `other-version` is of a later release |
 | `exists`, `no-file` | tyto gives a snapshot as an answer, and writes and reads no file. `no-file` is 404: none can be read at that path, or made |
-| `other-run`, `site-holds`, `not-joined`, `not-exited`, `no-snapshot`, `not-restored`, `act-scheduled`, `half-restored`, `site-stands` | They are of a run that is accepted, and of what lies between a site and its nodes |
+| `other-run`, `site-holds`, `held-by-another`, `not-joined`, `not-exited`, `no-snapshot`, `not-restored`, `act-scheduled`, `half-restored`, `site-stands` | They are of a run that is accepted, and of what lies between a site and its nodes |
 | `scale-refused` | tyto says why its own clock cannot be moved, as `host-vm-clock`. A site has that word for each node that refuses, in `enclosures` |
 | `network-down`, `not-ended`, `no-fault`, `no-manager`, `no-partition`, `no-switch`, `no-api` | They say what a network is or has, and tyto has none |
 | `no-route`, `no-method`, `too-large`, `not-written`, `no-answer`, `not-started`, `too-big`, `stopping`, `internal-error`, `broken-answer` | tyto answers those statuses without a body. `internal-error` is a fault of the program, and `broken-answer` one after the act was done. `too-large` is what was sent, and `too-big` what a node answered |
@@ -150,7 +150,9 @@ done or taken back already is refused by another word than to take back one that
 | A node below refused the act | There is none below | 200, with `done` for each enclosure. If any of them does not have the act, it is 400 `no-act` for all, and none does it. For a shared fact there is a change, `refused` or `missed` |
 
 What a layer holds itself it does not let be changed below it. parliament refuses such an act as `site-holds`, and names the call
-to use. What is changed behind its back is put right, and told as `reasserted`.
+to use. What one enclosure holds at another, as a server the reset of what sits in it, no call of the site changes: such an act is
+`held-by-another`, and `heldBy` names the one that holds it. What is changed behind its back is put right, and told as
+`reasserted`.
 
 ### Which cable do I pull
 

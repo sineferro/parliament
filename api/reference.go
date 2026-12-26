@@ -69,11 +69,12 @@ var names = map[reflect.Type]string{
 
 // words is the texts that a member can be, or those that it is a list of, by its type and its name.
 var words = map[string][]string{
-	"FaultAct.kind":   fabrics.Faults,
-	"LoopAct.state":   {facts.LoopOK, facts.LoopLost, facts.LoopIsolated},
-	"LoopState.state": {facts.LoopOK, facts.LoopLost, facts.LoopIsolated},
-	"LeakAct.size":    {facts.LeakNone, facts.LeakSmall, facts.LeakLarge},
-	"Facts.leaks":     {facts.LeakSmall, facts.LeakLarge},
+	"FaultAct.kind":        fabrics.Faults,
+	"LoopAct.state":        {facts.LoopOK, facts.LoopLost, facts.LoopIsolated},
+	"LoopState.state":      {facts.LoopOK, facts.LoopLost, facts.LoopIsolated},
+	"LeakAct.size":         {facts.LeakNone, facts.LeakSmall, facts.LeakLarge},
+	"EnclosureState.perst": {facts.PerstAsserted, facts.PerstReleased, facts.PerstUnknown},
+	"Facts.leaks":          {facts.LeakSmall, facts.LeakLarge},
 	"Cause.cause": {facts.CausePath, facts.CauseMoving, facts.CausePosition, facts.CauseAC, facts.CauseGone,
 		facts.CauseUnread, facts.CausePower},
 	"Event.kind": slices.Sorted(maps.Keys(events.Kinds)),

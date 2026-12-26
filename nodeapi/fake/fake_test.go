@@ -47,6 +47,13 @@ func TestInput(t *testing.T) {
 	nodetest.TakesInput(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, cfg.Input)
 }
 
+func TestChoice(t *testing.T) {
+	cfg := tray()
+	cfg.Choice = "slot.perst"
+	d := clock.NewDriven(epoch)
+	nodetest.TakesChoice(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, cfg.Choice)
+}
+
 type made struct {
 	*testing.T
 	*fake.Node

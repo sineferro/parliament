@@ -5,6 +5,7 @@ package reconcile
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"maps"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/sineferro/parliament/duration"
 	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/internal/each"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/timing"
@@ -52,6 +54,12 @@ const (
 type HeldError struct{ Calls map[string]string }
 
 func (*HeldError) Error() string { return "reconcile: the site holds that itself" }
+
+// HeldByAnotherError is an act that would change what the enclosure holds that another sits in, as PERST. By enclosure it has the
+// one that holds it, and what that one does changes it.
+type HeldByAnotherError struct{ By map[string]string }
+
+func (*HeldByAnotherError) Error() string { return "reconcile: another enclosure holds that" }
 
 // LackError is an act that the API of some nodes does not have, by enclosure. None of the nodes was told of it.
 type LackError struct{ Enclosures []string }
@@ -106,6 +114,22 @@ type thing struct {
 	Port      string  `json:"port"`
 	Signal    string  `json:"signal"`
 	Links     []thing `json:"links"`
+}
+
+// heldBy is the enclosure that holds what an act would change at one that sits in it, "" for none, as before that one was read.
+// It is of PERST alone, all else that it is told being the site's. It requires k.mu.
+func (k *Keeper) heldBy(enclosure, act string, body json.RawMessage) string {
+	var of chooseBody
+	if act != "machine-choose" || jsonv2.Unmarshal(body, &of, jsonv2.RejectUnknownMembers(true)) != nil ||
+		of.Slot != statekey.Active && of.Slot != statekey.Pending ||
+		of.Value != facts.PerstAsserted && of.Value != facts.PerstReleased {
+		return "" // the node refuses it, or it is of something else
+	}
+	key := statekey.Slot(of.Component, of.Choice, statekey.Active).String()
+	if k.wants[enclosure][key].of != ofPerst {
+		return ""
+	}
+	return k.site.Enclosures[enclosure].In
 }
 
 // callInstead is the call that does in place of an act what the site holds at an enclosure, "" where it holds nothing of the
@@ -196,14 +220,20 @@ func (k *Keeper) takes(o Operator) error {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	calls := map[string]string{}
+	calls, by := map[string]string{}, map[string]string{} // an act is of one of the two at most
 	for name := range named {
+		if outer := k.heldBy(name, o.Act, o.Body); outer != "" {
+			by[name] = outer
+		}
 		if call := k.callInstead(name, o.Act, o.Body); call != "" {
 			calls[name] = call
 		}
 	}
 	if len(calls) > 0 {
 		return &HeldError{calls}
+	}
+	if len(by) > 0 {
+		return &HeldByAnotherError{by}
 	}
 	return nil
 }

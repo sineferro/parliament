@@ -32,8 +32,11 @@ func (c *check) add(key, format string, a ...any) {
 func (c *check) kind(k *site.Kind) {
 	c.feed(k)
 	c.ports(k.Ports)
-	c.texts("powered", k.Powered)
-	c.texts("delivers", k.Delivers)
+	c.states("powered", k.Powered)
+	for _, port := range sorted(k.Ready) {
+		c.states("ports."+port+".powered", k.Ready[port])
+	}
+	c.states("delivers", k.Delivers)
 	if k.Load != "" {
 		if c.key("load", k.Load) && statekey.States(statekey.Key(k.Load)) != nil {
 			c.add("load", "%q holds a word, and no number of watts", k.Load)
@@ -48,8 +51,25 @@ func (c *check) kind(k *site.Kind) {
 		}
 		c.add("share", "%q is no signal with input: true, and it has %s", k.Share, some(inputs))
 	}
+	c.states("releasesPerst", k.ReleasesPerst)
+	if k.Perst != "" {
+		c.perst(k)
+	}
 	c.components("leaks", k.Leaks)
 	c.components("flows", k.Flows)
+}
+
+// perst requires a choice that has both words.
+func (c *check) perst(k *site.Kind) {
+	key := k.PerstKey()
+	choice, is := c.hw.Components[key.Owner()].Choices[key.Name()]
+	switch {
+	case !is:
+		c.add("perst", "%q is no choice of a component", k.Perst)
+	case !slices.Contains(choice.Values, site.PerstAsserted), !slices.Contains(choice.Values, site.PerstReleased):
+		c.add("perst", "%q has the values %s, and not %s and %s", k.Perst, some(slices.Clone(choice.Values)),
+			site.PerstAsserted, site.PerstReleased)
+	}
 }
 
 // feed goes by the one external source that a platform may have, by roost's rule.
@@ -98,6 +118,12 @@ func (c *check) ports(ports map[string]int) {
 	first := func(a, b widths) int { return strings.Compare(wrong[a][0], wrong[b][0]) }
 	for _, at := range slices.SortedFunc(maps.Keys(wrong), first) {
 		c.add("ports", "%s: a width of %d, and the link has %d", some(wrong[at]), at.written, at.has)
+	}
+}
+
+func (c *check) states(what string, states site.States) {
+	for _, texts := range states {
+		c.texts(what, texts)
 	}
 }
 

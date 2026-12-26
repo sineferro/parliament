@@ -30,6 +30,10 @@ site could be cut at its racks later: do not have the API promise that one proce
 **What the site holds is changed by a call of the site, and not in one node.** A layer does not let what it holds be changed below
 it. Such an act on a node is refused, with the call that changes the fact.
 
+**A computer in a slot of a server is an enclosure, and not a part of the server.** It has a BMC, power, resets and firmware of
+its own, and may run on while the server is off. So it is a node, and what lies between the two is parliament's like all else
+between enclosures. The price is that the two change one after the other, and not at one instant.
+
 ## Time
 
 **The nodes are told of an act ahead of its instant.** All do it by their own schedules at the same instant, however long each

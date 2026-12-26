@@ -24,6 +24,8 @@ const (
 	MovedIsDown  = "moved-cable-is-down-inside"  // it has a link in a network inside that does not follow a plug
 	DarkCard     = "card-is-dark-without-power"  // it has a link at a card, whose carrier goes with the host's power
 	NoPosition   = "position-is-not-told"        // its node does not learn where it sits
+	NoPerst      = "reset-is-not-told"           // it sits in another or can be told of a reset, and nobody tells it
+	ShortReset   = "short-reset-is-missed"       // it is told that, and not of a reset that ends between two reads of the other
 	OwnID        = "deployment-id-is-its-own"    // its node has a deployment id that no other shares
 	clockRefused = "clock-scale"                 // the key of Refused for a node that does not take the site's scale
 )
@@ -36,13 +38,15 @@ func standIns(s *site.Site, inside Networks) map[string][]string {
 			all[kind] = append(all[kind], word)
 		}
 	}
-	for _, e := range s.Enclosures {
+	for name, e := range s.Enclosures {
 		k := s.Kinds[e.Kind]
 		add(e.Kind, NoPosition, true)
 		add(e.Kind, OwnID, true)
 		add(e.Kind, NoFeed, k.Feed == "")
 		add(e.Kind, NoDetectors, len(k.Leaks) == 0)
 		add(e.Kind, NoLoad, k.Load == "")
+		add(e.Kind, NoPerst, (e.In != "" || k.Perst != "") && !s.TellsPerst(name))
+		add(e.Kind, ShortReset, s.TellsPerst(name))
 	}
 	for _, b := range s.Buses {
 		for _, source := range b.From {
@@ -71,8 +75,9 @@ func standIns(s *site.Site, inside Networks) map[string][]string {
 			add(kind, LinkReturns, true)
 			add(kind, NoFaults, true)
 			add(kind, MoveTime, true)
-			add(kind, DarkCard, site.IsCard(end.Component) && len(s.Kinds[kind].Powered) > 0)
-			add(kind, NoPowered, len(s.Kinds[kind].Powered) == 0)
+			k := s.Kinds[kind]
+			add(kind, DarkCard, site.IsCard(end.Component) && len(k.ReadyAt(end.Component)) > 0)
+			add(kind, NoPowered, len(k.ReadyAt(end.Component)) == 0)
 		}
 	}
 	for _, words := range all {

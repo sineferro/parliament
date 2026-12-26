@@ -18,6 +18,7 @@ A [site file](reference/site-file.md) states the **enclosures**, the **places** 
 | Bus | What enclosures such as shelves deliver to and others draw from. It is down once too few deliver |
 | Loop | A coolant loop. It is `ok`, `lost` or `isolated` |
 | Link | A cable between two ports, as a rule of two enclosures. It is up only where the ports at both ends are ready, which takes power |
+| Slot | An enclosure may sit in another, as a computer with a BMC of its own in a slot of a server. It is out with that one, and held in reset by it |
 | Path | Links that are pulled and put back together, as the cables of one tray |
 
 An enclosure is of a **kind**, which names the platform that its node serves, and the keys by which that platform shows its power,

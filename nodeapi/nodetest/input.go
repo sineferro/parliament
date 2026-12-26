@@ -19,6 +19,21 @@ const Input = "shelf.load"
 // is on and draws 20 W more, and a tray, which draws 500 W and with its computer off 20 W.
 func InputRoost(t *testing.T, tyto, roost string) string {
 	t.Helper()
+	return levels(t, tyto, roost, `
+signals:
+  `+Input+`: {from: 300, input: true}
+  shelf.output: {from: "on(host.power, `+Input+`, 0)"}
+  shelf.draw: {from: "sum(shelf.output, 20)"}
+  tray.draw: {from: "on(host.power, 500, 20)"}
+components:
+  shelf: {kind: chassis}
+  tray: {kind: chassis}
+`)
+}
+
+// levels is a copy of tyto's test roost with more in platform levels, put in place of the line that begins its components.
+func levels(t *testing.T, tyto, roost, components string) string {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "roost")
 	if err := os.CopyFS(dir, os.DirFS(roost)); err != nil {
 		t.Fatal(err)
@@ -28,16 +43,7 @@ func InputRoost(t *testing.T, tyto, roost string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.Replace(string(was), "\ncomponents:\n", `
-signals:
-  `+Input+`: {from: 300, input: true}
-  shelf.output: {from: "on(host.power, `+Input+`, 0)"}
-  shelf.draw: {from: "sum(shelf.output, 20)"}
-  tray.draw: {from: "on(host.power, 500, 20)"}
-components:
-  shelf: {kind: chassis}
-  tray: {kind: chassis}
-`, 1)
+	text := strings.Replace(string(was), "\ncomponents:\n", components, 1)
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil { //nolint:gosec // the test's own directory
 		t.Fatal(err)
 	}

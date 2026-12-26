@@ -116,6 +116,9 @@ type refusal struct {
 
 	Enclosures map[string]string `json:"enclosures,omitempty" doc:"Those that are the cause, each with a word for it."`
 
+	// HeldBy is no member of Enclosures, as its values are names and no words.
+	HeldBy map[string]string `json:"heldBy,omitempty" doc:"By enclosure, the one that it sits in, which holds that."`
+
 	Cause   string `json:"cause,omitempty" doc:"Why [the node did not start](../guides/operator.md#a-node-that-does-not-start)."`
 	Address string `json:"address,omitempty" doc:"The address that the node cannot have, as 'tcp 10.0.5.20:443'."`
 }

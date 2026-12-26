@@ -12,6 +12,7 @@ import (
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/nodeapi/fake"
+	"github.com/sineferro/parliament/site"
 )
 
 func TestOperator(t *testing.T) {
@@ -94,6 +95,29 @@ func TestOperatorRefusals(t *testing.T) {
 				t.Errorf("answered %d %v, want %d %s", status, got, c.status, c.want)
 			}
 		})
+	}
+}
+
+// Who holds it is an enclosure, and no call.
+func TestWhatAnotherEnclosureHolds(t *testing.T) {
+	s := twoTrays()
+	tray := s.Kinds["tray"]
+	tray.ReleasesPerst = site.States{{fake.HostPower: "on"}}
+	s.Kinds["tray"], s.Kinds["inner"] = tray, site.Kind{Feed: "feed-a", Ports: ports, Perst: "slot.perst"}
+	s.Enclosures["b"] = site.Enclosure{Kind: "inner", In: "a", From: []string{"whip"}, Need: 1}
+	r := newRigOf(t, s, func(r *rig) {
+		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Choice: "slot.perst"})
+	})
+	const choose = `{"enclosures": ["b"],
+		"body": {"component": "slot", "choice": "perst", "slot": "active", "value": "asserted"}}`
+	for path, body := range map[string]string{
+		"operator/machine-choose": choose,
+		"schedule/add":            `{"act": "operator-machine-choose", "body": ` + choose + `, "after": "9s"}`,
+	} {
+		status, got := r.call("POST", "/v0/"+path, body)
+		if status != 409 || !reflect.DeepEqual(got, jsonOf(t, `{"reason": "held-by-another", "heldBy": {"b": "a"}}`)) {
+			t.Errorf("%s answered %d %v", path, status, got)
+		}
 	}
 }
 

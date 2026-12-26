@@ -83,30 +83,61 @@ type filePlace struct {
 }
 
 type fileKind struct {
-	Platform string              `yaml:"platform"`
-	Bundle   string              `yaml:"bundle"`
-	Feed     string              `yaml:"feed"`
-	Powered  map[string]string   `yaml:"powered"`
-	Load     string              `yaml:"load"`
-	Delivers map[string]string   `yaml:"delivers"`
-	Share    string              `yaml:"share"`
-	Leaks    []string            `yaml:"leaks"`
-	Flows    []string            `yaml:"flows"`
-	Ports    filePorts           `yaml:"ports"`
-	Network  map[string]filePort `yaml:"network"`
-	Passes   *bool               `yaml:"passes"`
+	Platform      string              `yaml:"platform"`
+	Bundle        string              `yaml:"bundle"`
+	Feed          string              `yaml:"feed"`
+	Powered       fileStates          `yaml:"powered"`
+	Load          string              `yaml:"load"`
+	Delivers      fileStates          `yaml:"delivers"`
+	Share         string              `yaml:"share"`
+	ReleasesPerst fileStates          `yaml:"releasesPerst"`
+	Perst         string              `yaml:"perst"`
+	Leaks         []string            `yaml:"leaks"`
+	Flows         []string            `yaml:"flows"`
+	Ports         filePorts           `yaml:"ports"`
+	Network       map[string]filePort `yaml:"network"`
+	Passes        *bool               `yaml:"passes"`
 }
 
-// filePorts is a map of ports to their widths, or a list of ports, whose widths are 0.
+// fileStates is a map of machine keys to their texts, or a list of these, of which one is enough.
+type fileStates States
+
+var errStates = errors.New("it is machine keys and their texts, or a list of these")
+
+// UnmarshalYAML reads either form.
+func (s *fileStates) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.SequenceNode {
+		if node.Decode((*States)(s)) != nil {
+			return errStates
+		}
+		if len(*s) == 0 {
+			*s = fileStates{nil} // which is refused as the state that it is, and where it is
+		}
+		return nil
+	}
+	var one map[string]string
+	if node.Decode(&one) != nil {
+		return errStates
+	}
+	if len(one) > 0 {
+		*s = fileStates{one}
+	} else if one != nil {
+		*s = fileStates{} // which is not what is left out, as States.MarshalJSON has it
+	}
+	return nil
+}
+
+// filePorts is a map of ports, each with its width or with a map, or a list of ports. A width is nil where it is not told.
 type filePorts []filePortWidth
 
 type filePortWidth struct {
-	names string
-	width int
-	told  bool
+	names   string
+	Width   *int       `yaml:"width"`
+	Powered fileStates `yaml:"powered"`
+	at, why string     // what is wrong with it, and where in it, for the reader that knows where that is
 }
 
-var errPorts = errors.New("the ports are a list of names, or each name with its width, a whole number")
+var errPorts = errors.New("the ports are a list of names, or each name with its width, a whole number, or with width and powered")
 
 // UnmarshalYAML reads either form.
 func (p *filePorts) UnmarshalYAML(node *yaml.Node) error {
@@ -120,14 +151,39 @@ func (p *filePorts) UnmarshalYAML(node *yaml.Node) error {
 		}
 		return nil
 	}
-	var widths map[string]int
-	if node.Decode(&widths) != nil {
+	var rows map[string]yaml.Node
+	if node.Decode(&rows) != nil {
 		return errPorts
 	}
-	for name, width := range sorted(widths) {
-		*p = append(*p, filePortWidth{name, width, true})
+	for name, row := range sorted(rows) {
+		port := filePortWidth{names: name}
+		port.read(&row)
+		*p = append(*p, port)
 	}
 	return nil
+}
+
+func (p *filePortWidth) read(row *yaml.Node) {
+	var width int
+	if row.Decode(&width) == nil {
+		p.Width = &width
+		return
+	}
+	var keys map[string]yaml.Node
+	if row.Decode(&keys) != nil || len(keys) == 0 {
+		p.why = "it is a width, a whole number, or a map with width and powered"
+		return
+	}
+	for key, value := range sorted(keys) {
+		switch {
+		case key == "width" && value.Decode(&p.Width) != nil:
+			p.at, p.why = ".width", "it is a whole number"
+		case key == "powered" && value.Decode(&p.Powered) != nil:
+			p.at, p.why = ".powered", errStates.Error()
+		case key != "width" && key != "powered":
+			p.at, p.why = "."+key, "the valid keys are powered, width"
+		}
+	}
 }
 
 type filePort struct {
@@ -177,7 +233,8 @@ type fileLoop struct {
 // fileEnclosure is written too, by WriteOut.
 type fileEnclosure struct {
 	Kind   string     `yaml:"kind"`
-	At     string     `yaml:"at"`
+	At     string     `yaml:"at,omitempty"`
+	In     string     `yaml:"in,omitempty"`
 	Feeds  fileSource `yaml:"feeds,flow,omitempty"`
 	Level  *int       `yaml:"level,omitempty"`
 	Group  string     `yaml:"group,omitempty"`
@@ -323,11 +380,17 @@ func (b *builder) kinds(f *file) error {
 		if row.Platform == "" {
 			return broken(where+".platform", ErrForm, "it is missing")
 		}
-		if err := checkTexts(where+".powered", row.Powered); err != nil {
+		if err := checkStates(where+".powered", row.Powered); err != nil {
 			return err
 		}
-		if err := checkTexts(where+".delivers", row.Delivers); err != nil {
+		if err := checkStates(where+".delivers", row.Delivers); err != nil {
 			return err
+		}
+		if err := checkSomeStates(where+".releasesPerst", row.ReleasesPerst); err != nil {
+			return err
+		}
+		if k := (Kind{Perst: row.Perst}); row.Perst != "" && k.PerstKey().Class() != statekey.SlotKey {
+			return broken(where+".perst", ErrForm, "%q is not a part and a choice of it, as slot.perst", row.Perst)
 		}
 		leaks, err := b.list(where+".leaks", row.Leaks, checkPart)
 		if err != nil {
@@ -343,13 +406,21 @@ func (b *builder) kinds(f *file) error {
 			return err
 		}
 		var ports map[string]int
+		var ready map[string]States
 		if len(row.Ports) > 0 {
 			ports = map[string]int{}
 		}
+		told := slices.ContainsFunc(row.Ports, func(p filePortWidth) bool { return p.Width != nil })
 		for _, p := range row.Ports {
 			where := where + ".ports." + p.names
-			if p.told && p.width < 1 {
-				return broken(where, ErrForm, "a width of %d", p.width)
+			if p.why != "" {
+				return broken(where+p.at, ErrForm, "%s", p.why)
+			}
+			if p.Width != nil && *p.Width < 1 {
+				return broken(where, ErrForm, "a width of %d", *p.Width)
+			}
+			if err := checkSomeStates(where+".powered", p.Powered); err != nil {
+				return err
 			}
 			cols, err := b.align(where, p.names)
 			if err != nil {
@@ -362,8 +433,21 @@ func (b *builder) kinds(f *file) error {
 				if _, twice := ports[port]; twice {
 					return broken(where, ErrForm, "%q is there twice", port)
 				}
-				if ports[port] = p.width; !p.told && IsCard(port) {
+				switch {
+				case p.Width != nil:
+					ports[port] = *p.Width
+				case IsCard(port):
 					ports[port] = 1
+				case told:
+					return broken(where, ErrForm, "it has no width, and others have")
+				default:
+					ports[port] = 0
+				}
+				if len(p.Powered) > 0 {
+					if ready == nil {
+						ready = map[string]States{}
+					}
+					ready[port] = States(p.Powered)
 				}
 			}
 		}
@@ -371,10 +455,10 @@ func (b *builder) kinds(f *file) error {
 		if err != nil {
 			return err
 		}
-		told := slices.ContainsFunc(row.Ports, func(p filePortWidth) bool { return p.told })
 		b.Kinds[name] = Kind{Left: Left{Feed: row.Feed == "", Widths: ports != nil && !told}, Platform: row.Platform,
-			Bundle: row.Bundle, Feed: row.Feed, Powered: row.Powered, Load: row.Load, Delivers: row.Delivers, Share: row.Share,
-			Leaks: leaks, Flows: flows, Ports: ports, Network: network, Passes: row.Passes}
+			Bundle: row.Bundle, Feed: row.Feed, Powered: States(row.Powered), Load: row.Load, Delivers: States(row.Delivers),
+			Share: row.Share, ReleasesPerst: States(row.ReleasesPerst), Perst: row.Perst, Leaks: leaks, Flows: flows,
+			Ports: ports, Ready: ready, Network: network, Passes: row.Passes}
 	}
 	return nil
 }
@@ -449,7 +533,7 @@ func (b *builder) enclosures(f *file) error {
 	bmcs := map[string]string{}
 	for key, row := range sorted(f.Enclosures) {
 		where := b.where("enclosures." + key)
-		cols, err := b.align(where, key, row.At, row.Attach, row.VM, row.Group, row.BMC.Redfish, row.BMC.IPMI)
+		cols, err := b.align(where, key, row.At, row.Attach, row.VM, row.Group, row.BMC.Redfish, row.BMC.IPMI, row.In)
 		if err != nil {
 			return err
 		}
@@ -460,6 +544,8 @@ func (b *builder) enclosures(f *file) error {
 			return broken(where+".kind", ErrForm, "%q is not in kinds", row.Kind)
 		}
 		switch {
+		case row.In != "" && row.At != "":
+			return broken(where+".at", ErrForm, "it is where %s is", row.In)
 		case row.VM != "" && row.Attach != "":
 			return broken(where+".vm", ErrForm, "a node that is attached runs already")
 		case row.VM != "" && b.Scale != 1:
@@ -485,9 +571,11 @@ func (b *builder) enclosures(f *file) error {
 			return err
 		}
 		for i, name := range cols[0] {
-			at, err := b.position(where, cols[1][i])
-			if err != nil {
-				return err
+			var at Position
+			if row.In == "" {
+				if at, err = b.position(where, cols[1][i]); err != nil {
+					return err
+				}
 			}
 			if err := b.take(where, name, "enclosures"); err != nil {
 				return err
@@ -531,8 +619,36 @@ func (b *builder) enclosures(f *file) error {
 				settings[file] = name
 			}
 			b.powered[name] = where
-			b.Enclosures[name] = Enclosure{Kind: row.Kind, At: at, From: slices.Clone(from), Need: need, Attach: attach, BMC: bmc,
-				VM: vm, Level: told(row.Level), Group: cols[4][i]}
+			b.Enclosures[name] = Enclosure{Kind: row.Kind, In: cols[7][i], At: at, From: slices.Clone(from), Need: need,
+				Attach: attach, BMC: bmc, VM: vm, Level: told(row.Level), Group: cols[4][i]}
+		}
+	}
+	return b.within(f)
+}
+
+// within gives each enclosure that sits in another the position of that one.
+func (b *builder) within(f *file) error {
+	for key, row := range sorted(f.Enclosures) {
+		if row.In == "" {
+			continue
+		}
+		where := b.where("enclosures."+key) + ".in"
+		cols, err := b.align(where, key, row.In)
+		if err != nil {
+			return err
+		}
+		for i, name := range cols[0] {
+			in := cols[1][i]
+			if err := b.known(where, in, "enclosures"); err != nil {
+				return err
+			}
+			outer := b.Enclosures[in]
+			if outer.In != "" {
+				return broken(where, ErrForm, "%s is in %s itself", in, outer.In)
+			}
+			e := b.Enclosures[name]
+			e.At = outer.At
+			b.Enclosures[name] = e
 		}
 	}
 	return nil
@@ -705,10 +821,23 @@ func checkPart(where, name string) error {
 	return nil
 }
 
-func checkTexts(where string, texts map[string]string) error {
-	for key, text := range sorted(texts) {
-		if key == "" || text == "" {
-			return broken(where, ErrForm, "%q: %q is not a machine key and its text", key, text)
+// checkSomeStates is checkStates for a key that is not there to say nothing.
+func checkSomeStates(where string, states fileStates) error {
+	if states != nil && len(states) == 0 {
+		states = fileStates{nil}
+	}
+	return checkStates(where, states)
+}
+
+func checkStates(where string, states fileStates) error {
+	for _, one := range states {
+		if len(one) == 0 {
+			return broken(where, ErrForm, "a state without a machine key")
+		}
+		for key, text := range sorted(one) {
+			if key == "" || text == "" {
+				return broken(where, ErrForm, "%q: %q is not a machine key and its text", key, text)
+			}
 		}
 	}
 	return nil

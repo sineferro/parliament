@@ -55,6 +55,12 @@ type (
 		Port     string `json:"port"`
 		Out      bool   `json:"out"`
 	}
+	chooseBody struct {
+		Component string `json:"component"`
+		Choice    string `json:"choice"`
+		Slot      string `json:"slot"`
+		Value     string `json:"value"`
+	}
 	conditionBody struct {
 		Component string `json:"component"`
 		Health    string `json:"health"`
@@ -70,6 +76,7 @@ const (
 	ofCable       // of a card, whose key is there while the cable is out
 	ofFarEnd      // of a card, whose key is there while the cable is in and the other end of it is dark
 	ofHealth      // of a detector, or of what shows whether coolant flows
+	ofPerst       // of a choice, which has no other act
 )
 
 // target is what a machine key should hold, and the act that makes it so, of which a nodeapi.MachineLinks has the one link for a
@@ -90,6 +97,11 @@ func targets(k site.Kind, w facts.Want) map[string]target {
 			is.text, is.act.Name = ACOff, "machine-ac-loss"
 		}
 		t[keyPower] = is
+	}
+	if w.Perst != "" {
+		key := k.PerstKey()
+		t[key.String()] = target{ofPerst, key.Owner(), w.Perst,
+			nodeapi.Act{Name: "machine-choose", Body: chooseBody{key.Owner(), key.Name(), key.Slot(), w.Perst}}}
 	}
 	for c, port := range w.Ports {
 		if site.IsCard(c) {

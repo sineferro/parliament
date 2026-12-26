@@ -37,7 +37,7 @@ func runTimed(t *testing.T, scale float64, test func(r *timed)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		base, s := clock.Real(), demo()
-		s.Kinds["shelf"] = site.Kind{Feed: "ac", Delivers: map[string]string{"out": "on"}}
+		s.Kinds["shelf"] = site.Kind{Feed: "ac", Delivers: site.States{{"out": "on"}}}
 		r := &timed{T: t, record: record{log: events.New(100000)}, nodes: map[string]*fake.Node{
 			"a": fake.New(base, tray()), "b": fake.New(base, tray()), "shelf": fake.New(base, fake.Config{Feed: "ac"})}}
 		r.nodes["shelf"].Set("out", nodeapi.Value{Text: "on"})

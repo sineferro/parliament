@@ -98,8 +98,8 @@ first line. What may change under it:
 meant, add a directory, and never change one that a release had:
 
 ```sh
-cp -r snapshot/testdata/saved/01 snapshot/testdata/saved/02
-rm snapshot/testdata/saved/02/snapshot snapshot/testdata/saved/02/kept   # and add to site.yaml what is new in a site
+cp -r snapshot/testdata/saved/02 snapshot/testdata/saved/03
+rm snapshot/testdata/saved/03/snapshot snapshot/testdata/saved/03/kept   # and add to site.yaml what is new in a site
 go test ./snapshot -run '^TestSavedFiles$' -update                       # writes the files that are missing
 ```
 

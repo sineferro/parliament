@@ -11,6 +11,7 @@ import (
 	"github.com/sineferro/parliament/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/site"
 )
 
 // settle tells the log of changed facts and works out what the nodes should hold now. What is new in that is due to its node, to
@@ -77,8 +78,8 @@ func (k *Keeper) settleBy(changes []facts.Change, when func(facts.Change) instan
 	poke(k.stir)
 }
 
-// needs is the enclosures whose readings a bus, a link, the AC of an enclosure or what a feed or bus gives hangs on, nil for any
-// other fact. It requires k.mu.
+// needs is the enclosures whose readings a bus, a link, the AC or the PERST of an enclosure or what a feed or bus gives hangs
+// on, nil for any other fact. It requires k.mu.
 func (k *Keeper) needs(c facts.Change) []string {
 	if link, is := strings.CutPrefix(c.Key, facts.KeyLink); is {
 		var all []string
@@ -87,8 +88,12 @@ func (k *Keeper) needs(c facts.Change) []string {
 		}
 		return all
 	}
-	if c.Key == facts.KeyAC {
+	switch c.Key {
+	case facts.KeyAC:
 		return k.sources[c.Enclosure]
+	case facts.KeyPerst:
+		in := k.site.Enclosures[c.Enclosure].In
+		return append([]string{in}, k.sources[in]...)
 	}
 	return k.sources[c.Key]
 }
@@ -99,17 +104,26 @@ type instant struct {
 	within time.Duration
 }
 
+// fact is one by the names that a Change has.
+type fact struct{ enclosure, key string }
+
 // dated is when a fact changed, where when is the instant of the reading that showed it. Nodes are read one after another, so
-// what needs several of them may be shown by one that was not the last to come on. It requires k.mu.
+// what needs several of them may be shown by one that was not the last to come on, and what an act changed ahead of its instant
+// by a reading of before that. None is of before the last change of the same fact. It requires k.mu.
 func (k *Keeper) dated(c facts.Change, when instant) instant {
-	if c.Value != "up" && c.Value != "on" {
-		return when
+	is := fact{c.Enclosure, c.Key}
+	least := []instant{k.told[is]}
+	if c.Value == "up" || c.Value == "on" || c.Value == facts.PerstReleased {
+		for _, enclosure := range k.needs(c) {
+			least = append(least, k.powerAt[enclosure])
+		}
 	}
-	for _, enclosure := range k.needs(c) {
-		if t := k.powerAt[enclosure]; t.at.After(when.at) {
+	for _, t := range least {
+		if t.at.After(when.at) {
 			when = t
 		}
 	}
+	k.told[is] = when
 	return when
 }
 
@@ -117,23 +131,39 @@ func (k *Keeper) targets(enclosure string) map[string]target {
 	return targets(k.site.Kinds[k.site.Enclosures[enclosure].Kind], k.model.Want(enclosure))
 }
 
+// perstKey is the key at which an enclosure's node is told of PERST, "" for one that is not. It is a target only once the
+// enclosure that it sits in was read.
+func (k *Keeper) perstKey(enclosure string) string {
+	if !k.site.TellsPerst(enclosure) {
+		return ""
+	}
+	kind := k.site.Kinds[k.site.Enclosures[enclosure].Kind]
+	return kind.PerstKey().String()
+}
+
 // learn gives the model what the node holds. What follows is told by Run, to every node at one instant. It requires k.mu.
 func (k *Keeper) learn(n *node, when instant) {
 	holds := k.readingOf(n)
 	kind := k.site.Kinds[k.site.Enclosures[n.enclosure].Kind]
-	differs := func(texts map[string]string) bool {
-		for key := range texts {
-			if holds[key] != n.modelled[key] {
-				return true
+	differs := func(states site.States) bool {
+		for _, texts := range states {
+			for key := range texts {
+				if holds[key] != n.modelled[key] {
+					return true
+				}
 			}
 		}
 		return false
+	}
+	powered := differs(kind.Powered) || differs(kind.ReleasesPerst)
+	for _, own := range kind.Ready {
+		powered = powered || differs(own)
 	}
 	delivers := differs(kind.Delivers)
 	if _, again := k.news[n.enclosure]; delivers && again {
 		k.settleReadings() // or what it said before would never have been
 	}
-	if delivers || differs(kind.Powered) {
+	if delivers || powered {
 		k.powerAt[n.enclosure] = when
 		poke(k.dirt)
 		k.recable()
@@ -145,6 +175,13 @@ func (k *Keeper) learn(n *node, when instant) {
 		k.news[n.enclosure] = when
 		poke(k.stir)
 	}
+}
+
+// tookAC says whether what was read of a node last is of after it took the AC that it was told of. One whose kind names no feed
+// is told of none, and goes on whatever that does.
+func (k *Keeper) tookAC(n *node) bool {
+	t, told := k.wants[n.enclosure][keyPower]
+	return !told || !n.unseen(keyPower) && n.holds(keyPower, t)
 }
 
 // readingOf is what the model is to know of a node.

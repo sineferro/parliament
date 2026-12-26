@@ -47,7 +47,7 @@ type Enclosure struct {
 	Share       *float64     `json:"share,omitempty" doc:"The watts that it was told it gives to its buses."`
 	Differs     []Difference `json:"differs,omitempty" doc:"What is not as it should be."`
 	NewRun      bool         `json:"newRun,omitempty" doc:"Whether it began a run that nobody asked for or has accepted."`
-	Powered     bool         `json:"powered" doc:"Whether it has power at its ports, without which its links are down."`
+	Powered     bool         `json:"powered" doc:"Whether any of its ports is ready, without which its links are down."`
 	Failed      []string     `json:"failed,omitempty" doc:"What went wrong in it that nobody has accepted, as the event has it."`
 }
 

@@ -674,28 +674,41 @@ func TestListen(t *testing.T) {
 
 func TestTheLogFollowsTheSite(t *testing.T) {
 	// Of one enclosure there are its AC, as a fact and in its node, and its four keys; of a link the fact and both its ends.
-	sized := func(enclosures, links int) *site.Site {
-		s := &site.Site{Scale: 1, Kinds: map[string]site.Kind{"k": {Powered: map[string]string{"a": "on"},
-			Load: "b", Delivers: map[string]string{"c": "on"}, Share: "d"}}, Enclosures: map[string]site.Enclosure{},
+	// What sits in another, and is told of its PERST, has two more by that.
+	sized := func(enclosures, links, inner int) *site.Site {
+		s := &site.Site{Scale: 1, Kinds: map[string]site.Kind{"k": {Powered: site.States{{"a": "on"}},
+			Load: "b", Delivers: site.States{{"c": "on"}}, Share: "d"}}, Enclosures: map[string]site.Enclosure{},
 			Feeds: map[string]site.Feed{"feed-1": {}, "feed-2": {}}, Buses: map[string]site.Bus{"bus": {}},
 			Links: slices.Repeat([]site.Link{{A: site.End{Enclosure: "e0"}, B: site.End{Enclosure: "e1"}}}, links)}
 		for i := range enclosures {
 			s.Enclosures["e"+strconv.Itoa(i)] = site.Enclosure{Kind: "k"}
 		}
+		s.Kinds["outer"], s.Kinds["inner"] = site.Kind{ReleasesPerst: site.States{{"a": "on"}}}, site.Kind{Perst: "slot.perst"}
+		if inner > 0 {
+			s.Enclosures["outer"] = site.Enclosure{Kind: "outer"}
+			for i := range inner { // which are not told
+				s.Enclosures["u"+strconv.Itoa(i)] = site.Enclosure{Kind: "inner", In: "e0"}
+			}
+		}
+		for i := range inner {
+			s.Enclosures["i"+strconv.Itoa(i)] = site.Enclosure{Kind: "inner", In: "outer"}
+		}
 		return s
 	}
 	for _, c := range []struct {
-		name              string
-		enclosures, links int
-		want              int
+		name                     string
+		enclosures, links, inner int
+		want                     int
 	}{
-		{"the least", 100, 100, 100_000},
-		{"a large site", 1000, 10_000, 4 * 3 * (2 + 1 + 6*1000 + 3*10_000)},
-		{"the most", 4096, site.MaxLinks, 2_000_000},
+		{"the least", 100, 100, 0, 100_000},
+		{"a large site", 1000, 10_000, 0, 4 * 3 * (2 + 1 + 6*1000 + 3*10_000)},
+		{"a site of slots", 2, 10_000, 1000, 4 * 3 * (2 + 1 + 6*2 + 3*10_000 + 3 + (4+2)*1000)},
+		{"the most", 4096, site.MaxLinks, 0, 2_000_000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			base := clock.NewDriven(time.Unix(0, 0))
-			log := newSite(nil, Config{Fleet: fleet.Config{Site: sized(c.enclosures, c.links), Clock: base}}, snapshot.Of{}).log
+			s := sized(c.enclosures, c.links, c.inner)
+			log := newSite(nil, Config{Fleet: fleet.Config{Site: s, Clock: base}}, snapshot.Of{}).log
 			log.Append(make([]events.Event, c.want+1)...)
 			if _, _, whole := log.After(1, 1); !whole {
 				t.Errorf("it keeps fewer than %d", c.want)

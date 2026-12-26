@@ -24,6 +24,7 @@ repeat:
   - for: {n: ["{1..2}"]}
     enclosures:
       "tray-{n}": {kind: tray, at: "r1/{n}", vm: "vm-{n}.yaml"}
+      "inner-{n}": {kind: tray, in: "tray-{n}"}
 `
 
 // TestWriteOut has every member of an enclosure come back as it was, so a new one that is not written fails here.

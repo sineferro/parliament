@@ -64,8 +64,10 @@ type rig struct {
 // ports has nv0 with a cable, and two without.
 var ports = map[string]int{"nv0": 2, "nv1": 2, "x4": 4}
 
-func newRig(t *testing.T, change ...func(*rig)) *rig {
-	s := &site.Site{
+func newRig(t *testing.T, change ...func(*rig)) *rig { return newRigOf(t, twoTrays(), change...) }
+
+func twoTrays() *site.Site {
+	return &site.Site{
 		Places: map[string]site.Place{"r1": {}},
 		Kinds:  map[string]site.Kind{"tray": {Feed: "feed-a", Ports: ports}},
 		Feeds:  map[string]site.Feed{"whip": {}},
@@ -78,6 +80,10 @@ func newRig(t *testing.T, change ...func(*rig)) *rig {
 		Links: []site.Link{{A: site.End{Enclosure: "a", Component: "nv0", Width: 2},
 			B: site.End{Enclosure: "b", Component: "nv0", Width: 2}, Path: "cable"}},
 	}
+}
+
+// newRigOf is newRig of a site that has the enclosures of twoTrays.
+func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 	r := &rig{T: t, clock: clock.NewDriven(epoch), nodes: map[string]*fake.Node{}}
 	for name := range s.Enclosures {
 		r.nodes[name] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports})

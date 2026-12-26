@@ -302,14 +302,14 @@ type running struct {
 func logSize(s *site.Site) int {
 	// A feed and a bus are a fact each, an enclosure's AC and a link are one too and are keys of their nodes besides.
 	things := len(s.Feeds) + len(s.Buses) + 3*len(s.Links)
-	for _, e := range s.Enclosures {
+	for name, e := range s.Enclosures {
 		k := s.Kinds[e.Kind]
-		things += 2 + len(k.Powered) + len(k.Delivers)
-		if k.Load != "" {
-			things++
-		}
+		things += 2 + len(k.Keys())
 		if k.Share != "" {
 			things++
+		}
+		if s.TellsPerst(name) {
+			things += 2 // a fact and a key
 		}
 	}
 	// Each goes off and on, and the third is for what is late or changes once more on the way.

@@ -227,10 +227,12 @@ func (s *server) calls() []operator.Call {
 			Example: `{"enclosures": ["tray-1"], "body": {"phase": "apply"}}`,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid", "no-act"},
-				http.StatusConflict:           {"site-holds", snapshot.HalfRestored},
+				http.StatusConflict:           {"site-holds", "held-by-another", snapshot.HalfRestored},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
 				"site-holds": "The site does that itself, and no node was told. `enclosures` has the call to use.",
+				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power. " +
+					"`heldBy` has which holds it.",
 			}),
 			Do: operator.Act(s.operate, s.operateLater),
 		},
@@ -312,12 +314,14 @@ func (s *server) calls() []operator.Call {
 			Example: `{"act": "facts-feed", "body": {"feed": "whip-1", "on": false}, "after": "10s"}`,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid", "past", "no-act"},
-				http.StatusConflict:           {"conflict", "site-holds", snapshot.HalfRestored},
+				http.StatusConflict:           {"conflict", "site-holds", "held-by-another", snapshot.HalfRestored},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
 				"no-act": "There is no such act, it is none that can wait, or the tyto of the nodes of `enclosures` does not " +
 					"have it.",
 				"site-holds": "The site does that itself. `enclosures` has the call to use.",
+				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power. " +
+					"`heldBy` has which holds it.",
 			}),
 			Do: operator.Schedules(s.Timing.Now),
 		},

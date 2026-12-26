@@ -144,6 +144,7 @@ func (c *client) call(ctx context.Context, limit time.Duration, wanted, method, 
 		var w struct {
 			Reason, Enclosure string
 			Enclosures        map[string]string
+			HeldBy            map[string]string
 		}
 		_ = json.Unmarshal(got, &w)
 		if w.Reason == "" && status >= 500 {
@@ -156,6 +157,9 @@ func (c *client) call(ctx context.Context, limit time.Duration, wanted, method, 
 		}
 		for _, name := range slices.Sorted(maps.Keys(w.Enclosures)) {
 			at = append(at, name+": "+w.Enclosures[name])
+		}
+		for _, name := range slices.Sorted(maps.Keys(w.HeldBy)) {
+			at = append(at, name+", held by "+w.HeldBy[name])
 		}
 		f := &Failure{Err: ErrRefused, Wanted: wanted, Had: reason, reason: reason}
 		if len(at) > 0 {

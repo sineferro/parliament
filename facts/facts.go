@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/parliament/site"
 )
 
 // Want is what an enclosure's node should be made to hold, whole and never a difference.
@@ -14,6 +15,7 @@ type Want struct {
 	AC         bool
 	Ports      map[string]Port   // each component that can end a link
 	Conditions map[string]string // the health of each leak detector
+	Perst      string            // what it is told of PERST, by the one that it sits in, "" for nothing
 }
 
 // Port is what a node is to hold of one of its ports.
@@ -38,6 +40,13 @@ const (
 	LeakNone  = "none"
 	LeakSmall = "small"
 	LeakLarge = "large"
+)
+
+// What an enclosure does with PERST, the line by which it holds in reset what sits in it.
+const (
+	PerstAsserted = site.PerstAsserted
+	PerstReleased = site.PerstReleased
+	PerstUnknown  = "unknown" // it was never read
 )
 
 // MaxDelay is of a cable.
@@ -100,7 +109,8 @@ type LeakAct struct {
 	Size  string `json:"size" doc:"The size of the leak."`
 }
 
-// EnclosureAct pulls an enclosure out of its position, or puts it back. One that is out has no AC, and its links are down.
+// EnclosureAct pulls an enclosure out of its position, or puts it back. One that is out has no AC, its links are
+// down, and what sits in it is out too.
 type EnclosureAct struct {
 	Enclosure string `json:"enclosure" doc:"The enclosure, by its name."`
 	Out       bool   `json:"out" doc:"Whether it is to be out of its position."`

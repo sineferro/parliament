@@ -46,7 +46,11 @@ func seated(_ *rig, _ *site.Site, a, b *fake.Config) { a.Seats, b.Seats = true, 
 func TestWhatTheSiteHolds(t *testing.T) {
 	k := func() *Keeper {
 		s := demo()
-		s.Kinds["shelf"] = site.Kind{Share: "out.load"}
+		s.Kinds["shelf"] = site.Kind{Share: "out.load", ReleasesPerst: site.States{{fake.HostPower: "on"}}}
+		s.Kinds["inner"] = site.Kind{Perst: "slot.perst"}
+		s.Enclosures["inner"] = site.Enclosure{Kind: "inner", In: "shelf", Need: 1}
+		s.Enclosures["untold"] = site.Enclosure{Kind: "inner", In: "a", Need: 1} // as a does not show it
+		s.Enclosures["alone"] = site.Enclosure{Kind: "inner", Need: 1}
 		tray := s.Kinds["tray"]
 		tray.Flows = []string{"flow0"}
 		tray.Ports = map[string]int{"nv0": 2, "spare": 2, "host.cable.eth0": 1}
@@ -82,6 +86,10 @@ func TestWhatTheSiteHolds(t *testing.T) {
 		{"shelf", "machine-input", `{"signal":"other","value":"1"}`, ""},
 		{"a", "machine-input", `{"signal":"out.load","value":"1"}`, ""},
 		{"shelf", "machine-hold", `{"signal":"out.load","value":"1"}`, ""},
+		{"inner", "machine-choose", `{"component":"slot","choice":"mode","slot":"active","value":"x"}`, ""},
+		{"inner", "machine-hold", `{"component":"slot","choice":"perst","slot":"active","value":"asserted"}`, ""},
+		{"untold", "machine-choose", `{"component":"slot","choice":"perst","slot":"active","value":"asserted"}`, ""},
+		{"alone", "machine-choose", `{"component":"slot","choice":"perst","slot":"active","value":"asserted"}`, ""},
 		{"a", "machine-remove", card0, ""},
 		{"a", "machine-button", press, ""},
 		{"a", "controller-reset", `{"controller":"bmc"}`, ""},
@@ -102,6 +110,29 @@ func TestWhatTheSiteHolds(t *testing.T) {
 		t.Errorf("of two = %v", err)
 	} else {
 		want(t, "calls", held.Calls, map[string]string{"a": "facts/path"})
+	}
+	// What the one that it sits in holds is changed at that one, by no one call.
+	const reset = `{"component":"slot","choice":"perst","slot":"active","value":"asserted"}`
+	held := func(body string) map[string]string {
+		by := new(HeldByAnotherError)
+		if err := k.takes(to("machine-choose", body, "inner", "alone")); !errors.As(err, &by) && err != nil {
+			t.Errorf("%s = %v", body, err)
+		}
+		return by.By
+	}
+	want(t, "who holds it before that one was read", held(reset), map[string]string(nil))
+	changes, _ := k.model.Read("shelf", facts.Reading{fake.HostPower: "on"})
+	k.settle(changes, instant{at: epoch}, 0)
+	for _, body := range []string{reset, strings.Replace(reset, "asserted", "released", 1),
+		strings.Replace(reset, "active", "pending", 1)} {
+		want(t, "who holds it: "+body, held(body), map[string]string{"inner": "shelf"})
+	}
+	// These the node refuses.
+	for _, body := range []string{`{"component":"slot","choice":"perst","slot":"active"}`,
+		`{"component":"slot","choice":"perst","value":"asserted"}`, strings.Replace(reset, "asserted", "other", 1),
+		strings.Replace(reset, "active", "other", 1), strings.Replace(reset, "{", `{"more":1,`, 1),
+		strings.Replace(reset, `"asserted"`, "1", 1)} {
+		want(t, "who holds it: "+body, held(body), map[string]string(nil))
 	}
 }
 

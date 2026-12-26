@@ -105,7 +105,8 @@ type Keeper struct {
 
 	model   *facts.Model
 	wants   map[string]map[string]target // by enclosure and machine key, what follows from the model
-	powerAt map[string]instant           // by enclosure, when its power or delivery last changed
+	powerAt map[string]instant           // by enclosure, when its power, delivery or hold of PERST last changed
+	told    map[fact]instant             // when each fact that the log was told of last changed
 	news    map[string]instant           // by enclosure, the readings that settleReadings has yet to follow
 	cabled  chan struct{}                // closed and replaced where Cables may be others
 
@@ -141,7 +142,7 @@ func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clo
 		ended:    make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1),
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
-		news: map[string]instant{}, cabled: make(chan struct{}),
+		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}),
 		nodes: map[string]*node{}, last: map[string]*node{}, troubles: newTroubles(),
 		lines: lines{last: map[string]<-chan struct{}{}}}
 	k.gate.eased = sync.NewCond(&k.mu)
@@ -169,7 +170,11 @@ func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clo
 		for _, key := range inOrder(k.wants[name]) {
 			all = append(all, order{key: key, target: k.wants[name][key]})
 		}
-		k.most = max(k.most, len(groups(all, nil)))
+		acts := len(groups(all, nil))
+		if s.TellsPerst(name) {
+			acts++ // which is no target yet
+		}
+		k.most = max(k.most, acts)
 	}
 	return k
 }
