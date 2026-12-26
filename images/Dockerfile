@@ -17,15 +17,25 @@ COPY . /src/parliament
 COPY --from=tyto . /src/tyto
 COPY --from=flightpath . /src/flightpath
 # scripts/version.sh of each has its version from the .git beside it, so none of the three leaves that out
-RUN mkdir -p /out/bin /out/licenses && for of in tyto flightpath parliament; do cd /src/$of \
+RUN mkdir -p /out/bin /out/licenses && for of in tyto flightpath; do cd /src/$of \
  && stamp=$(scripts/version.sh || true) \
  && go build -trimpath -o /out/bin/$of \
    -ldflags "-X main.stamped=$stamp -X github.com/sineferro/flightpath/program.stamped=$stamp" . \
  && /src/parliament/scripts/licenses.sh . > /out/licenses/$of || exit 1; done \
  && cp -r /src/tyto/testing/roost /out/roost && cp -r /src/parliament/images/roost/. /out/roost/
 
+FROM build AS compiled
+RUN cd /src/parliament && mkdir /out/program \
+ && go build -trimpath -o /out/program/parliament-linux-amd64 \
+   -ldflags "-X github.com/sineferro/flightpath/program.stamped=$(scripts/version.sh || true)" . \
+ && scripts/licenses.sh . > /out/program/LICENSES.txt
+
+# Files by the names that a release gives them, as scripts/release-image.sh puts those of the release in the place of this stage
+FROM scratch AS program
+COPY --from=compiled /out/program /
+
 # Debian 13 with the project's QEMU and its firmware in /opt/qemu, which tyto is tested with. The tag stands here itself, as
-# Dependabot changes no argument, and scripts/publish-images.sh reads it to find QEMU's source
+# Dependabot changes no argument, and scripts/release-image.sh reads it to find QEMU's source
 FROM ghcr.io/sineferro/qemu-build:11.1.4-sineferro-2@sha256:09b79da37500a795b7d1a6c452b5ad960dda9951bbfc782a357bbe38eabef3e4 AS os
 FROM os AS parliament
 # in place of the base's own, which are those of QEMU alone
@@ -41,6 +51,8 @@ RUN apt-get update \
 COPY --from=build /out/licenses /usr/share/doc/parliament
 COPY --from=build /out/roost /opt/roost
 COPY --from=build /out/bin /usr/local/bin/
+COPY --from=program --chmod=0644 LICENSES.txt /usr/share/doc/parliament/parliament
+COPY --from=program --chmod=0755 parliament-linux-amd64 /usr/local/bin/parliament
 COPY images/bin/lab-dhcp images/bin/lab-disks images/bin/lab-ethernet images/bin/lab-machines images/bin/lab-net \
   images/bin/lab-nodes images/bin/lab-qemu images/bin/lab-serve images/bin/lab-up /usr/local/bin/
 USER 1000:1000

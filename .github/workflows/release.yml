@@ -1,14 +1,14 @@
 name: release
 # On a pushed tag vX.Y.Z, or vX.Y.Z-rc.N to rehearse one: the tagged commit must be on main and have passed every check there,
-# so no test runs again. It builds the program for each system and the images with their sources, makes an SBOM for each program,
-# attests them when the repository is public, and puts them all on a draft release with their checksums. The draft is published
-# by hand, so nothing is attached to a published release. The images have the tag's name before that. None has the name latest,
-# so that a lab says which release it is of. A run that failed can be run again: it replaces the draft and the images that it left.
-# Runs of one tag wait for each other, and one whose tag was moved meanwhile puts out nothing more.
+# so no test runs again. It builds the program for each system, makes an SBOM for each, attests them when the repository is
+# public, and puts them all on a draft release with their checksums. The draft is published by hand, so nothing is attached to a
+# published release. It builds the images and gathers their sources too, to see that all of it can be had, and pushes nothing:
+# container.yml does that when the release is published. A run that failed can be run again: it replaces the draft that it left.
 on:
   push:
     tags: ['v*']
 permissions: {}
+# Two runs of one tag would write the same draft.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -33,7 +33,16 @@ jobs:
       - name: it is not published yet
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/check-release-open.sh "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
+        run: |
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          if grep -qxF -- "$GITHUB_REF_NAME" <<< "$published"; then echo "$GITHUB_REF_NAME is published already"; exit 1; fi
+      # Run again, this has the commit that the tag was at when it was pushed.
+      - name: the tag was not moved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)
+          [ "$now" = "$(git rev-parse HEAD)" ] || { echo "$GITHUB_REF_NAME is at $now by now"; exit 1; }
       - name: the commit is on main and passed every check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,63 +96,26 @@ jobs:
           path: local/dist
           if-no-files-found: error
           retention-days: 7
+  # Built and checked as container.yml does it once the release is published, and not pushed: what can fail in it, as a source
+  # that nobody has any more, fails here, while there is no draft yet.
   images:
-    needs: stamp
+    needs: build
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     permissions:
       contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    outputs:
-      sums: ${{ steps.push.outputs.sums }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [parliament, parliament-relay]
+    name: image ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
-          cache: false
-      # Docker's own builder cannot push by digest.
-      - name: builder and registry
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          docker buildx create --use --driver docker-container \
-            --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-      - id: push
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          COMMIT: ${{ needs.stamp.outputs.commit }}
-        run: |
-          open=(scripts/check-release-open.sh "$TAG" "$COMMIT")
-          "${open[@]}" # it is asked before each name too, but the images take long
-          # In local, which git ignores: a file that git sees here makes the version in the image a -dirty one.
-          mkdir -p local/dist
-          scripts/publish-images.sh "ghcr.io/$GITHUB_REPOSITORY_OWNER" "$TAG" "${open[@]}" > local/dist/IMAGES.txt
-          cd local/dist
-          sed -E 's|.*/([^:]*):.*@|\1=|' IMAGES.txt >> "$GITHUB_OUTPUT"
-          echo "sums=$(sha256sum IMAGES.txt)" >> "$GITHUB_OUTPUT"
-      # A private copy of the repository may have no attestations, and is released without them.
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: ${{ !github.event.repository.private }}
-        with:
-          subject-name: ghcr.io/${{ github.repository_owner }}/parliament
-          subject-digest: ${{ steps.push.outputs.parliament }}
-          push-to-registry: true
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: ${{ !github.event.repository.private }}
-        with:
-          subject-name: ghcr.io/${{ github.repository_owner }}/parliament-relay
-          subject-digest: ${{ steps.push.outputs.parliament-relay }}
-          push-to-registry: true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist-images
+          name: dist-programs
           path: local/dist
-          if-no-files-found: error
-          retention-days: 7
+      - run: scripts/release-image.sh ${{ matrix.image }} "$GITHUB_REF_NAME" local/dist
   # By a program of others, and what that fetches, so where nothing can be written.
   sboms:
     needs: build
@@ -182,17 +154,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: dist-*
+          name: dist-programs
           path: dist
-          merge-multiple: true
-      - name: they are what the jobs before made
+      - name: they are what the job before made
         env:
           PROGRAMS: ${{ needs.build.outputs.sums }}
-          IMAGES: ${{ needs.images.outputs.sums }}
         run: |
           cd dist
-          sha256sum --check --strict <<< "$PROGRAMS"$'\n'"$IMAGES"
-          [ "$(find . -type f | wc -l)" = "$(wc -l <<< "$PROGRAMS"$'\n'"$IMAGES")" ] ||
+          sha256sum --check --strict <<< "$PROGRAMS"
+          [ "$(find . -type f | wc -l)" = "$(wc -l <<< "$PROGRAMS")" ] ||
             { echo "there are other files too"; exit 1; }
       # Before the SBOMs are there, which the pattern would match too.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

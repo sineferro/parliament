@@ -41,9 +41,13 @@ docker build --build-context parliament=docker-image://ghcr.io/sineferro/parliam
 
 The program of a release writes a lab with the images of that release, as what it writes names files of them. So make the third
 image anew when you take a newer program. A program that you built yourself takes the images `dev`, which you build as below.
-For others, put a tag into [`images`](#the-lab-file). No image has the tag `latest`. A release has the digests of its images in
-its file `IMAGES.txt`. `docker run --rm IMAGE parliament version` prints the version that an image has, and after it those of
-the flightpath and the roost inside.
+For others, put a tag into [`images`](#the-lab-file). `docker run --rm IMAGE parliament version` prints the version that an image
+has, and after it those of the flightpath and the roost inside.
+
+`parliament` and `parliament-relay` have the tag `latest` too, to try the newest release:
+`docker run --rm ghcr.io/sineferro/parliament:latest parliament version`. That name moves, so a lab names a release.
+`docker buildx imagetools inspect IMAGE` prints the digest of an image, and
+`gh attestation verify oci://IMAGE --repo sineferro/parliament` says which workflow made it, and of which commit.
 
 QEMU is that of the project, [qemu-build](https://github.com/sineferro/qemu-build), with its UEFI firmware. It is in `/opt/qemu`,
 whole as it is released, and takes most of the image. `/opt/qemu/BUILD-RECORD` says which build it is. The Debian around it is 13.
@@ -64,7 +68,8 @@ done
 
 The build takes tyto and flightpath from their repositories, tyto at a fixed tag. `--build-arg TYTO=TAG` names another, and
 `--build-context tyto=DIR` or `flightpath=DIR` gives a clone of your own. All of a directory that you
-give goes into the build, so give a clean clone.
+give goes into the build, so give a clean clone. What its `.dockerignore` names is left out, and in tyto that is the source: take
+that file away first.
 
 If you give an image to others, read [what you owe them](#if-you-give-an-image-to-others).
 
@@ -505,7 +510,7 @@ or with groups on more than one computer. `lab-machines` beside a relay and a na
 ## If you give an image to others
 
 You then owe them the source of the programs under the GPL, above all QEMU. For the two images of a release it is beside them,
-by the same name with `-source` after the tag:
+by the release's tag with `-source` after it. There is no `latest-source`:
 
 ```sh
 docker create --name source ghcr.io/sineferro/parliament:v0.1.0-source none
