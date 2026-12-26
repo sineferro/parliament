@@ -5,10 +5,10 @@
 set -eu
 settings=$1 secrets=$2 address=$3 roost=$4 dir=$5
 . "$settings/env"
-# without the newline at its end, which tyto would take as a part of it
 TYTO_ADMIN_TOKEN=$(cat "$secrets/node-token")
 export TYTO_ADMIN_TOKEN
-# later releases of tyto refuse a file of accounts that others may read, as the one that compose mounts is
+# tyto refuses a file of accounts that others may read, as the one that compose mounts is. And a node that is started again takes
+# those of the others, whatever Kubernetes has made of the Secret since
 (umask 077 && cat "$secrets/accounts" > "$dir/accounts")
 rm -f "$dir"/*.json "$dir/up"
 # each node hears of the end too, and has its time to end by itself

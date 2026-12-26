@@ -10,12 +10,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -59,6 +59,7 @@ func standIn() {
 		"inventory", "vm"} {
 		flags[name] = fs.String(name, "", "")
 	}
+	ends := fs.Bool("end-with-stdin", false, "")
 	fs.Parse(os.Args[2:])
 	h := hello{Args: os.Args[1:], PID: os.Getpid(), Group: syscall.Getpgrp()}
 	_, h.Enclosure, _ = strings.Cut(*flags["deployment-id"], "/")
@@ -81,9 +82,15 @@ func standIn() {
 		}
 		os.Exit(98)
 	}()
+	closed := make(chan struct{})
+	if *ends {
+		go func() { defer close(closed); io.Copy(io.Discard, os.Stdin) }()
+	}
 	deaf := false
 	for {
 		select {
+		case <-closed:
+			os.Exit(0)
 		case <-term:
 			fmt.Fprintln(conn, "term")
 			if !deaf {
@@ -116,7 +123,8 @@ func standIn() {
 	}
 }
 
-// announce does what tyto does once it listens, in its order. Like tyto, it cannot listen on a socket that is there.
+// announce does what tyto does once it listens, in its order. Like tyto in a directory that is locked, it cannot
+// listen on a socket that is there.
 func announce(flags map[string]*string) {
 	bound := func(addr string, base int) string {
 		host, port, _ := net.SplitHostPort(addr)
@@ -131,47 +139,29 @@ func announce(flags map[string]*string) {
 		os.Exit(2)
 	}
 	redfish, ipmi := bound(*flags["addr"], 40000), ""
-	record := map[string]any{"node": 1, "redfish": redfish, "user": "root", "password": "of " + *flags["deployment-id"],
-		"macs": []map[string]string{{"role": "host", "path": "/nic", "mac": "of " + *flags["deployment-id"]}}}
+	record := map[string]any{"node": 1, "redfish": redfish, "api": *flags["admin-addr"], "user": "root",
+		"password": "of " + *flags["deployment-id"],
+		"macs":     []map[string]string{{"role": "host", "path": "/nic", "mac": "of " + *flags["deployment-id"]}}}
 	if *flags["platform"] == "with-ipmi" {
 		ipmi = bound(*flags["ipmi-addr"], 50000)
 		record["ipmi"] = ipmi
 	}
 	b, _ := json.Marshal([]any{record})
 	os.WriteFile(*flags["inventory"], b, 0o600)
-	fmt.Printf("redfish %s\nadmin %s\n", redfish, path)
+	fmt.Printf("redfish %s\nadmin %s\n", redfish, *flags["admin-addr"])
 	if ipmi != "" {
 		fmt.Printf("ipmi %s\n", ipmi)
 	}
 }
 
-// parent runs a fleet of the site in the file named, and lasts until it is killed. Threads end all the while that it starts.
+// parent runs a fleet of the site in the file named, and lasts until it is killed.
 func parent(path string) {
 	var s *site.Site
 	b, _ := os.ReadFile(path)
 	json.Unmarshal(b, &s)
 	exe, _ := os.Executable()
 	cfg := Config{Site: s, Name: "s", Tyto: exe, Dir: strings.TrimSuffix(path, ".site"), Parallel: 16, Clock: clock.Real()}
-	up := make(chan struct{})
-	for range 8 {
-		go func() {
-			for {
-				select {
-				case <-up:
-					return
-				default:
-				}
-				ended := make(chan struct{})
-				go func() {
-					defer close(ended)
-					runtime.LockOSThread() // so that the thread ends with the goroutine
-				}()
-				<-ended
-			}
-		}()
-	}
 	err := Run(context.Background(), cfg, func(*Fleet) error {
-		close(up)
 		fmt.Println("up")
 		select {}
 	})

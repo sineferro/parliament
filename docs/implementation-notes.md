@@ -85,16 +85,15 @@ which its BMC then shows. Its snapshot is given again after that, up to `snapsho
 
 ## Processes: fleet
 
-**Guarantee.** Every node that parliament started ends with it. On Linux and FreeBSD that holds after a SIGKILL of parliament too,
-but for a program with capabilities or a user of its own, for which the system forgets it. No run begins beside a node of an
-earlier one that still answers in its directory.
+**Guarantee.** Every node that parliament started ends with it, after a SIGKILL of parliament too, unless the node hangs. No run
+begins beside a node of an earlier one that still answers in its directory.
 
-**How.** These systems end the child when its parent does, and Linux already when the thread that started it ends. So that thread
-is locked, stays, and waits for the child.
+**How.** The standard input of a node is a pipe whose other end parliament alone has open, and tyto's `--end-with-stdin` ends the
+node once the pipe does. The system closes parliament's end however parliament ends. The next run finds a node that is left by its
+socket. A PID would not do: after a restart, or on another computer, it is another program's.
 
-**Trap.** A node that was started from a goroutine which is not locked to its thread ends when Go lets go of the thread. macOS,
-NetBSD and OpenBSD have no such thing: there the nodes of a parliament that was killed run on. The next run finds them by their
-sockets. A PID would not do: after a restart, or on another computer, it is another program's.
+**Trap.** A node lives as long as anybody has that end open. So no other child of parliament may get it, which Go sees to for
+what `os/exec` starts.
 
 ## The fake node
 

@@ -264,6 +264,28 @@ func TestAttachedNodeWithASeed(t *testing.T) {
 	}
 }
 
+// The nodes that parliament started end when it is killed, and the next run in the directory begins with new ones.
+func TestNodesEndWithAKilledParliament(t *testing.T) {
+	realnode.Need(t)
+	run := runDir(t)
+	names := []string{"n-1", "n-2", "n-3", "c-1"}
+	o, _ := launch(t, run, realSite)
+	var last []int
+	for _, name := range names {
+		last = append(last, pidOf(t, run, name))
+	}
+	o.kill()
+	_, stop := launch(t, run, realSite)
+	for i, pid := range last {
+		if !gone(pid) {
+			t.Errorf("%s of the run that was killed still runs", names[i])
+		}
+	}
+	if err := stop(); err != nil {
+		t.Errorf("it ended with %v", err)
+	}
+}
+
 // What a site was is still so after parliament was killed, and what a node lost with its run is told until somebody accepts it.
 func TestNothingIsLostInSilence(t *testing.T) {
 	run := runDir(t)

@@ -119,7 +119,7 @@ there what the kinds leave out, and compares what they say:
 
 A `hardware.yaml` may have a block `enclosure`, by which roost describes a machine towards its rack, as what powers it and what it
 delivers. **Parliament does not read that block yet**: write `powered`, `load`, `delivers`, `share`, `leaks` and `flows` into the
-kind. A tyto that was built with a roost from before that block refuses the file.
+kind.
 
 All that differs is told at once, and no node is started. `serve` and `run` have a roost wherever they start a node. `check`,
 `report`, `routes`, `lab` and `make` have it as an option, and without it nothing is compared. A file with a list of ports needs

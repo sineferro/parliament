@@ -118,7 +118,8 @@ tyto serve --roost ./roost --accounts ./accounts --platform tray --deployment-id
   --addr 0.0.0.0:10002 --admin-addr 0.0.0.0:20002
 ```
 
-The operator API of a node is plain HTTP. Whoever can read what goes to it has its token, so keep it on a network of its own.
+Parliament speaks plain HTTP to the operator API of a node, and so to none that has a certificate. Whoever can read what goes to
+it has its token, so keep it on a network of its own.
 
 **Where their BMCs are** a node does not say, so the site file does, beside `attach`:
 
@@ -156,8 +157,7 @@ scenario asks a BMC with no login.
 The file has the mode 0600, or is root's and its group may read it. Kubernetes mounts a Secret like that for a pod with an
 `fsGroup`, where its `defaultMode` is 0440. So parliament reads it where it is mounted, and sees it change, without being root.
 
-White space at the end of a token is dropped, as many a Secret has a newline there. tyto keeps it in `TYTO_ADMIN_TOKEN`, and then
-takes no token at all: give it one without.
+White space at the end of a token is dropped, as many a Secret has a newline there. tyto drops it from its own too.
 
 **A node that refuses its token**, by 401 or 403, is `token-refused` in the status and in `why`, and so is the value of its `lost`
 event. stderr names it too. It is told of after three readings, where one that does not answer is [`lost`](#when-a-run-is-valid)
@@ -196,9 +196,8 @@ parliament serve site.yaml --tyto ./tyto --roost ./roost --accounts ./accounts -
 With `--address` only one BMC could be, so there [a name](#a-name-for-each-bmc) for each leads from these ports to its own.
 
 Linux keeps the ports below 1024 from an ordinary user. `sysctl net.ipv4.ip_unprivileged_port_start=443`, as root, opens those
-from 443 up to all users. Each network namespace has its own, so a container or a pod can have it set for itself alone. Do that
-and not `setcap` on tyto: the system does not end a program that has capabilities of its own with its parent, so such nodes run on
-after a SIGKILL of parliament. Without the ports open no node starts, and `serve` ends with the address and the system's reason:
+from 443 up to all users. Each network namespace has its own, so a container or a pod can have it set for itself alone.
+Without the ports open no node starts, and `serve` ends with the address and the system's reason:
 
 ```
 parliament serve: fleet: tray-1 did not start: it exited before it was ready, with code 2: tyto serve: cannot listen on
@@ -501,9 +500,9 @@ stderr has the whole of it.
 | `not-permitted` | The user may not listen on the `address` |
 | `cannot-listen` | Nothing can listen on the `address`, for another reason |
 | `cannot-run` | The tyto program is not there, or cannot be run |
-| `exited` | It ended before it was up. Its log says why |
+| `exited` | It ended before it was up, as a tyto before v0.11.0 does. Its log says why |
 | `not-ready` | It was not up within 2 minutes |
-| `no-record` | It is up and left no address and login, as a tyto that is too old |
+| `no-record` | It is up and left no address and login |
 
 There is no `cause` for anything else.
 
@@ -765,16 +764,12 @@ port that is not as wide as its own in the new roost cannot stay there: that end
 
 ### Nodes after a kill
 
-A SIGKILL, a second signal and the system's want of memory end parliament without its stopping the nodes:
+A SIGKILL, a second signal and the system's want of memory end parliament without its stopping the nodes. Those that it had
+started see that by their standard input, which ends with it, and stop by themselves, as at a SIGTERM. One that hangs runs on.
 
-| On | The nodes that it had started |
-|---|---|
-| Linux and FreeBSD | The system ends them with it, but for a tyto that is set-user-ID or [has capabilities](#at-443-and-623) |
-| macOS, NetBSD and OpenBSD | They run on |
-
-The next run in the directory is refused while one of them answers, and names their enclosures. `ps -axww | grep DIR` finds their
-PIDs, as each has the directory in its command line. End them by `kill`. One that is ending, or hangs before it listens, may be
-missed.
+The next run in the directory is refused while one of them still answers after 5 s, and names their enclosures. `ps -axww | grep
+DIR` finds their PIDs, as each has the directory in its command line. End them by `kill`. One that is ending, or hangs before it
+listens, may be missed.
 
 ### Stand-ins
 

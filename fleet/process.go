@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -38,21 +37,15 @@ type process struct {
 // spawn starts the process of an enclosure that has none running.
 func (f *Fleet) spawn(name string) (*process, error) {
 	p := &process{announced: make(chan struct{}), done: make(chan struct{})}
-	begun := make(chan error)
+	run, err := f.begin(name, p)
+	if err != nil {
+		return nil, err
+	}
 	go func() {
-		// Linux ends the child when the thread that started it ends, so that thread stays and waits for it.
-		runtime.LockOSThread()
-		run, err := f.begin(name, p)
-		begun <- err
-		if err == nil {
-			p.cmd.Wait() //nolint:errcheck // ProcessState says it
-		}
-		runtime.UnlockOSThread()
-		if err == nil {
-			f.finish(name, run, p)
-		}
+		p.cmd.Wait() //nolint:errcheck // ProcessState says it
+		f.finish(name, run, p)
 	}()
-	return p, <-begun
+	return p, nil
 }
 
 // begin gives the incarnation it started. It holds the lock throughout, so that a stop finds the process or keeps it from
@@ -67,8 +60,8 @@ func (f *Fleet) begin(name string, p *process) (int, error) {
 	if n.proc != nil && !n.proc.exited {
 		return 0, ErrNotExited
 	}
-	// A node that was killed leaves its socket, and tyto does not listen on one that is there. The record of a run before would
-	// pass for one of a run that writes none.
+	// A node that was killed leaves its socket, which tyto removes only where it can lock the directory, and that is locked here.
+	// The record of a run before would pass for one of a run that writes none.
 	for _, left := range []string{".sock", ".json"} {
 		if err := os.Remove(f.path(name, left)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return 0, &StartError{Enclosure: name, Err: err}
@@ -78,7 +71,7 @@ func (f *Fleet) begin(name string, p *process) (int, error) {
 	kind := f.cfg.Site.Kinds[enclosure.Kind]
 	args := []string{"serve", "--roost", f.cfg.Roost, "--platform", kind.Platform, "--accounts", f.cfg.Accounts,
 		"--addr", n.redfish, "--ipmi-addr", n.ipmi, "--admin-addr", n.Operator, "--deployment-id", f.cfg.Name + "/" + name,
-		"--inventory", f.path(name, ".json")}
+		"--inventory", f.path(name, ".json"), "--end-with-stdin"}
 	if kind.Bundle != "" {
 		args = append(args, "--bundle", kind.Bundle)
 	}
@@ -92,10 +85,15 @@ func (f *Fleet) begin(name string, p *process) (int, error) {
 		}
 	}
 	p.cmd.Env = append(p.cmd.Env, "TYTO_ADMIN_TOKEN="+n.Token)
-	p.cmd.SysProcAttr = childAttr()
+	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // the nodes are stopped in order, and not by a terminal's signals
 	p.cmd.WaitDelay = outputGrace
 	log, err := openLog(LogFile(f.cfg.Dir, name))
 	if err != nil {
+		return 0, &StartError{Enclosure: name, Err: err}
+	}
+	// Nothing is written to it. The system closes it with this process, however that ends, and the node then ends too.
+	if _, err := p.cmd.StdinPipe(); err != nil {
+		log.close()
 		return 0, &StartError{Enclosure: name, Err: err}
 	}
 	p.log = log

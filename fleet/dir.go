@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	leftGrace = 5 * time.Second        // for the nodes of a parliament that was killed to end, as they do on some systems
+	leftGrace = 5 * time.Second        // for the nodes of a parliament that was killed to end
 	leftEvery = 100 * time.Millisecond // between two looks at them
 )
 

@@ -313,5 +313,6 @@ so an act that waited when the step began may be done before the snapshot is tak
 
 ## Words
 
-The names in `status`, the keys and values of events and the reasons of refusals are those of parliament's operator API. The acts,
-machine keys and reasons of a node are tyto's.
+The names in `status`, the keys and values of events and the reasons of refusals are those of parliament's operator API. The acts
+and reasons of a node are tyto's, and its machine keys are
+[roost's](https://github.com/sineferro/roost/blob/main/docs/reference/keys.md).

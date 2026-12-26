@@ -18,8 +18,8 @@ up. A layer knows the one below it, and never the one above, nor who asks.
 **A length of time** is a text with units, as `20ms`, `30s` or `1m30s`, in what is asked, in what is answered and in files. It is
 ASCII, so a microsecond is `us`.
 
-**An instant** is in RFC 3339 with its offset from UTC. parliament and flightpath give UTC, and tyto may give the time of its
-computer's zone. So compare instants, and never their texts. What a BMC's clock shows has the offset that the BMC gives it.
+**An instant** is in RFC 3339 with its offset from UTC, and each layer gives it in UTC, with as many decimals of a second as it
+has. So compare instants, and never their texts. What a BMC's clock shows has the offset that the BMC gives it.
 
 **Words.** A *run* is one start of the program, until it ends. A *driver* is whoever calls the layer's operator API and has its
 token. A *change* is one thing that happened, with a number. An act is `POST` to a noun and a verb, and its name is that path with
@@ -53,7 +53,7 @@ In answers a word has one meaning wherever it is:
 A layer names each thing that can be watched, and its state and its changes have the same names. They stay for the length of a
 run, unless a driver moves the layer to something else.
 
-*They differ:* tyto's names are keys of its machine, as `host.power`, which another release or the act `level` may change.
+*They differ:* tyto's names are the keys that roost has for a machine, as `host.power`, and the act `level` may bring others.
 parliament's are those of the site file. A key of an enclosure's own goes through it unread, as the `enclosure` and `key` of an
 event, and `operator/READ` asks the node for more.
 
