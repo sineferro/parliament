@@ -2,7 +2,7 @@ module github.com/sineferro/parliament
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/bougou/go-ipmi v0.9.3
@@ -27,7 +27,7 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5 // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
