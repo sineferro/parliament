@@ -102,6 +102,18 @@ func (s *server) calls() []operator.Call {
 			Do: operator.Gives(s.status),
 		},
 		{
+			Method: "GET", Path: "/v0/site", ID: "site", Group: groupSite, Summary: "What the site is made of",
+			Text: "Gives [the structure of the site](../guides/operator.md#the-structure-of-the-site) by the names of its " +
+				"file, with every range and repeat written out and the widths that the roost has, and beside it the shared " +
+				"facts, as the status gives them. What nobody told is left out.\n\n" +
+				"The facts and `seq` are of one moment, so whoever goes on from there with `changes` misses nothing. An act " +
+				"changes the facts and never the structure: a plug that was moved is in `to` of its link in the facts. As in " +
+				"the status, a fact may have changed here up to the `lead` before its instant.\n\n" +
+				"Some facts change without an event: `drawn`, `unread` and `shares` of the feeds and buses, and `why` of a " +
+				"link that stays down.",
+			Do: operator.Gives(s.layout),
+		},
+		{
 			Method: "GET", Path: "/v0/clock", ID: "clock", Group: groupSite, Summary: "The site's time",
 			Text: "Gives the site's time and its scale.",
 			Do:   operator.Gives(func(context.Context, *struct{}) (Clock, error) { return s.clock(), nil }),

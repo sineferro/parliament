@@ -299,6 +299,64 @@ read.
 A refusal is `{"reason": "WORD"}`, with `enclosure` where one is the cause, and `enclosures` where more may be, by name
 and with a word for each. The reference has what each word says. Without the token every answer is 401, with no body.
 
+### The structure of the site
+
+`GET site` gives what the site is made of, by the keys of the [site file](../reference/site-file.md): `places`, `kinds`, `feeds`,
+`buses`, `loops`, `enclosures`, `links` and `networks`. Every range and repeat is written out, the widths that the file leaves to
+the roost are there, and a `need` or a `plane` that the file does not give is 1. Beside it are the shared facts, as `facts` of the
+status has them, and `run`, `seq` and `now`.
+
+So whoever has neither the site file nor the roost can ask what a feed is for. This is all that hangs on `whip-1` of
+[the example rack](../../examples/rack/README.md), at once or through something else:
+
+```
+curl -s -H "Authorization: Bearer $token" $api/v0/site > site.json
+jq -r '. as $site
+  | def takers: . as $from
+      | ($site.enclosures | to_entries[] | {key, value: .value.feeds}), ($site.buses | to_entries[])
+      | select(.value.from // [] | index($from));
+  def hangs: takers | ., (.key | hangs);
+  "whip-1" | [hangs] | unique[] | "\(.key) needs \(.value.need) of \(.value.from | join(", "))"' site.json
+```
+
+```
+busbar needs 1 of shelf-1, shelf-2
+leaf-1 needs 1 of busbar
+leaf-2 needs 1 of busbar
+shelf-1 needs 1 of whip-1
+spine-1 needs 1 of busbar
+spine-2 needs 1 of busbar
+sw-1 needs 1 of busbar
+sw-2 needs 1 of busbar
+tray-1 needs 1 of busbar
+tray-2 needs 1 of busbar
+tray-3 needs 1 of busbar
+tray-4 needs 1 of busbar
+```
+
+The busbar needs one of its two shelves. So without `whip-1` it is `shelf-1` alone that goes dark, and with both feeds off it is
+all.
+
+**The facts and `seq` are of one moment.** Whoever takes the site once and then reads `changes?after=` with that number has every
+event since. Within a `run` the structure stays as it is, and what an act changes is in the facts alone. If a plug was moved, its
+link has the port of the site file as `b`, and the one that the plug is in as `to` in the facts. These facts change without an
+event, so whoever wants them reads them again:
+
+- `drawn` and `unread` of a feed or a bus, and `shares` of a bus. That more is drawn than it can give is an event.
+- `why` of a link that stays down, as one that is out and whose end then loses its power too.
+
+Some things to know:
+
+- What nobody told is left out, and is not zero: a feed without `capacity` has none that is stated, and an enclosure without
+  `feeds` always has AC.
+- The ports are those of the `kinds`, as all enclosures of a kind have the same. The platform and the bundle are there too, the
+  bundle where the site file names it.
+- An enclosure with `in` has no `place`: it is where that one is.
+- `rail` is a text, as it may be `none`.
+- `attached` says that somebody else started a node, and `vm` that its host is a virtual machine. No address, file, login or token
+  is in the answer. `GET enclosures` has where the BMCs are.
+- What a kind says of the machine keys of its nodes, as `powered` or `load`, is not there: it is between parliament and the nodes.
+
 ### Acts of the nodes
 
 What goes wrong inside a machine is an act of tyto's operator API, and parliament hands those on, so whoever tests a tool needs no

@@ -42,6 +42,7 @@ In answers a word has one meaning wherever it is:
 | | |
 |---|---|
 | What is true now | `status`, `clock`. The state of tyto's machine is `machine` |
+| What it is made of | `site`, in parliament alone: what hangs on what, with the facts and the number of one moment |
 | What the BMCs' clocks show | `controller/clocks`. tyto gives a list. parliament gives `clocks`, each with its `enclosure` and how far it is `ahead`, beside its `now` |
 | Can this be trusted | `status`: `runValidity` in tyto, and else `valid`, `why` and `standIns`, with `accept` |
 | What changed since | `changes?after=`, answered with `changes`, `seq` and `whole`. In tyto it is `machine/changes` |
@@ -288,5 +289,7 @@ names.
 - A snapshot of a site is a file on parliament's own computer. A driver elsewhere can neither fetch it nor give it.
 - `powered` of an enclosure, and `failures` of a network that fails again for the same reason, are in the status and no change
   tells of them.
+- What is drawn from a feed or a bus, and by whom, and why a link is down that stays so, are in the status and the `site`, and no
+  change tells of them.
 - Nothing follows from a feed or a bus from which more is drawn than it can give. It is told of as `over`, and that is all.
 - No layer lets a driver mark an act, so that one given twice counts once.

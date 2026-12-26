@@ -194,6 +194,39 @@
         ],
         "type": "object"
       },
+      "Bus": {
+        "properties": {
+          "capacity": {
+            "description": "The watts that it can give.",
+            "type": "number"
+          },
+          "from": {
+            "description": "What gives it power: of a bus the enclosures, and of an enclosure the feeds and the buses.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "need": {
+            "description": "How many of these it takes.",
+            "type": "integer"
+          },
+          "place": {
+            "description": "The place that it is at.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The unit of that place.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "from",
+          "need"
+        ],
+        "type": "object"
+      },
       "BusAct": {
         "additionalProperties": false,
         "properties": {
@@ -893,6 +926,26 @@
         ],
         "type": "object"
       },
+      "Feed": {
+        "properties": {
+          "capacity": {
+            "description": "The watts that it can give.",
+            "type": "number"
+          },
+          "place": {
+            "description": "The place that it is at.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The unit of that place.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place"
+        ],
+        "type": "object"
+      },
       "FeedAct": {
         "additionalProperties": false,
         "properties": {
@@ -956,6 +1009,33 @@
         ],
         "type": "object"
       },
+      "Kind": {
+        "properties": {
+          "bundle": {
+            "description": "The bundle of that platform, where the site file names one.",
+            "type": "string"
+          },
+          "passes": {
+            "description": "Whether a switch passes traffic from one plane to another.",
+            "type": "boolean"
+          },
+          "platform": {
+            "description": "The platform that the nodes serve.",
+            "type": "string"
+          },
+          "ports": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Port"
+            },
+            "description": "The ports that each enclosure of the kind has, by name.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "platform"
+        ],
+        "type": "object"
+      },
       "LeakAct": {
         "additionalProperties": false,
         "properties": {
@@ -976,6 +1056,31 @@
         "required": [
           "place",
           "size"
+        ],
+        "type": "object"
+      },
+      "Link": {
+        "properties": {
+          "a": {
+            "description": "One end, as `enclosure/port`. It is the link's name.",
+            "type": "string"
+          },
+          "b": {
+            "description": "The other end by the site file. The facts have `to` where its plug is in another port.",
+            "type": "string"
+          },
+          "path": {
+            "description": "What the cable runs through. Without one its path has the name of the link.",
+            "type": "string"
+          },
+          "width": {
+            "description": "The width that both ports have with this cable in, where that is not their own.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "a",
+          "b"
         ],
         "type": "object"
       },
@@ -1074,6 +1179,29 @@
           "b",
           "path",
           "up"
+        ],
+        "type": "object"
+      },
+      "Loop": {
+        "properties": {
+          "place": {
+            "description": "The place that it is at.",
+            "type": "string"
+          },
+          "serves": {
+            "description": "The enclosures on it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unit": {
+            "description": "The unit of that place.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place"
         ],
         "type": "object"
       },
@@ -1429,6 +1557,87 @@
         ],
         "type": "object"
       },
+      "Place": {
+        "properties": {
+          "in": {
+            "description": "The place that it is in. Without one it is at the top.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "A label, as `rack` or `hall`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "Port": {
+        "properties": {
+          "device": {
+            "description": "Of an adapter: the device that it is in the host's system.",
+            "type": "string"
+          },
+          "joins": {
+            "description": "What the port of a switch is meant for. That of an adapter has none.",
+            "enum": [
+              "hosts",
+              "switches",
+              "any"
+            ],
+            "type": "string"
+          },
+          "network": {
+            "description": "The network that it is of.",
+            "type": "string"
+          },
+          "number": {
+            "description": "Its port number in InfiniBand, at the switch or at the `device`.",
+            "type": "integer"
+          },
+          "plane": {
+            "description": "Its plane in the network.",
+            "type": "integer"
+          },
+          "rail": {
+            "description": "Of an adapter: its rail, from `1`, or `none` for one meant to be in none.",
+            "type": "string"
+          },
+          "technology": {
+            "description": "That of its lanes, which is the network's or its own.",
+            "type": "string"
+          },
+          "width": {
+            "description": "The lanes that it has with a cable in.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width"
+        ],
+        "type": "object"
+      },
+      "Power": {
+        "properties": {
+          "from": {
+            "description": "What gives it power: of a bus the enclosures, and of an enclosure the feeds and the buses.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "need": {
+            "description": "How many of these it takes.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "need"
+        ],
+        "type": "object"
+      },
       "Reason": {
         "properties": {
           "address": {
@@ -1510,6 +1719,189 @@
         "required": [
           "now",
           "entries"
+        ],
+        "type": "object"
+      },
+      "Site": {
+        "properties": {
+          "buses": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Bus"
+            },
+            "description": "Power that enclosures feed, by name.",
+            "type": "object"
+          },
+          "enclosures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SiteEnclosure"
+            },
+            "description": "The enclosures, by name.",
+            "type": "object"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/Facts",
+            "description": "The shared facts and what follows from them, as the status has them."
+          },
+          "feeds": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Feed"
+            },
+            "description": "Power from outside the site, by name.",
+            "type": "object"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Kind"
+            },
+            "description": "What the enclosures are, by the name of the kind.",
+            "type": "object"
+          },
+          "links": {
+            "description": "The cables, in the order of the site file and of the facts.",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "type": "array"
+          },
+          "loops": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Loop"
+            },
+            "description": "Coolant that enclosures share, by name.",
+            "type": "object"
+          },
+          "networks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SiteNetwork"
+            },
+            "description": "What cables are meant to make, by name. The status has what runs inside.",
+            "type": "object"
+          },
+          "now": {
+            "description": "The site's time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "places": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Place"
+            },
+            "description": "The places, by name.",
+            "type": "object"
+          },
+          "run": {
+            "description": "The run that `seq` is of. Within one the facts alone change.",
+            "type": "string"
+          },
+          "seq": {
+            "description": "The number of the newest event in the facts, as an `after` for the changes.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "site": {
+            "description": "The site's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "run",
+          "now",
+          "seq",
+          "places",
+          "kinds",
+          "feeds",
+          "buses",
+          "loops",
+          "enclosures",
+          "links",
+          "networks",
+          "facts"
+        ],
+        "type": "object"
+      },
+      "SiteEnclosure": {
+        "properties": {
+          "attached": {
+            "description": "Whether somebody else started its node.",
+            "type": "boolean"
+          },
+          "feeds": {
+            "$ref": "#/components/schemas/Power",
+            "description": "What powers it. One without always has AC."
+          },
+          "group": {
+            "description": "The hosts whose rails share leaves, or the group of a switch in a dragonfly.",
+            "type": "string"
+          },
+          "in": {
+            "description": "The enclosure that it sits in, whose place is its own.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "One of `kinds`.",
+            "type": "string"
+          },
+          "level": {
+            "description": "Of a switch: 1 for a leaf, and more towards the core.",
+            "type": "integer"
+          },
+          "place": {
+            "description": "The place that it is at, but for one with `in`.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The unit of that place.",
+            "type": "integer"
+          },
+          "vm": {
+            "description": "Whether its host is a virtual machine.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SiteNetwork": {
+        "properties": {
+          "blocking": {
+            "description": "The blocking factor that it may have at most, as `2:1`.",
+            "type": "string"
+          },
+          "deviationAcceptedBy": {
+            "description": "Who has decided what the network is like, or why.",
+            "type": "string"
+          },
+          "rails": {
+            "description": "How many rails it is meant to have.",
+            "type": "integer"
+          },
+          "shape": {
+            "description": "What it is meant to be.",
+            "enum": [
+              "fat-tree",
+              "rail-only",
+              "dragonfly"
+            ],
+            "type": "string"
+          },
+          "technology": {
+            "description": "That of a lane.",
+            "type": "string"
+          },
+          "throughput": {
+            "description": "The worst-case throughput that it is to have at least, as `1/2`.",
+            "type": "string"
+          },
+          "tolerance": {
+            "$ref": "#/components/schemas/Tolerance",
+            "description": "How far off that it may be before a check fails."
+          }
+        },
+        "required": [
+          "technology"
         ],
         "type": "object"
       },
@@ -1736,6 +2128,23 @@
           "valid",
           "why"
         ],
+        "type": "object"
+      },
+      "Tolerance": {
+        "properties": {
+          "blocking": {
+            "description": "The blocking factor that is still taken.",
+            "type": "string"
+          },
+          "cables": {
+            "description": "How many cables may not fit the shape, and how many the rails.",
+            "type": "integer"
+          },
+          "throughput": {
+            "description": "The throughput that is still taken.",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Validity": {
@@ -4045,6 +4454,38 @@
           "Schedule"
         ],
         "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/site": {
+      "get": {
+        "description": "Gives [the structure of the site](../guides/operator.md#the-structure-of-the-site) by the names of its file, with every range and repeat written out and the widths that the roost has, and beside it the shared facts, as the status gives them. What nobody told is left out.\n\nThe facts and `seq` are of one moment, so whoever goes on from there with `changes` misses nothing. An act changes the facts and never the structure: a plug that was moved is in `to` of its link in the facts. As in the status, a fact may have changed here up to the `lead` before its instant.\n\nSome facts change without an event: `drawn`, `unread` and `shares` of the feeds and buses, and `why` of a link that stays down.",
+        "operationId": "site",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Site"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "What the site is made of",
+        "tags": [
+          "Site"
+        ]
       }
     },
     "/v0/snapshot": {

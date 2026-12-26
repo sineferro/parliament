@@ -19,6 +19,7 @@ import (
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/site"
 )
 
 const tytoReference = "https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json"
@@ -65,6 +66,9 @@ var names = map[reflect.Type]string{
 	reflect.TypeFor[Trust]():               "Validity",
 	reflect.TypeFor[bmc]():                 "BMC",
 	reflect.TypeFor[fabrics.Status]():      "Network",
+	reflect.TypeFor[layout]():              "Site",
+	reflect.TypeFor[placed]():              "SiteEnclosure",
+	reflect.TypeFor[fabric]():              "SiteNetwork",
 }
 
 // words is the texts that a member can be, or those that it is a list of, by its type and its name.
@@ -85,6 +89,8 @@ var words = map[string][]string{
 	"Network.phase":          {fabrics.Down, fabrics.Starting, fabrics.Up, fabrics.Failed},
 	"Fault.kind":             fabrics.Faults,
 	"MAC.role":               {"host", "bmc"},
+	"Port.joins":             {string(site.JoinsHosts), string(site.JoinsSwitches), string(site.JoinsAny)},
+	"SiteNetwork.shape":      {string(site.FatTree), string(site.RailOnly), string(site.Dragonfly)},
 	"Validity.why":           whys,
 	"Status.why":             whys,
 	"Doubted.doubts":         whys,

@@ -29,6 +29,7 @@ import (
 	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
 	"github.com/sineferro/parliament/timing"
 )
@@ -46,6 +47,7 @@ type Config struct {
 	Timing      *timing.Timing
 	Log         *events.Log
 	Site        *snapshot.Site
+	Plan        *site.Site // what the site's file says, which no act changes
 	Records     func() []fleet.Record
 	// BMCClocks asks the node of an enclosure for its controllers' clocks. It is for one that is attached.
 	BMCClocks func(ctx context.Context, enclosure string) ([]nodeapi.ControllerClock, error)
