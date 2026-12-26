@@ -123,8 +123,8 @@ func standIn() {
 	}
 }
 
-// announce does what tyto does once it listens, in its order. Like tyto in a directory that is locked, it cannot
-// listen on a socket that is there.
+// announce does what tyto does once it listens, in its order. Like tyto, it takes the place of a socket that a
+// killed node left.
 func announce(flags map[string]*string) {
 	bound := func(addr string, base int) string {
 		host, port, _ := net.SplitHostPort(addr)
@@ -134,6 +134,7 @@ func announce(flags map[string]*string) {
 		return net.JoinHostPort(host, port)
 	}
 	path := strings.TrimPrefix(*flags["admin-addr"], "unix:")
+	os.Remove(path)
 	if _, err := net.Listen("unix", path); err != nil {
 		fmt.Fprintln(os.Stderr, "cannot listen")
 		os.Exit(2)

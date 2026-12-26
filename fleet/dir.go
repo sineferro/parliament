@@ -37,21 +37,23 @@ func Claim(ctx context.Context, clk clock.Clock, path string) (*Dir, error) {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return nil, err
 	}
-	lock, err := os.Open(path)
+	fi, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
-	fi, err := lock.Stat()
-	if err == nil && fi.Mode().Perm()&0o077 != 0 {
-		err = fmt.Errorf("%s is %w: chmod 700", path, ErrOpenDir)
+	if fi.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s is %w: chmod 700", path, ErrOpenDir)
 	}
-	if err == nil {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) //nolint:gosec // a descriptor fits
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			err = fmt.Errorf("%w %s: stop it, or give another directory", ErrDirInUse, path)
-		} else if err != nil {
-			err = fmt.Errorf("%s cannot be locked: %w", path, err)
-		}
+	// A file, as each tyto locks the directory for a moment to make its socket there, and would wait a second in vain.
+	lock, err := os.OpenFile(filepath.Join(path, "lock"), os.O_RDONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) //nolint:gosec // a descriptor fits
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		err = fmt.Errorf("%w %s: stop it, or give another directory", ErrDirInUse, path)
+	} else if err != nil {
+		err = fmt.Errorf("%s cannot be locked: %w", path, err)
 	}
 	if err == nil {
 		err = waitForLeft(ctx, clk, path)

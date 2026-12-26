@@ -85,6 +85,7 @@ The run directory holds the nodes' secrets, so it is closed to others:
 | `kept` | With `--dir`: the facts, and what else the next `serve` [goes on](#after-parliament-ended) from |
 | `networks/NAME` | What a [network that runs inside](#networks-inside) keeps and writes |
 | `networks-kept` | What those of `kept` had, while or after another run [began anew](#after-parliament-ended) |
+| `lock` | Empty. Whoever holds a lock on it has the directory |
 | `site` | A link to the site file that the directory is of, where neither `--name` nor `--dir` was given |
 | `ENCLOSURE.log` | What the node says of itself, and `ENCLOSURE.log.1` what it said before, each up to 1 MiB |
 | `ENCLOSURE.json` | The node's own inventory |

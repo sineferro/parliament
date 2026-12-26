@@ -60,12 +60,9 @@ func (f *Fleet) begin(name string, p *process) (int, error) {
 	if n.proc != nil && !n.proc.exited {
 		return 0, ErrNotExited
 	}
-	// A node that was killed leaves its socket, which tyto removes only where it can lock the directory, and that is locked here.
 	// The record of a run before would pass for one of a run that writes none.
-	for _, left := range []string{".sock", ".json"} {
-		if err := os.Remove(f.path(name, left)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return 0, &StartError{Enclosure: name, Err: err}
-		}
+	if err := os.Remove(f.path(name, ".json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, &StartError{Enclosure: name, Err: err}
 	}
 	enclosure := f.cfg.Site.Enclosures[name]
 	kind := f.cfg.Site.Kinds[enclosure.Kind]

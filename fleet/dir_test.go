@@ -5,8 +5,10 @@ package fleet
 import (
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/sineferro/roost/clock"
@@ -71,6 +73,14 @@ func TestClaim(t *testing.T) {
 	}
 	if _, err := Claim(t.Context(), clock.Real(), path); !errors.Is(err, ErrDirInUse) {
 		t.Errorf("a second claim gave %v, want %v", err, ErrDirInUse)
+	}
+	d, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := syscall.Flock(int(d.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Errorf("a tyto cannot lock the directory as it starts there: %v", err)
 	}
 	first.Close()
 	second, err := Claim(t.Context(), clock.Real(), path)
