@@ -45,7 +45,8 @@ const (
 	siteKind   = "Site"
 )
 
-// The scales of a site, beside 0, at which it stands.
+// The scales of a site, beside 0, at which it stands. Above 60 the time that a request takes becomes seconds of site time, and
+// acts of one instant spread too far.
 const (
 	MinScale = 0.001
 	MaxScale = 60

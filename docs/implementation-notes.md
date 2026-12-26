@@ -25,6 +25,9 @@ in a schedule, for an instant that is another by then. `SetScale` waits for the 
 and either way all nodes are told together, for one instant. A node is told alone what it missed, and what somebody else changed
 on it. What is under way for one key is an errand. The comment of the package has the states that it goes through.
 
+A node has one state of AC, and one restore ends every loss. So it is never told of a feed, only whether it has AC, which `facts`
+works out over all of its feeds and buses.
+
 **Trap.** A key whose act was sent and not yet read is unseen, and nobody may judge it. A check that compares the last reading
 with the target at any moment tells of a difference that is none, and tells the node again.
 

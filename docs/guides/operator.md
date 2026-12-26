@@ -853,7 +853,7 @@ for n in $(seq 18); do
 done
 ```
 
-A machine's clock is the wall's, and it cannot be stopped or saved. So a site with one is refused, or refuses:
+A machine runs at the wall's pace, and no snapshot saves it. So a site with one is refused, or refuses:
 
 | | |
 |---|---|

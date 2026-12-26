@@ -58,6 +58,10 @@ go test -race $PKGS                          # where the change touches concurre
 - Comments are rare and say why, never how. Doc comments state the contract of an exported item.
 - Plain ASCII in code, comments and docs unless the character is test data. Lines at most 130 columns (tab width 4). Every `.go`
   file starts with `// SPDX-License-Identifier: BSD-3-Clause`.
+- Take facts from the sources of others, and no code, nor code generated from their definitions: parliament's own code is under
+  BSD-3-Clause alone. What needs such code belongs in flightpath, which is under Apache-2.0.
+- Exit codes are those of tyto: 0 to 5 mean the same in every command, and a command's own begin at 10. Each is in the command's
+  help.
 - The root holds `main.go` and the tests of the whole tree, and no other Go file.
 
 ## Test standards

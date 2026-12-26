@@ -21,6 +21,9 @@ ASCII, so a microsecond is `us`.
 **An instant** is in RFC 3339 with its offset from UTC, and each layer gives it in UTC, with as many decimals of a second as it
 has. So compare instants, and never their texts. What a BMC's clock shows has the offset that the BMC gives it.
 
+**Spelling.** Members are in camelCase, and fixed words in lower case with dashes. No call has a second name, and an act has no
+`at` of its own: `schedule/add` is the one way to have it done later.
+
 **Words.** A *run* is one start of the program, until it ends. A *driver* is whoever calls the layer's operator API and has its
 token. A *change* is one thing that happened, with a number. An act is `POST` to a noun and a verb, and its name is that path with
 dashes for slashes.
