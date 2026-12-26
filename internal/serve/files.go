@@ -96,20 +96,6 @@ func readSecret(path string, insecure bool) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-// closedAccounts gives the file of the accounts for the nodes, once it is seen to be closed. With insecure that is a closed copy
-// in dir, as tyto may refuse the file itself.
-func closedAccounts(file, dir string, insecure bool) (string, error) {
-	b, err := readSecret(file, insecure)
-	if err != nil || !insecure {
-		return file, err
-	}
-	copied := filepath.Join(dir, "accounts") // no enclosure's file is without a suffix
-	return copied, wholefile.Replace(copied, func(w io.Writer) error {
-		_, err := w.Write(b)
-		return err
-	})
-}
-
 // listen gives the address too, with the port that the system picked. One that is secured by TLS may be any but a socket.
 func listen(address string, secured bool) (net.Listener, string, error) {
 	path, ok := strings.CutPrefix(address, "unix:")

@@ -90,10 +90,12 @@ type Config struct {
 	Name     string // the site's: with an enclosure's it draws the identity of its node
 	Tyto     string // the program
 	Roost    string
-	Accounts string            // the file of the accounts of every node that is started
-	Dir      string            // the run directory, of this fleet alone; made where there is none
-	Tokens   map[string]string // the operator API's, of each attached enclosure
-	Logins   map[string]Login  // for the BMCs of attached enclosures, as far as they are known
+	Accounts string // the file of the accounts of every node that is started
+	// InsecureFiles has the nodes take that file though others than its owner can read it, which they refuse else.
+	InsecureFiles bool
+	Dir           string            // the run directory, of this fleet alone; made where there is none
+	Tokens        map[string]string // the operator API's, of each attached enclosure
+	Logins        map[string]Login  // for the BMCs of attached enclosures, as far as they are known
 	// Prefix gives each node an address of its own, in the order of their names, for Redfish at Port, over TCP, and IPMI at
 	// IPMIPort, over UDP. The first is the prefix's own address, or the one after it where that is the network's.
 	Prefix netip.Prefix

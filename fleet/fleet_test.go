@@ -109,6 +109,14 @@ func TestCommand(t *testing.T) {
 	}
 }
 
+func TestInsecureFiles(t *testing.T) {
+	r := newRig(t, "a")
+	r.cfg.InsecureFiles = true
+	if _, ps := r.up(); !slices.Contains(ps["a"].Args, "--insecure-files") {
+		t.Errorf("the node ran as %q, and refuses accounts that others can read", ps["a"].Args)
+	}
+}
+
 func TestAddresses(t *testing.T) {
 	type at struct{ redfish, ipmi string }
 	for _, tc := range []struct {

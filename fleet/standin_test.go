@@ -60,6 +60,7 @@ func standIn() {
 		flags[name] = fs.String(name, "", "")
 	}
 	ends := fs.Bool("end-with-stdin", false, "")
+	fs.Bool("insecure-files", false, "")
 	fs.Parse(os.Args[2:])
 	h := hello{Args: os.Args[1:], PID: os.Getpid(), Group: syscall.Getpgrp()}
 	_, h.Enclosure, _ = strings.Cut(*flags["deployment-id"], "/")

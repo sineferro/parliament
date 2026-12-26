@@ -622,28 +622,15 @@ func TestAPIToken(t *testing.T) {
 	}
 }
 
-// Whoever says so has files that others can read taken, and the nodes, which may refuse theirs, get a closed copy.
+// Whoever says so has files that others can read taken.
 func TestInsecureFiles(t *testing.T) {
-	dir, run := t.TempDir(), t.TempDir()
-	file := filepath.Join(dir, "open")
+	file := filepath.Join(t.TempDir(), "open")
 	os.WriteFile(file, []byte("a-token-of-the-test"), 0o604)
-	_, err := closedAccounts(file, run, false)
-	if !errors.Is(err, ErrOpen) || !strings.Contains(err.Error(), "--insecure-files") {
-		t.Errorf("open accounts give %v, want %v and the option", err, ErrOpen)
+	if _, err := readSecret(file, false); !errors.Is(err, ErrOpen) || !strings.Contains(err.Error(), "--insecure-files") {
+		t.Errorf("an open file gives %v, want %v and the option", err, ErrOpen)
 	}
-	if token, _, err := apiToken(file, run, true); token != "a-token-of-the-test" || err != nil {
+	if token, _, err := apiToken(file, t.TempDir(), true); token != "a-token-of-the-test" || err != nil {
 		t.Errorf("an open token is %q, %v", token, err)
-	}
-	copied, err := closedAccounts(file, run, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, err := readSecret(copied, false); string(b) != "a-token-of-the-test" || err != nil {
-		t.Errorf("the nodes get %q, %v", b, err)
-	}
-	os.Chmod(file, 0o600)
-	if same, err := closedAccounts(file, run, false); same != file || err != nil {
-		t.Errorf("closed accounts are given as %s, %v", same, err)
 	}
 }
 

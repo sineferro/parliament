@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -39,7 +38,7 @@ const (
 
 const restartPause = time.Second // so that a node which cannot stay up is not started without end at full speed
 
-// Config is a site to run. Fleet's Tokens and Logins come from AttachTokens, and its Log is Log.
+// Config is a site to run. Fleet's Tokens and Logins come from AttachTokens, and its InsecureFiles and Log are those here.
 type Config struct {
 	Fleet        fleet.Config
 	SiteFile     string // the whole path of the one file that the run directory is of, "" for any
@@ -139,13 +138,10 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		}
 	}
 	if cfg.Fleet.Accounts != "" {
-		given := cfg.Fleet.Accounts
-		if cfg.Fleet.Accounts, err = closedAccounts(given, cfg.Fleet.Dir, cfg.InsecureFiles); err != nil {
+		if _, err := readSecret(cfg.Fleet.Accounts, cfg.InsecureFiles); err != nil {
 			return err
 		}
-		if cfg.Fleet.Accounts != given {
-			defer os.Remove(cfg.Fleet.Accounts)
-		}
+		cfg.Fleet.InsecureFiles = cfg.InsecureFiles
 	}
 	of, err := snapshot.OfSite(cfg.Fleet.Site, cfg.Fleet.Name, cfg.Fleet.Accounts)
 	if err != nil {

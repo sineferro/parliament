@@ -69,6 +69,9 @@ func (f *Fleet) begin(name string, p *process) (int, error) {
 	args := []string{"serve", "--roost", f.cfg.Roost, "--platform", kind.Platform, "--accounts", f.cfg.Accounts,
 		"--addr", n.redfish, "--ipmi-addr", n.ipmi, "--admin-addr", n.Operator, "--deployment-id", f.cfg.Name + "/" + name,
 		"--inventory", f.path(name, ".json"), "--end-with-stdin"}
+	if f.cfg.InsecureFiles {
+		args = append(args, "--insecure-files")
+	}
 	if kind.Bundle != "" {
 		args = append(args, "--bundle", kind.Bundle)
 	}
