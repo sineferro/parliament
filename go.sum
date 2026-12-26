@@ -40,8 +40,8 @@ github.com/rogpeppe/go-internal v1.6.1/go.mod h1:xXDCJY+GAPziupqXw64V24skbSoqbTE
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
-github.com/sineferro/flightpath v0.1.0 h1:Vy/VofzLTOtclS/Xzi6kEJ7DTDf6LosXbOU+cDWX0Eo=
-github.com/sineferro/flightpath v0.1.0/go.mod h1:pLyPgSkKIv5DDn0a0rI+z8ya65Po2HicrTXOt1S3YoY=
+github.com/sineferro/flightpath v0.1.1 h1:YHUN5GPrxCii/hU3aomQ3FcRQuOGZ4+6rP943UhNtr8=
+github.com/sineferro/flightpath v0.1.1/go.mod h1:sSWYRcCljEuQ0VTDqeOSsqoyK9dtFWI7oGw3eU8wZM0=
 github.com/sineferro/roost v0.5.0 h1:6heBFK7cwUtdhPCYANES2QlIpLu3fTai9ghzuYrEdsk=
 github.com/sineferro/roost v0.5.0/go.mod h1:K3qwo1yH1eJe+zB4b9rm/D/OO1abuF6Wt/zPvPL7kMQ=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=

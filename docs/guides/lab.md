@@ -28,7 +28,7 @@ or nerdctl fetches them when a lab starts. It has the program `parliament` too: 
 needs BuildKit, and no clone. `release` is the tag of the release that your program is of:
 
 ```sh
-release=v0.1.0
+release=v0.2.0
 docker build --build-context parliament=docker-image://ghcr.io/sineferro/parliament:$release --target guest \
   -f images/Dockerfile -t ghcr.io/sineferro/parliament-guest:$release https://github.com/sineferro/parliament.git#$release
 ```
@@ -513,7 +513,7 @@ You then owe them the source of the programs under the GPL, above all QEMU. For 
 by the release's tag with `-source` after it. There is no `latest-source`:
 
 ```sh
-docker create --name source ghcr.io/sineferro/parliament:v0.1.0-source none
+docker create --name source ghcr.io/sineferro/parliament:v0.2.0-source none
 docker cp source:/source . && docker rm source
 ```
 
