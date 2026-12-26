@@ -4,10 +4,11 @@
 # it at the commit that the package names, and with what those fetch. Whoever gives the image to others has to give these too, as
 # many are under the GPL.
 # Usage: scripts/alpine-sources.sh DIRECTORY RELEASE < INSTALLED, as 3.25, and the image's /lib/apk/db/installed
-# It needs curl and tar.
+# Alpine's files are from its mirror at GitHub, as its own server refuses GitHub's runners.
+# It needs curl, git and tar.
 set -euo pipefail
 release=$2
-aports=https://gitlab.alpinelinux.org/alpine/aports/-/archive
+aports=https://github.com/alpinelinux/aports.git
 mkdir -p "$1"
 cd "$1"
 get() { curl --silent --show-error --fail --location --retry 5 --retry-delay 5 --connect-timeout 30 --output "$1" "$2"; }
@@ -16,15 +17,18 @@ sources=$(sed -n 's/^\([oc]\):\([A-Za-z0-9._+-]*\)$/\1 \2/p' | awk '$1 == "o" { 
 [[ -n $sources ]] || { echo "alpine-sources.sh: no package is installed there" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+git init --quiet --bare "$work"
+git -C "$work" remote add origin "$aports"
 while read -r name commit; do
   if [[ ! -e $name/APKBUILD ]]; then
+    git -C "$work" fetch --quiet --depth 1 --filter=blob:none origin "$commit"
     for repository in main community; do
-      get "$work/aports" "$aports/$commit/aports.tar.gz?path=$repository/$name" || continue
+      [[ -n $(git -C "$work" ls-tree "$commit" "$repository/$name/APKBUILD") ]] || continue
       mkdir -p "$name"
-      # A path that is not there gives an archive without files
-      tar -xzf "$work/aports" --directory "$name" --strip-components 3
-      [[ ! -e $name/APKBUILD ]] || break
+      git -C "$work" archive "$commit" "$repository/$name" | tar -x --directory "$name" --strip-components 2
+      break
     done
+    [[ -e $name/APKBUILD ]] || { echo "alpine-sources.sh: Alpine has no $name at $commit" >&2; exit 1; }
   fi
   # The file is a program, so it is read and not run
   sums=$(awk '
