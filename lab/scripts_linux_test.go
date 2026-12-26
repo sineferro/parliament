@@ -159,24 +159,17 @@ func TestPowersOn(t *testing.T) {
 	}
 }
 
-// TestTwoSerialPorts has a machine have both ports that an installer may write to, and its console the one that the platform
-// says, by the order in which QEMU is given them.
-func TestTwoSerialPorts(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "env"), []byte("KVM=\n"), 0o600); err != nil {
-		t.Fatal(err)
+// TestLittleCodeIsKept has QEMU keep no more of the code that it made than the pod has room for, and all else as tyto gives it.
+func TestLittleCodeIsKept(t *testing.T) {
+	run := func(args ...string) (string, error) {
+		return stubbed(t, "lab-qemu", nil, map[string]string{"qemu-system-x86_64": `printf '%s\n' "$@"` + "\n"}, args...)
 	}
-	pc := []string{"-machine", "q35,accel=kvm:tcg", "-m", "1 2", "-serial", "chardev:con", "-S"}
-	const made = "-machine q35 -accel tcg,tb-size=256 -m 1 2 -serial chardev:con -S"
-	for want, args := range map[string][]string{
-		made + " -serial null\n":      pc,
-		"-serial null " + made + "\n": append([]string{"-serial", "null"}, pc...), // for a platform whose console is ttyS1
-	} {
-		got, err := stubbed(t, "lab-qemu", map[string]string{"/etc/lab": dir},
-			map[string]string{"qemu-system-x86_64": "echo \"$*\"\n"}, args...)
-		if err != nil || got != want {
-			t.Errorf("got %q, %v, want %q", got, err, want)
-		}
+	got, err := run("-serial", "null", "-machine", "q35,accel=tcg", "-m", "1 2", "-S", "")
+	if want := "-serial\nnull\n-machine\nq35\n-accel\ntcg,tb-size=256\n-m\n1 2\n-S\n\n"; err != nil || got != want {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+	if got, err := run("-machine", "q35,accel=kvm:tcg", "-S"); err == nil || !strings.Contains(got, "lab-qemu: ") {
+		t.Errorf("it took a machine that it does not know: %q", got)
 	}
 }
 

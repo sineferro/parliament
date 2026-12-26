@@ -1,4 +1,10 @@
+{{if .Of.KVM -}}
+qemu: qemu-system-x86_64
+accelerator: kvm
+{{else -}}
 qemu: /usr/local/bin/lab-qemu
+accelerator: tcg
+{{end -}}
 code: /opt/qemu/share/qemu/edk2-x86_64-code.fd
 vars: /opt/qemu/share/qemu/edk2-i386-vars.fd
 directory: /data/vms/{{.Machine.Name}}
