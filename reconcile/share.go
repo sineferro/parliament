@@ -5,11 +5,9 @@ package reconcile
 import (
 	"math"
 	"strconv"
-	"time"
 
 	"github.com/sineferro/roost/platform/statekey"
 
-	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/nodeapi"
 )
 
@@ -34,12 +32,6 @@ func (k *Keeper) shareKey(enclosure string) string {
 	return ""
 }
 
-// stands says whether an order is still what its key should hold. A share is no fact with an instant, so how a node took one
-// stands for the next.
-func (k *Keeper) stands(enclosure string, o order) bool {
-	return o.key == k.shareKey(enclosure) || k.wants[enclosure][o.key] == o.target
-}
-
 // shareTarget is what a node should hold as its share, and whether that is near enough to what it does hold. It requires k.mu.
 func (k *Keeper) shareTarget(n *node) (t order, held bool) {
 	t.key = k.shareKey(n.enclosure)
@@ -56,34 +48,10 @@ func (k *Keeper) shareTarget(n *node) (t order, held bool) {
 	return t, !known || err == nil && near
 }
 
-// owedShare is the share that a node is to be told, where it is off and the node may take it. It requires k.mu.
-func (k *Keeper) owedShare(n *node) (t order, is bool) {
-	t, held := k.shareTarget(n)
-	return t, !held && !n.errand(t.key).over()
-}
-
-// shareOrder is what a node is to be told of its share after a read. It requires k.mu.
-func (k *Keeper) shareOrder(n *node, now time.Time) []order {
-	t, is := k.owedShare(n)
-	if is && n.errand(t.key).reply == saidDone {
-		n.errand(t.key).reply = stuck
-		k.log.Append(events.Event{At: now, Kind: events.Refused, Enclosure: n.enclosure, Key: t.key, Value: t.text})
-		is = false
-	}
-	if !is {
-		return nil
-	}
-	return []order{t}
-}
-
-// showShare adds the share to what is shown of a node. One that is on its way is no difference. It requires k.mu.
+// showShare adds the share to what is shown of a node. It requires k.mu.
 func (k *Keeper) showShare(n *node, e *Enclosure) {
-	t, held := k.shareTarget(n)
-	has := n.state[t.key].Text
+	has := n.state[k.shareKey(n.enclosure)].Text
 	if watts, err := strconv.ParseFloat(has, 64); err == nil && !math.IsNaN(watts) && !math.IsInf(watts, 0) { // JSON has neither
 		e.Share = &watts
-	}
-	if _, is := k.owedShare(n); n.known && !held && !is {
-		e.Differs = append(e.Differs, Difference{Key: t.key, Has: has, Wants: t.text, Refused: true})
 	}
 }

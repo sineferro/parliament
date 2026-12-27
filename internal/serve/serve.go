@@ -311,6 +311,9 @@ func logSize(s *site.Site) int {
 		if k.Share != "" {
 			things++
 		}
+		if e.Part != "" {
+			things += 2 // its serial number, at its own node and at that of what it sits in
+		}
 		if s.TellsPerst(name) {
 			things += 2 // a fact and a key
 		}

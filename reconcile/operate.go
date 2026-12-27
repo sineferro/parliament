@@ -3,6 +3,7 @@
 package reconcile
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
@@ -55,8 +56,8 @@ type HeldError struct{ Calls map[string]string }
 
 func (*HeldError) Error() string { return "reconcile: the site holds that itself" }
 
-// HeldByAnotherError is an act that would change what the enclosure holds that another sits in, as PERST. By enclosure it has the
-// one that holds it, and what that one does changes it.
+// HeldByAnotherError is an act that would change what another enclosure holds: PERST, which the one does that it sits in, or the
+// part that one is which sits in it. By enclosure it has the one that holds it, and what is done to that one changes it.
 type HeldByAnotherError struct{ By map[string]string }
 
 func (*HeldByAnotherError) Error() string { return "reconcile: another enclosure holds that" }
@@ -222,8 +223,8 @@ func (k *Keeper) takes(o Operator) error {
 	defer k.mu.Unlock()
 	calls, by := map[string]string{}, map[string]string{} // an act is of one of the two at most
 	for name := range named {
-		if outer := k.heldBy(name, o.Act, o.Body); outer != "" {
-			by[name] = outer
+		if other := cmp.Or(k.heldBy(name, o.Act, o.Body), k.inSlot(name, o.Act, o.Body)); other != "" {
+			by[name] = other
 		}
 		if call := k.callInstead(name, o.Act, o.Body); call != "" {
 			calls[name] = call

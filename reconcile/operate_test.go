@@ -136,6 +136,31 @@ func TestWhatTheSiteHolds(t *testing.T) {
 	}
 }
 
+// What another enclosure is in a slot is changed at that one.
+func TestWhoHoldsASlot(t *testing.T) {
+	run(t, slotted, func(r *rig) {
+		const card = `{"component":"card","serial":"X-1"}`
+		held := func(enclosure, act, body string) map[string]string {
+			by := new(HeldByAnotherError)
+			if err := r.k.takes(Operator{[]string{enclosure}, act, json.RawMessage(body)}); !errors.As(err, &by) && err != nil {
+				t.Errorf("%s = %v", body, err)
+			}
+			return by.By
+		}
+		for _, body := range []string{card, `{"component":"card","serial":"X-1","identity":{"mac.P1":"02:00:5E:00:20:02"}}`} {
+			r.want("who holds it: "+body, held("a", "machine-replace", body), map[string]string{"a": "b"})
+		}
+		none := map[string]string(nil)
+		r.want("another part", held("a", "machine-replace", `{"component":"nv0","serial":"X-1"}`), none)
+		r.want("the card itself", held("b", "machine-replace", `{"component":"board","serial":"X-1"}`), none)
+		r.want("taking it out", held("a", "machine-remove", `{"component":"card"}`), none)
+		r.want("what the node refuses", held("a", "machine-replace", `{"component":"card"}`), none)
+		r.b.Set("q:board.serial", nodeapi.Value{Validity: "unpowered"})
+		r.passes(3)
+		r.want("one that shows no number", held("a", "machine-replace", card), none)
+	})
+}
+
 func TestWrongOperator(t *testing.T) {
 	run(t, nil, func(r *rig) {
 		for _, c := range []struct {

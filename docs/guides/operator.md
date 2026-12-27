@@ -563,7 +563,16 @@ that holds it. It changes with the power of that one, as by the button of its ho
 {"reason":"held-by-another","heldBy":{"dpu-1":"server-1"}}
 ```
 
-As long as the fact is `unknown` nobody holds it, and the act is done. What the node then has is put right once that is known.
+The part of a server that such an enclosure [is](../reference/site-file.md#the-card-in-a-slot) is held the other way round:
+`machine-replace` of it at the server is `held-by-another`, by the card. Give the act to the card, and the server follows:
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/operator/machine-replace \
+  -d '{"enclosures": ["dpu-1"], "body": {"component": "board", "serial": "CARD-0002"}}'
+```
+
+As long as `perst` is `unknown`, or the card has shown no serial number, nobody holds it, and the act is done. What the node then
+has is put right once that is known.
 
 All else is allowed, as the loss of a feed that the site does not have. An act that is newer than parliament may change what the
 site holds all the same: that is put right, and is `reasserted`.
@@ -976,8 +985,9 @@ A node that refuses its share, as one whose tyto does not have the act or whose 
 ### What one enclosure does to another, and when
 
 Parliament reads each node ten times in a real second, and tells another what follows. So where one enclosure changes by itself,
-what hangs on it changes 0.1 to 0.25 s later in real time: a bus that falls with its shelf, a link, or
-[PERST](../reference/site-file.md#an-enclosure-in-another). In site time that is as many times more as the scale is: 1 to 2.5 s
+what hangs on it changes 0.1 to 0.25 s later in real time: a bus that falls with its shelf, a link,
+[PERST](../reference/site-file.md#an-enclosure-in-another), or [the card that a server
+lists](../reference/site-file.md#the-card-in-a-slot). In site time that is as many times more as the scale is: 1 to 2.5 s
 at a scale of 10. A tool that waits until a server is `Off`, and then does what an enclosure in it takes only in reset, is
 refused if it is faster than that. Have a test of such a step run at a scale of 1. An act on a shared fact has no such delay.
 

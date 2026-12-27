@@ -34,6 +34,18 @@ it. Such an act on a node is refused, with the call that changes the fact.
 its own, and may run on while the server is off. So it is a node, and what lies between the two is parliament's like all else
 between enclosures. The price is that the two change one after the other, and not at one instant.
 
+**The serial number of a card is what the card's own node says**, and the server is told it. The card is one thing, so the number
+has one owner. A number in the site file would be a third place to write it. What the server's capture has there is no fact of the
+site: it is of the unit that was captured, and every node draws its own in its place. So the card's wins, without a word, as a
+shared fact does over what a node began with, and an act that would change it at the server is refused with the name of who holds
+it.
+
+**It is read from the card's node that runs, and not worked out before a node starts.** The number is a draw of tyto's, or an
+operator's by now, and tyto has no call that gives one without a node. To draw it here too would be tyto's rule written twice. And
+a node takes it while it runs, by the act for a new part, so there is no order in which the two have to start, and one way covers
+the start, another card and a restart. The price is that the act is made for a new card: parliament states the part's other
+numbers as they were, and a virtual machine sees the device go and come back.
+
 **A question in GraphQL walks the graph that the facts are worked out by.** A second one beside it could say something else. The
 facts are copied for the first question after a change, and that copy serves all until the next. So no act waits for a question,
 and an answer is of one moment. Drawing on a feed changes the facts without an event, so it is the facts that say when a copy is

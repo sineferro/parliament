@@ -55,6 +55,9 @@ func (c *check) kind(k *site.Kind) {
 	if k.Perst != "" {
 		c.perst(k)
 	}
+	if k.Identity != "" && !c.shown(statekey.Serial(k.Identity)) {
+		c.add("identity", "it shows no serial number of %q, and it does of %s", k.Identity, some(c.numbered()))
+	}
 	c.components("leaks", k.Leaks)
 	c.components("flows", k.Flows)
 }
@@ -216,6 +219,16 @@ func (c *check) quantity(key statekey.Key) bool {
 	if _, is := c.hw.Components[part]; is {
 		return true
 	}
+	return c.shown(key)
+}
+
+// numbered is the components whose serial number is shown, which alone can be told to a node.
+func (c *check) numbered() []string {
+	return slices.DeleteFunc(sorted(c.hw.Components), func(name string) bool { return !c.shown(statekey.Serial(name)) })
+}
+
+// shown says whether a stated row of a controller names a key.
+func (c *check) shown(key statekey.Key) bool {
 	for _, s := range c.sets {
 		for _, row := range s.Stated {
 			if fixed, _, holed := strings.Cut(row.Source, "{"); row.Source == string(key) ||

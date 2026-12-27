@@ -15,7 +15,7 @@ apiVersion: parliament/v0
 kind: Site
 places: {r1: {kind: rack}}
 networks: {eth: {technology: Ethernet 25}}
-kinds: {tray: {platform: riser}, leaf: {platform: relay, ports: {p1: 1}, network: {p1: {of: eth, joins: any}}}}
+kinds: {tray: {platform: riser, identity: board}, leaf: {platform: relay, ports: {p1: 1}, network: {p1: {of: eth, joins: any}}}}
 feeds: {"f{1..2}": {at: r1}}
 enclosures:
   far: {kind: leaf, at: r1/3, feeds: {from: [f1, f2], need: 2}, attach: "[::1]:1", bmc: {redfish: "h:2", ipmi: "h:3"},
@@ -24,7 +24,7 @@ repeat:
   - for: {n: ["{1..2}"]}
     enclosures:
       "tray-{n}": {kind: tray, at: "r1/{n}", vm: "vm-{n}.yaml"}
-      "inner-{n}": {kind: tray, in: "tray-{n}"}
+      "inner-{n}": {kind: tray, in: "tray-{n}", part: "card{n}"}
 `
 
 // TestWriteOut has every member of an enclosure come back as it was, so a new one that is not written fails here.

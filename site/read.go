@@ -92,6 +92,7 @@ type fileKind struct {
 	Share         string              `yaml:"share"`
 	ReleasesPerst fileStates          `yaml:"releasesPerst"`
 	Perst         string              `yaml:"perst"`
+	Identity      string              `yaml:"identity"`
 	Leaks         []string            `yaml:"leaks"`
 	Flows         []string            `yaml:"flows"`
 	Ports         filePorts           `yaml:"ports"`
@@ -235,6 +236,7 @@ type fileEnclosure struct {
 	Kind   string     `yaml:"kind"`
 	At     string     `yaml:"at,omitempty"`
 	In     string     `yaml:"in,omitempty"`
+	Part   string     `yaml:"part,omitempty"`
 	Feeds  fileSource `yaml:"feeds,flow,omitempty"`
 	Level  *int       `yaml:"level,omitempty"`
 	Group  string     `yaml:"group,omitempty"`
@@ -392,6 +394,9 @@ func (b *builder) kinds(f *file) error {
 		if k := (Kind{Perst: row.Perst}); row.Perst != "" && k.PerstKey().Class() != statekey.SlotKey {
 			return broken(where+".perst", ErrForm, "%q is not a part and a choice of it, as slot.perst", row.Perst)
 		}
+		if row.Identity != "" && !statekey.IsName(row.Identity) {
+			return broken(where+".identity", ErrForm, "%q is no name of a component", row.Identity)
+		}
 		leaks, err := b.list(where+".leaks", row.Leaks, checkPart)
 		if err != nil {
 			return err
@@ -457,8 +462,8 @@ func (b *builder) kinds(f *file) error {
 		}
 		b.Kinds[name] = Kind{Left: Left{Feed: row.Feed == "", Widths: ports != nil && !told}, Platform: row.Platform,
 			Bundle: row.Bundle, Feed: row.Feed, Powered: States(row.Powered), Load: row.Load, Delivers: States(row.Delivers),
-			Share: row.Share, ReleasesPerst: States(row.ReleasesPerst), Perst: row.Perst, Leaks: leaks, Flows: flows,
-			Ports: ports, Ready: ready, Network: network, Passes: row.Passes}
+			Share: row.Share, ReleasesPerst: States(row.ReleasesPerst), Perst: row.Perst, Identity: row.Identity,
+			Leaks: leaks, Flows: flows, Ports: ports, Ready: ready, Network: network, Passes: row.Passes}
 	}
 	return nil
 }
@@ -533,7 +538,8 @@ func (b *builder) enclosures(f *file) error {
 	bmcs := map[string]string{}
 	for key, row := range sorted(f.Enclosures) {
 		where := b.where("enclosures." + key)
-		cols, err := b.align(where, key, row.At, row.Attach, row.VM, row.Group, row.BMC.Redfish, row.BMC.IPMI, row.In)
+		cols, err := b.align(where, key, row.At, row.Attach, row.VM, row.Group, row.BMC.Redfish, row.BMC.IPMI, row.In,
+			row.Part)
 		if err != nil {
 			return err
 		}
@@ -546,6 +552,10 @@ func (b *builder) enclosures(f *file) error {
 		switch {
 		case row.In != "" && row.At != "":
 			return broken(where+".at", ErrForm, "it is where %s is", row.In)
+		case row.Part != "" && row.In == "":
+			return broken(where+".part", ErrForm, "it is for one that is in another")
+		case row.Part != "" && b.Kinds[row.Kind].Identity == "":
+			return broken(where+".part", ErrForm, "kinds.%s has no identity", row.Kind)
 		case row.VM != "" && row.Attach != "":
 			return broken(where+".vm", ErrForm, "a node that is attached runs already")
 		case row.VM != "" && b.Scale != 1:
@@ -619,15 +629,16 @@ func (b *builder) enclosures(f *file) error {
 				settings[file] = name
 			}
 			b.powered[name] = where
-			b.Enclosures[name] = Enclosure{Kind: row.Kind, In: cols[7][i], At: at, From: slices.Clone(from), Need: need,
-				Attach: attach, BMC: bmc, VM: vm, Level: told(row.Level), Group: cols[4][i]}
+			b.Enclosures[name] = Enclosure{Kind: row.Kind, In: cols[7][i], Part: cols[8][i], At: at,
+				From: slices.Clone(from), Need: need, Attach: attach, BMC: bmc, VM: vm, Level: told(row.Level), Group: cols[4][i]}
 		}
 	}
 	return b.within(f)
 }
 
-// within gives each enclosure that sits in another the position of that one.
+// within gives each enclosure that sits in another the position of that one, and sees that no two are one part of it.
 func (b *builder) within(f *file) error {
+	parts := map[End]string{}
 	for key, row := range sorted(f.Enclosures) {
 		if row.In == "" {
 			continue
@@ -647,6 +658,17 @@ func (b *builder) within(f *file) error {
 				return broken(where, ErrForm, "%s is in %s itself", in, outer.In)
 			}
 			e := b.Enclosures[name]
+			if e.Part != "" {
+				at := b.where("enclosures."+key) + ".part"
+				if !statekey.IsName(e.Part) {
+					return broken(at, ErrForm, "%q is no name of a component", e.Part)
+				}
+				slot := End{Enclosure: in, Component: e.Part}
+				if other, is := parts[slot]; is {
+					return broken(at, ErrForm, "%s is %s of %s already", other, e.Part, in)
+				}
+				parts[slot] = name
+			}
 			e.At = outer.At
 			b.Enclosures[name] = e
 		}

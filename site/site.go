@@ -47,6 +47,7 @@ type Kind struct {
 	Share            string            // the signal that takes the watts which it gives to its buses
 	ReleasesPerst    States            // says that it lets go of PERST at its slots, none where nothing does
 	Perst            string            // its choice that says whether what it sits in holds it in reset, as slot.perst
+	Identity         string            // its component that stands for all of one that sits in another, by its serial number
 	Leaks            []string          // its leak detectors
 	Flows            []string          // its components that are ok only while coolant flows
 	Ports            map[string]int    // the width of each component that can end a link, with a cable in it
@@ -183,6 +184,7 @@ type Loop struct {
 type Enclosure struct {
 	Kind   string
 	In     string // the enclosure that it sits in, which has its position too and is in no other, "" for none
+	Part   string // the component of that one that it is, "" for not told
 	At     Position
 	From   []string
 	Need   int

@@ -14,6 +14,7 @@ import (
 
 	"github.com/sineferro/roost/format/roostdir"
 	"github.com/sineferro/roost/platform"
+	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/site"
 )
@@ -99,6 +100,7 @@ func (r *roost) complete(s *site.Site) error {
 		started[e.Kind] = started[e.Kind] || e.Attach == ""
 	}
 	var wrong []error
+	checks := map[string]check{} // by kind
 	for _, name := range sorted(s.Kinds) {
 		k, where := s.Kinds[name], "kinds."+name
 		if !slices.Contains(names, k.Platform) {
@@ -118,8 +120,16 @@ func (r *roost) complete(s *site.Site) error {
 			c.wrong = append(c.wrong, fmt.Errorf("%s.bundle: %w", where, p.bundle))
 		}
 		c.kind(&k)
-		s.Kinds[name] = k
+		s.Kinds[name], checks[name] = k, c
 		wrong = append(wrong, c.wrong...)
+	}
+	for _, name := range sorted(s.Enclosures) {
+		e := s.Enclosures[name]
+		kind := s.Enclosures[e.In].Kind
+		if c, is := checks[kind]; e.Part != "" && is && !c.shown(statekey.Serial(e.Part)) {
+			wrong = append(wrong, fmt.Errorf("enclosures.%s.part: %w: %s shows no serial number of %q, and it does of %s", name,
+				ErrOther, s.Kinds[kind].Platform, e.Part, some(c.numbered())))
+		}
 	}
 	return errors.Join(wrong...)
 }

@@ -259,7 +259,8 @@ func (s *server) calls() []operator.Call {
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
 				"site-holds": "The site does that itself, and no node was told. `enclosures` has the call to use.",
-				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power. " +
+				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power, or a card holds it " +
+					"at what it sits in, and changes it by the act on itself. " +
 					"`heldBy` has which holds it.",
 			}),
 			Do: operator.Act(s.operate, s.operateLater),
@@ -348,7 +349,8 @@ func (s *server) calls() []operator.Call {
 				"no-act": "There is no such act, it is none that can wait, or the tyto of the nodes of `enclosures` does not " +
 					"have it.",
 				"site-holds": "The site does that itself. `enclosures` has the call to use.",
-				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power. " +
+				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power, or a card holds it " +
+					"at what it sits in, and changes it by the act on itself. " +
 					"`heldBy` has which holds it.",
 			}),
 			Do: operator.Schedules(s.Timing.Now),

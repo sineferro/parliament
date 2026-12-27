@@ -71,8 +71,8 @@ const (
 var Kinds = map[string]string{
 	Fact: "A shared fact changed.",
 	Change: "A key of a node's machine changed that the site goes by: one that its kind in the site file names in `powered`, " +
-		"`load`, `delivers` or `share`, or that of its feed, of a port with a link or of a leak detector. No other key gives " +
-		"one. The read `machine-changes` of `operator` has all keys.",
+		"`load`, `delivers` or `share`, or that of its feed, of a port with a link, of a leak detector or of the serial " +
+		"number of a card in a server, at both. No other key gives one. The read `machine-changes` of `operator` has all keys.",
 	Reasserted:   "A node was not as it should be, and was told again.",
 	Late:         "A node did a shared act after its instant. The value is how much after, as `120ms`.",
 	Missed:       "A node gave no answer to a shared act or to a change of the scale.",

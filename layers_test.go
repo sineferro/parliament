@@ -42,7 +42,7 @@ var layers = map[string][]string{
 	"fleet":              {roost + "/clock", "internal/timeout", "site", "os/exec"},
 	"timing":             {roost + "/clock", "events", "internal/each", "nodeapi", "site"},
 	"reconcile": {"duration", "events", "facts", "internal/each", "internal/timeout", "nodeapi", "site", "timing",
-		roost + "/clock", roost + "/platform/statekey"},
+		roost + "/clock", roost + "/identity", roost + "/platform/statekey"},
 	"snapshot": {roost + "/clock", "events", "facts", "internal/each", "internal/wholefile", "nodeapi", "reconcile", "site",
 		"timing"},
 	"fabrics": {"events", "internal/secret", "internal/timeout", "reconcile", "site", "snapshot", "os/exec",
@@ -60,7 +60,7 @@ var layers = map[string][]string{
 	"internal/loopback": {},                                                          // for tests
 	"internal/realnode": {},                                                          // for tests
 	"nodeapi/fake":      {roost + "/clock", "nodeapi", roost + "/platform/statekey"}, // for tests
-	"nodeapi/nodetest":  {"nodeapi", "os/exec"},                                      // for tests
+	"nodeapi/nodetest":  {"nodeapi", "os/exec", roost + "/platform/statekey"},        // for tests
 	"internal/command": {roost + "/clock", "fabrics", "facts", "fleet", "internal/serve", "lab", "network", "platforms",
 		"scenario", "site", "net/http", "github.com/spf13/cobra", flightpath + "/program", flightpath + "/yamlfile"},
 	"internal/command/e2e": {},

@@ -25,6 +25,7 @@ const (
 	DarkCard     = "card-is-dark-without-power"  // it has a link at a card, whose carrier goes with the host's power
 	NoPosition   = "position-is-not-told"        // its node does not learn where it sits
 	NoPerst      = "reset-is-not-told"           // it sits in another or can be told of a reset, and nobody tells it
+	NoSerial     = "serial-is-not-told"          // it sits in another, which does not learn its serial number
 	ShortReset   = "short-reset-is-missed"       // it is told that, and not of a reset that ends between two reads of the other
 	OwnID        = "deployment-id-is-its-own"    // its node has a deployment id that no other shares
 	clockRefused = "clock-scale"                 // the key of Refused for a node that does not take the site's scale
@@ -46,6 +47,7 @@ func standIns(s *site.Site, inside Networks) map[string][]string {
 		add(e.Kind, NoDetectors, len(k.Leaks) == 0)
 		add(e.Kind, NoLoad, k.Load == "")
 		add(e.Kind, NoPerst, (e.In != "" || k.Perst != "") && !s.TellsPerst(name))
+		add(e.Kind, NoSerial, e.In != "" && e.Part == "")
 		add(e.Kind, ShortReset, s.TellsPerst(name))
 	}
 	for _, b := range s.Buses {

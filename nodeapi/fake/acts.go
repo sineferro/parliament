@@ -5,9 +5,12 @@ package fake
 import (
 	"encoding/json/v2"
 	"fmt"
+	"maps"
+	"net"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sineferro/roost/platform/statekey"
@@ -91,6 +94,11 @@ type (
 		Slot      string `json:"slot"`
 		Value     string `json:"value"`
 	}
+	replaceBody struct {
+		Component string            `json:"component"`
+		Serial    string            `json:"serial"`
+		Identity  map[string]string `json:"identity"`
+	}
 	levelBody struct {
 		Bundle string `json:"bundle"`
 	}
@@ -154,6 +162,8 @@ func (n *Node) act(a nodeapi.Act) (func() answer, answer) {
 		return shaped(a, func(b chooseBody) bool {
 			return b.Component != "" && b.Choice != "" && b.Slot != "" && b.Value != ""
 		}, n.choose)
+	case "machine-replace":
+		return shaped(a, func(b replaceBody) bool { return b.Component != "" && b.Serial != "" }, n.replace)
 	case Level:
 		return shaped(a, func(b levelBody) bool { return b.Bundle != "" }, func(levelBody) answer { n.newLife(); return done })
 	case "clock-advance":
@@ -259,6 +269,57 @@ func (n *Node) seat(component, act string) answer {
 	}
 	n.train(component)
 	return done
+}
+
+// replace puts another part in. What is not stated of it is made of the new serial number and of what the part of the start had,
+// and is that itself with the serial number of the start.
+func (n *Node) replace(b replaceBody) answer {
+	serial := statekey.Serial(b.Component).String()
+	first, is := n.cfg.Numbers[serial]
+	stated := map[string]string{}
+	for name, text := range b.Identity {
+		key := statekey.Quantity(b.Component + "." + name)
+		if _, has := n.cfg.Numbers[key.String()]; !has || !number(key, text) {
+			return invalid
+		}
+		stated[key.String()] = text
+	}
+	if !is {
+		return invalid
+	}
+	for _, key := range slices.Sorted(maps.Keys(n.cfg.Numbers)) {
+		part, kind, _ := statekey.Key(key).Identity()
+		if part != b.Component || kind == statekey.PartNumberKind {
+			continue
+		}
+		text, has := stated[key]
+		switch {
+		case kind == statekey.SerialKind:
+			text = b.Serial
+		case !has && b.Serial == first:
+			text = n.cfg.Numbers[key]
+		case !has:
+			text = b.Serial + " in place of " + n.cfg.Numbers[key]
+		}
+		n.put(key, nodeapi.Value{Text: text})
+	}
+	n.remove(faultKey(b.Component, statekey.FaultAbsent))
+	n.remove(faultKey(b.Component, statekey.FaultMisseat))
+	if own, linked := n.cfg.Links[b.Component]; linked {
+		n.setLink(b.Component, own)
+	}
+	n.seq++ // tyto counts one more than it lists
+	return done
+}
+
+// number says whether a text may be stated as a number of a part, which for one is in digits and for an address is no group's.
+func number(key statekey.Key, text string) bool {
+	_, kind, _ := key.Identity()
+	if kind == statekey.MACKind {
+		mac, err := net.ParseMAC(text)
+		return err == nil && mac[0]&1 == 0
+	}
+	return kind != statekey.SerialKind && kind != statekey.PartNumberKind && strings.ContainsAny(text, "0123456789")
 }
 
 // misshapen is a link that is neither a part's nor a port's.

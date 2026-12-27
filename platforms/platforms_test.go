@@ -188,6 +188,45 @@ func TestPerst(t *testing.T) {
 	}
 }
 
+// numbered is a roost whose platform tray shows the serial number of gpu0.
+func numbered(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(rackRoost)); err != nil {
+		t.Fatal(err)
+	}
+	set := filepath.Join(dir, "platforms/tray/controllers/bmc/L1.yaml")
+	text, err := os.ReadFile(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := "stated:\n  - {at: \"/redfish/v1/Systems/1/Processors/GPU_0#/SerialNumber\", source: \"q:gpu0.serial\"}\n"
+	os.WriteFile(set, []byte(strings.Replace(string(text), "stated:\n", row, 1)), 0o600)
+	return dir
+}
+
+func TestCards(t *testing.T) {
+	const outer = "o: {kind: k, at: r1}"
+	kinds := func(identity string) string {
+		return "k: {platform: tray}\nc: {platform: tray, identity: " + identity + "}\nfar: {platform: far, identity: x, feed: ac}"
+	}
+	for _, c := range []struct{ identity, inner, says string }{
+		{"gpu0", "i: {kind: c, in: o, part: gpu0}", ""},
+		{"gpu1", "i: {kind: c, in: o}",
+			`kinds.c.identity: not as the platform is: it shows no serial number of "gpu1", and it does of gpu0`},
+		{"nope", "i: {kind: c, in: o}", `kinds.c.identity: not as the platform is: it shows no serial number of "nope"`},
+		{"gpu0", `"i{1..2}": {kind: c, in: o, part: "gpu{0..1}"}`,
+			`enclosures.i2.part: not as the platform is: tray shows no serial number of "gpu1", and it does of gpu0`},
+		{"gpu0", "i: {kind: far, in: o, part: gpu1, attach: h:1}", "enclosures.i.part: "},
+		{"gpu0", "i: {kind: c, in: p, part: slot}\n  p: {kind: far, at: r1, attach: h:1}", ""},
+	} {
+		_, err := read(numbered(t), sited(kinds(c.identity), outer, "f: {kind: far, at: r1, attach: h:2}", c.inner))
+		if c.says == "" && err != nil || c.says != "" && (!errors.Is(err, ErrOther) || !strings.Contains(err.Error(), c.says)) {
+			t.Errorf("%s as %s gives %v, want %q", c.inner, c.identity, err, c.says)
+		}
+	}
+}
+
 func TestAPlatformWithoutAFeed(t *testing.T) {
 	for written, says := range map[string]string{
 		"":      "",

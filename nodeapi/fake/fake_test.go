@@ -54,6 +54,15 @@ func TestChoice(t *testing.T) {
 	nodetest.TakesChoice(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, cfg.Choice)
 }
 
+func TestReplacement(t *testing.T) {
+	cfg := tray()
+	cfg.Links["card"], cfg.Seats = 2, true
+	cfg.Numbers = map[string]string{"q:card.serial": "C-1", "q:card.part-number": "M-1", "q:card.mac.P1": "02:00:5E:00:20:01",
+		"q:card.guid.P1": "02005e0300002001"}
+	d := clock.NewDriven(epoch)
+	nodetest.TakesReplacement(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, "card", "P1")
+}
+
 type made struct {
 	*testing.T
 	*fake.Node

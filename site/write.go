@@ -54,7 +54,7 @@ func WriteOut(text []byte, platforms func(*Site) error, change func(name string,
 // row is the enclosure as a file has it.
 func (e *Enclosure) row() fileEnclosure {
 	r := fileEnclosure{Kind: e.Kind, At: e.At.Place, Group: e.Group, Attach: e.Attach,
-		BMC: fileBMC(e.BMC), VM: e.VM}
+		BMC: fileBMC(e.BMC), VM: e.VM, Part: e.Part}
 	if r.In = e.In; e.In != "" {
 		r.At = ""
 	} else if e.At.Unit != 0 {

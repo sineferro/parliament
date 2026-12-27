@@ -86,6 +86,7 @@ func (k *Keeper) State() State {
 				}
 			}
 			k.showShare(n, &e)
+			k.showAsides(n, &e)
 		}
 		_, e.NewRun = k.troubles.newRuns[name]
 		e.Powered = k.model.Powered(name)
