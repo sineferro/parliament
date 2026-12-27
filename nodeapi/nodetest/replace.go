@@ -5,15 +5,17 @@ package nodetest
 import (
 	"context"
 	"maps"
+	"slices"
 	"testing"
 
+	"github.com/sineferro/roost/identity"
 	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/nodeapi"
 )
 
 // CardPlatform is the platform of tyto's test roost whose Card shows its serial number, its part number, and a MAC address and a
-// GUID of its port CardPort.
+// GUID of its port CardPort, which is made from that.
 const (
 	CardPlatform = "integrity"
 	Card         = "nic1"
@@ -35,10 +37,10 @@ func TakesReplacement(t *testing.T, start Rig, part, port string) {
 		}
 		return all
 	}
-	replace := func(serial string, identity map[string]string) nodeapi.Act {
+	replace := func(serial string, stated map[string]string) nodeapi.Act {
 		body := map[string]any{"component": part, "serial": serial}
-		if identity != nil {
-			body["identity"] = identity
+		if stated != nil {
+			body["identity"] = stated
 		}
 		return nodeapi.Act{Name: "machine-replace", Body: body}
 	}
@@ -49,7 +51,7 @@ func TakesReplacement(t *testing.T, start Rig, part, port string) {
 	if n := len(all.Changes); n == 0 || all.Changes[n-1].Seq >= all.Seq {
 		r.Errorf("it lists every change that it counts by now, up to %d", all.Seq)
 	}
-	if is[serial] != "NEW-1" || is[model] != was[model] || is[mac] != was[mac] || is[guid] == was[guid] {
+	if is[serial] != "NEW-1" || is[model] != was[model] || is[mac] != was[mac] {
 		r.Errorf("with its MAC address stated %v became %v", was, is)
 	}
 	r.do(replace("NEW-2", nil))
@@ -68,16 +70,34 @@ func TakesReplacement(t *testing.T, start Rig, part, port string) {
 	if _, out := need(r, r.Node.Machine).State[statekey.Faulted(part, statekey.FaultAbsent).String()]; out {
 		r.Error("a part that was out is still out once it is replaced")
 	}
-	for what, identity := range map[string]map[string]string{
+	for what, stated := range map[string]map[string]string{
 		"a part number of blanks":   {"part-number": " "},
 		"its serial number twice":   {"serial": "NEW-4"},
 		"a number that it has not":  {"mac.none": was[mac]},
 		"a text that is no address": {"mac." + port: "N/A"},
 		"the address of a group":    {"mac." + port: "FF:FF:FF:FF:FF:FF"},
 	} {
-		r.refused(what, r.Node.Do(r.Context(), replace("NEW-4", identity)), 400, "invalid")
+		r.refused(what, r.Node.Do(r.Context(), replace("NEW-4", stated)), 400, "invalid")
 	}
-	other := nodeapi.Act{Name: "machine-replace", Body: map[string]string{"component": "none", "serial": "NEW-4"}}
-	r.refused("no such part", r.Node.Do(r.Context(), other), 400, "invalid")
+	none := nodeapi.Act{Name: "machine-replace", Body: map[string]string{"component": "none", "serial": "NEW-4"}}
+	r.refused("no such part", r.Node.Do(r.Context(), none), 400, "invalid")
 	r.holds(map[string]string{serial: "NEW-3"})
+}
+
+// GUIDFollows runs what becomes of a GUID that is made from the MAC address of its port, on a rig as TakesReplacement has it: it
+// is made from the one that is stated for the new part, and so stays with that.
+func GUIDFollows(t *testing.T, start Rig, part, port string) {
+	r := &rig{t, start}
+	mac, guid := statekey.MAC(part, port).String(), statekey.GUID(part, port).String()
+	was := need(r, r.Node.Machine).State
+	for serial, stated := range map[string]string{"NEW-1": was[mac].Text, "NEW-2": "02:00:5E:00:30:01"} {
+		r.do(nodeapi.Act{Name: "machine-replace", Body: map[string]any{"component": part, "serial": serial,
+			"identity": map[string]string{"mac." + port: stated}}})
+		is := need(r, r.Node.Machine).State
+		if made := identity.Digits(is[guid].Text); identity.Digits(is[mac].Text) != identity.Digits(stated) ||
+			!slices.Contains(identity.GUIDsOf(stated), made) ||
+			(made == identity.Digits(was[guid].Text)) != (stated == was[mac].Text) {
+			r.Errorf("with %s stated for %s the GUID %s became %s", stated, was[mac].Text, was[guid].Text, is[guid].Text)
+		}
+	}
 }

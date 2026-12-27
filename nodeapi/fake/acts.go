@@ -3,6 +3,7 @@
 package fake
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"fmt"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sineferro/roost/identity"
 	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/nodeapi"
@@ -277,7 +279,8 @@ func (n *Node) seat(component, act string) answer {
 }
 
 // replace puts another part in. Its part number stays where none is stated. What else is not stated of it is made of the new
-// serial number and of what the part of the start had, and is that itself with the serial number of the start.
+// serial number and of what the part of the start had, and is that itself with the serial number of the start. But the GUID of a
+// port that is made from its MAC address follows one that is stated.
 func (n *Node) replace(b replaceBody) answer {
 	serial := statekey.Serial(b.Component).String()
 	first, is := n.cfg.Numbers[serial]
@@ -293,7 +296,7 @@ func (n *Node) replace(b replaceBody) answer {
 		return invalid
 	}
 	for _, key := range slices.Sorted(maps.Keys(n.cfg.Numbers)) {
-		part, kind, _ := statekey.Key(key).Identity()
+		part, kind, port := statekey.Key(key).Identity()
 		text, has := stated[key]
 		if part != b.Component || kind == statekey.PartNumberKind && !has && b.Serial != first {
 			continue
@@ -305,6 +308,9 @@ func (n *Node) replace(b replaceBody) answer {
 			text = n.cfg.Numbers[key]
 		case !has:
 			text = b.Serial + " in place of " + n.cfg.Numbers[key]
+			if kind == statekey.PortGUIDKind {
+				text = cmp.Or(n.madeFrom(key, statekey.MAC(part, port), stated), text)
+			}
 		}
 		n.put(key, nodeapi.Value{Text: text})
 	}
@@ -315,6 +321,17 @@ func (n *Node) replace(b replaceBody) answer {
 	}
 	n.seq++ // tyto counts one more than it lists
 	return done
+}
+
+// madeFrom is the GUID of a new part's port that follows the MAC address stated for it, "" where none is or the GUID of the start
+// was not made from its own.
+func (n *Node) madeFrom(guid string, mac statekey.Key, stated map[string]string) string {
+	like, was, is := identity.Digits(n.cfg.Numbers[guid]), n.cfg.Numbers[mac.String()], identity.Digits(stated[mac.String()])
+	a, ok := identity.CardAddressIn(is, is)
+	if !ok || !slices.Contains(identity.GUIDsOf(was), like) {
+		return ""
+	}
+	return a.As(like)
 }
 
 // number says whether a text may be stated as a number of a part, which for one is in digits and for an address is no group's.

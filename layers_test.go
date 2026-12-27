@@ -57,10 +57,10 @@ var layers = map[string][]string{
 		flightpath + "/topology/routes", flightpath + "/topology/words"},
 	"internal/serve": {"api", "events", "fabrics", "facts", "fleet", "internal/secret", "internal/wholefile", "nodeapi",
 		"reconcile", "site", "snapshot", "timing", flightpath + "/program"},
-	"internal/loopback": {},                                                          // for tests
-	"internal/realnode": {},                                                          // for tests
-	"nodeapi/fake":      {roost + "/clock", "nodeapi", roost + "/platform/statekey"}, // for tests
-	"nodeapi/nodetest":  {"nodeapi", "os/exec", roost + "/platform/statekey"},        // for tests
+	"internal/loopback": {},                                                                               // for tests
+	"internal/realnode": {},                                                                               // for tests
+	"nodeapi/fake":      {roost + "/clock", "nodeapi", roost + "/identity", roost + "/platform/statekey"}, // for tests
+	"nodeapi/nodetest":  {"nodeapi", "os/exec", roost + "/identity", roost + "/platform/statekey"},        // for tests
 	"internal/command": {roost + "/clock", "fabrics", "facts", "fleet", "internal/serve", "lab", "network", "platforms",
 		"scenario", "site", "net/http", "github.com/spf13/cobra", flightpath + "/program", flightpath + "/yamlfile"},
 	"internal/command/e2e": {},
