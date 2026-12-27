@@ -288,7 +288,7 @@ be one part. Some cases to know:
 - **The part number** follows the card too, where the platforms of both have it: `q:nic1.part-number` at the server, and
   `q:board.part-number` at the card. To put in a card of another model, state it as you replace the card, with `"identity":
   {"part-number": "..."}` in the body of `machine-replace`. Where one of the two has none, the server shows what its own capture
-  has.
+  has. Any text of the card counts, also one such as `N/A`.
 - A part that somebody took out of the server by `machine-remove` is left alone until it is back.
 - A card that is pulled by `facts/enclosure` is without power, and the server still lists it.
 - If the node of the card is gone, or shows no serial number, the server keeps what it has.

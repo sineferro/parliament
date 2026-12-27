@@ -39,10 +39,10 @@ its own, and may run on while the server is off. So it is a node, and what lies 
 between enclosures. The price is that the two change one after the other, and not at one instant.
 
 **The serial number of a card is what the card's own node says**, and the server is told it. The card is one thing, so the number
-has one owner. A number in the site file would be a third place to write it. What the server's capture has there is no fact of the
-site: it is of the unit that was captured, and every node draws its own in its place. So the card's wins, without a word, as a
-shared fact does over what a node began with, and an act that would change it at the server is refused with the name of who holds
-it.
+has one owner. Its part number goes the same way, where both have one. A number in the site file would be a third place to write
+it. What the server's capture has there is no fact of the site: it is of the unit that was captured, and every node draws its own
+in its place. So the card's wins, without a word, as a shared fact does over what a node began with, and an act that would change
+it at the server is refused with the name of who holds it.
 
 **It is read from the card's node that runs, and not worked out before a node starts.** The number is a draw of tyto's, or an
 operator's by now, and tyto has no call that gives one without a node. To draw it here too would be tyto's rule written twice. And

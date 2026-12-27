@@ -229,6 +229,22 @@ func TestASlotThatIsNotTold(t *testing.T) {
 			})
 		})
 	}
+	t.Run("a part number that is refused", func(t *testing.T) {
+		run(t, func(r *rig, s *site.Site, a, b *fake.Config) {
+			slotted(r, s, a, b)
+			b.Numbers["q:board.part-number"] = "M-7"
+		}, func(r *rig) {
+			o := &odd{Node: r.a}
+			r.join("a", o, 2)
+			acts := o.acts
+			o.set(func(nodeapi.Act) (error, bool) { return &nodeapi.Refusal{Status: 400, Reason: "invalid"}, true })
+			r.do(r.b, "machine-replace", map[string]any{"component": "board", "serial": "B-1",
+				"identity": map[string]string{"part-number": "M-8"}})
+			r.passes(5)
+			r.want("acts", o.acts-acts, 1)
+			r.want("told", r.told(), []string{"refused a q:card.part-number=M-8"})
+		})
+	})
 	t.Run("no answer", func(t *testing.T) {
 		run(t, slotted, func(r *rig) {
 			o := &odd{Node: r.a, do: func(nodeapi.Act) (error, bool) { return nodeapi.ErrNoAnswer, true }}

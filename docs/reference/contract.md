@@ -153,9 +153,9 @@ done or taken back already is refused by another word than to take back one that
 | A node below refused the act | There is none below | 200, with `done` for each enclosure. If any of them does not have the act, it is 400 `no-act` for all, and none does it. For a shared fact there is a change, `refused` or `missed` |
 
 What a layer holds itself it does not let be changed below it. parliament refuses such an act as `site-holds`, and names the call
-to use. What one enclosure holds at another, as a server the reset of what sits in it, or a card the serial number that its server
-shows, no call of the site changes: such an act is `held-by-another`, and `heldBy` names the one that holds it. What is changed
-behind its back is put right, and told as `reasserted`.
+to use. What one enclosure holds at another, as a server the reset of what sits in it, or a card the serial number and the part
+number that its server shows, no call of the site changes: such an act is `held-by-another`, and `heldBy` names the one that holds
+it. What is changed behind its back is put right, and told as `reasserted`.
 
 ### Which cable do I pull
 
