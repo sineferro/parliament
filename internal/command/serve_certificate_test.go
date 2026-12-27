@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -105,20 +106,56 @@ func siteOfNone(t *testing.T, more ...string) []string {
 		"--dir", filepath.Join(dir, "run")}, more...)
 }
 
+// spoken is what a program says on its standard error, which a test may wait for while it runs.
+type spoken struct {
+	mu   sync.Mutex
+	all  strings.Builder
+	more chan struct{} // has room for one
+}
+
+func (s *spoken) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, err := s.all.Write(b)
+	select {
+	case s.more <- struct{}{}:
+	default:
+	}
+	return n, err
+}
+
+func (s *spoken) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.all.String()
+}
+
+func (s *spoken) await(t *testing.T, text string) {
+	t.Helper()
+	for over := time.After(time.Minute); !strings.Contains(s.String(), text); {
+		select {
+		case <-s.more:
+		case <-over:
+			t.Fatalf("it never said %q, but %q", text, s)
+		}
+	}
+}
+
 // secured is a site that serves with TLS at every address.
 type secured struct {
 	*testing.T
 	port, token string
 	ca          *issued
+	stderr      *spoken
 }
 
 func serveSecured(t *testing.T, ca *issued, more ...string) (s *secured, stop func() (stderr string)) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	first, ended := make(chan []byte, 1), make(chan program.Code, 1)
-	var stderr strings.Builder
+	stderr := &spoken{more: make(chan struct{}, 1)}
 	args := siteOfNone(t, append([]string{"--listen", "0.0.0.0:0"}, more...)...)
-	go func() { ended <- Run(ctx, args, writer(func(b []byte) { first <- bytes.Clone(b) }), &stderr) }()
+	go func() { ended <- Run(ctx, args, writer(func(b []byte) { first <- bytes.Clone(b) }), stderr) }()
 	stop = func() string { cancel(); ended <- <-ended; return stderr.String() }
 	t.Cleanup(func() { stop() })
 	var ready struct{ API, TokenFile string }
@@ -129,7 +166,7 @@ func serveSecured(t *testing.T, ca *issued, more ...string) (s *secured, stop fu
 		}
 	case code := <-ended:
 		ended <- code
-		t.Fatalf("it ended with %d, %s", code, &stderr)
+		t.Fatalf("it ended with %d, %s", code, stderr)
 	}
 	address, ok := strings.CutPrefix(ready.API, "https://")
 	_, port, err := net.SplitHostPort(address)
@@ -140,7 +177,7 @@ func serveSecured(t *testing.T, ca *issued, more ...string) (s *secured, stop fu
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &secured{t, port, strings.TrimSpace(string(token)), ca}, stop
+	return &secured{t, port, strings.TrimSpace(string(token)), ca, stderr}, stop
 }
 
 // ask gives the status of an answer to a client with a certificate, or nil for none, and the server's own certificate.
@@ -232,6 +269,7 @@ func TestRenewedCertificate(t *testing.T) {
 	if _, _, err := s.ask("https", s.token, client); err == nil {
 		t.Error("a client of the CA before is taken")
 	}
+	s.stderr.await(t, "client=127.0.0.1") // a site that ends before it says so gives its end as the reason
 	client = issue(t, other, x509.Certificate{})
 	serves("with another CA of clients", third)
 	said := strings.Split(strings.TrimSpace(stop()), "\n")
