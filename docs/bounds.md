@@ -99,11 +99,11 @@ status that `parliament report --status` takes.
 | A token | At least 16 characters | `serve.minToken` | Refused at the start |
 | The delay of a cable | 3600 s | `facts.MaxDelay` | Refused |
 
-On a site of 1200 enclosures and 2800 links the dearest questions known that are answered took a tenth of a second and some 20 MB
-each. Of the limits of a question only the operations and fragments, and the depth of fields, hold while the GraphQL library checks
-it against the schema. The dearest known there, made for it and all refused in the end: 50 s of one processor and 13 MB, for a
-variable whose type is lists within lists, 1000 deep, in 14 operations; and 610 MB and 0.3 s, for a fragment that names others that
-are not there. The check goes on when the client leaves.
+On a site of 1200 enclosures and 2800 links the dearest questions known that are answered took a tenth of a second and some 20
+MB each. Of the limits of a question only the operations and fragments, and the depth of fields, hold while the GraphQL library
+checks it against the schema. The dearest known there, made for it and all refused in the end: 50 s of one processor and 13 MB,
+for a variable whose type is lists within lists, 1000 deep, in 14 operations; and 610 MB and 0.3 s, for a fragment that names
+others that are not there. The check goes on when the client leaves.
 
 ## What a run keeps
 
