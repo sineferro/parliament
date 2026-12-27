@@ -9,7 +9,7 @@ a shelf's own is planned. Parliament starts or attaches to those nodes and makes
 each node's operator API. A tool under test talks to the nodes directly, never through parliament.
 
 This is early work: every format may change from one release to the next, but later releases read the snapshots and run
-directories of earlier ones. It needs tyto v0.11.0 or later.
+directories of earlier ones. It needs tyto v0.12.0 or later.
 
 A [release](https://github.com/sineferro/parliament/releases) has the program for Linux, macOS and FreeBSD, and
 [images](docs/guides/lab.md#get-the-images) for a lab. Or [build it](#build-and-test).
