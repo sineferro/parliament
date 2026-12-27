@@ -379,3 +379,25 @@ func TestAFeedNeedsWhatFeedsItsBus(t *testing.T) {
 	want(t, "that of the bus", k.needs(facts.Change{Enclosure: "a", Key: facts.KeyACBy + "feed-b"}), []string{"shelf"})
 	want(t, "that of the site's feed", k.needs(facts.Change{Enclosure: "a", Key: facts.KeyACBy + "feed-a"}), []string(nil))
 }
+
+// The return of a feed may reset what a node holds, so each feed is told before all else, whatever its key sorts after.
+func TestFeedsAreToldFirst(t *testing.T) {
+	keys := map[string]bool{"card.link-width": true, feedKey("feed-b"): true, "slot.perst": true, feedKey("feed-a"): true}
+	want := []string{feedKey("feed-a"), feedKey("feed-b"), "card.link-width", "slot.perst"}
+	if got := inOrder(keys); !slices.Equal(got, want) {
+		t.Errorf("the order is %v, want %v", got, want)
+	}
+}
+
+// Nothing of a node is judged while an act of any of its feeds is under way.
+func TestNothingIsJudgedWhileAFeedChanges(t *testing.T) {
+	for _, feed := range []string{"feed-a", "feed-b"} {
+		n := &node{errands: map[string]*errand{}, acKeys: []string{feedKey("feed-a"), feedKey("feed-b")}}
+		if n.unseen("card.link-width") {
+			t.Error("it is unseen though nothing is under way")
+		}
+		if n.errand(feedKey(feed)).flying = 1; !n.unseen("card.link-width") {
+			t.Errorf("it is seen while %s changes", feed)
+		}
+	}
+}

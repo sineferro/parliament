@@ -97,9 +97,10 @@ The inventory is a JSON list of every enclosure with its BMCs' addresses, login 
 schema](../reference/inventory.schema.json) has it. Tools read it, a scenario goes by it, and `flightpath nvlink --bmcs` takes it
 as it is. Of an attached one it has what [the user told](#nodes-that-run-already), and says what nobody did.
 
-`macs` of a BMC has the network cards that it shows, as tyto's own inventory gives them: the `role`, which is `host` for a card of
-the machine and `bmc` for one of the BMC itself, the `path` of its EthernetInterface in Redfish, and the `mac` as Redfish writes
-it, which may be in capitals. They are drawn from the site's name and the enclosure's, so they stay the same from run to run.
+`macs` of a BMC has the network cards that it shows, as tyto's own inventory gives them: the `role`, which is `host` for a card
+of the machine and `bmc` for one of the BMC itself, the `path` of its EthernetInterface in Redfish, and the `mac` as Redfish
+writes it, which may be in capitals. They are drawn from the site's name and the enclosure's, so they stay the same from run to
+run. A card that is replaced has another address, which only the BMC tells.
 
 ### Nodes that run already
 

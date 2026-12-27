@@ -112,8 +112,9 @@ type Keeper struct {
 	cabled  chan struct{}                // closed and replaced where Cables may be others
 
 	nodes    map[string]*node
-	last     map[string]*node // the last to join, whether or not it left
-	starting []*node          // Run has yet to follow them
+	last     map[string]*node  // the last to join, whether or not it left
+	firsts   map[string]string // by enclosure that is a part of another, the first serial number that it said
+	starting []*node           // Run has yet to follow them
 
 	gate    gate
 	waiting queue
@@ -144,7 +145,7 @@ func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clo
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
 		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}),
-		nodes: map[string]*node{}, last: map[string]*node{}, troubles: newTroubles(),
+		nodes: map[string]*node{}, last: map[string]*node{}, firsts: map[string]string{}, troubles: newTroubles(),
 		lines: lines{last: map[string]<-chan struct{}{}}}
 	k.gate.eased = sync.NewCond(&k.mu)
 	k.waiting.changed = func() {

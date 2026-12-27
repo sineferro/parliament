@@ -33,11 +33,10 @@ type occupant struct {
 // slot is what a node has yet to be told of a card of it, and was told.
 type slot struct {
 	// What tells the part apart beside its serial number, as the node's run began with it. A simulator that learns late whose
-	// card it has is no new card, so with the first number that it is told it is to keep these: the inventory has them, and so
-	// does a virtual machine that runs.
-	own   map[string]string
-	first string
-	held  string // the last number that it was told and had
+	// card it has is no new card, so with the number of the site's first card it is to keep these: the inventory has them, and
+	// so does a virtual machine that runs.
+	own  map[string]string
+	held string // the last number that it was told and had
 }
 
 // cardsOf is the cards of each enclosure, by part.
@@ -105,9 +104,9 @@ func (k *Keeper) cardAsides(n *node) []aside {
 		if serial == "" || s == nil || out {
 			continue
 		}
-		s.first = cmp.Or(s.first, serial)
+		k.firsts[c.inner] = cmp.Or(k.firsts[c.inner], serial)
 		body := replaceBody{Component: c.part, Serial: serial}
-		if serial == s.first {
+		if serial == k.firsts[c.inner] {
 			body.Identity = s.own
 		}
 		a := aside{order: order{key: c.shows, repair: s.held == serial}, held: n.state[c.shows].Text == serial}

@@ -104,12 +104,16 @@ func TestASlotWhoseCardIsOut(t *testing.T) {
 	})
 }
 
+// The first card is the one that the site began with, and not the one that is in as a node begins again.
 func TestASlotAndRestarts(t *testing.T) {
 	run(t, slotted, func(r *rig) {
 		r.a.Restart()
 		r.passes(3)
 		r.slot("a restarted", "B-1", true)
 		r.swap("B-2")
+		r.a.Restart()
+		r.passes(3)
+		r.slot("a restarted with another card", "B-2", false)
 		r.b.Restart() // which has the number of its start again
 		r.passes(3)
 		r.slot("b restarted", "B-1", true)
@@ -119,11 +123,11 @@ func TestASlotAndRestarts(t *testing.T) {
 		r.want("b", r.k.State().Enclosures["b"].State, Lost)
 		r.a.Restart()
 		r.passes(3)
-		r.slot("a restarted while b is lost", "B-3", true)
+		r.slot("a restarted while b is lost", "B-3", false)
 		r.k.Leave("b")
 		r.a.Restart()
 		r.passes(3)
-		r.slot("a restarted while b is gone", "B-3", true)
+		r.slot("a restarted while b is gone", "B-3", false)
 	})
 }
 
@@ -182,7 +186,7 @@ func TestASlotThatIsNotTold(t *testing.T) {
 				r.a.Restart()
 				o.set(nil)
 				r.passes(3)
-				r.slot("in its next run", "C-2", true)
+				r.slot("in its next run", "C-2", false)
 			})
 		})
 	}

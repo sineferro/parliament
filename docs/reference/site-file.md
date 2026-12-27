@@ -280,8 +280,11 @@ be one part. Some cases to know:
 - **Another card**: give `machine-replace` to the enclosure of the card, with its `identity` as the component. The server follows
   some [time after it](../guides/operator.md#what-one-enclosure-does-to-another-and-when). At the server's side the act is
   `held-by-another`.
-- **The other numbers of the part**, as its MAC addresses and GUIDs, stay those that the server began with, as the inventory and a
-  virtual machine have them. Another card brings others, and the first card that is put back has its own again.
+- **The other numbers of the part**, as its MAC addresses and GUIDs, stay those that the server began with, as the inventory and
+  a virtual machine have them. Another card brings others, and the first card that is put back has its own again. The first is
+  the one that was in as this run of `parliament` began, so give nodes that you attach with their first cards in. Any other card
+  has new ones each time that the server's node begins again. The inventory keeps the numbers of the start: after a swap, ask
+  the BMC.
 - **The part number** stays that of the server's capture, as tyto takes no other. Have both captures show the same.
 - A part that somebody took out of the server by `machine-remove` is left alone until it is back.
 - A card that is pulled by `facts/enclosure` is without power, and the server still lists it.
