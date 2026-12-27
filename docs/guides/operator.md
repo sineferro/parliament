@@ -460,7 +460,7 @@ every refusal of this API has. It is an addition to the form of GraphQL. The sta
 | Reason | |
 |---|---|
 | `too-deep` | It has fields within fields for more than 16 levels |
-| `too-much` | It visits more than 30000 parts of the site, has more than 1000 fields once its fragments are written out, or has more than 16 operations and fragments. A part counts each time that the question comes by it, so one that goes round over the cables grows fast. Each name in `unread` counts too, and each cable that `links(network:)` leaves out. With 16 colons or more, as of fields with other names, or with very long names, a visit counts for more than one |
+| `too-much` | It visits more than 30000 parts of the site, has more than 1000 fields once its fragments are written out, has more than 16 operations and fragments, or so many variables, spreads and lists that it would take long to check. A part counts each time that the question comes by it, so one that goes round over the cables grows fast. Each name in `unread` counts too, and each cable that `links(network:)` leaves out. With 16 colons or more, as of fields with other names, or with very long names, a visit counts for more than one |
 | `bad-question` | It is no GraphQL, or asks for what the schema does not have. `errors` says where and how |
 | `graphql-off` | Parliament was started with `--graphql=false` |
 

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"regexp"
 	"slices"
@@ -37,6 +38,8 @@ const (
 	// maxDefinitions is of operations and fragments. The library looks at what a fragment has again for each operation that comes
 	// to it, and only then counts anything.
 	maxDefinitions = 16
+	// maxName is of bytes, and longer than any name of the schema or of a client's making.
+	maxName = 255
 	// freeNames is how many colons a question has for nothing. Each may give a field another name, by which it is answered once
 	// more, at every part that has it. So with each so many of them a visit counts for one more. With the some 25 fields that a
 	// part has at most, no visit that is counted answers more than some 40, but for lists of names, whose names count as visits.
@@ -178,7 +181,7 @@ type asked struct{}
 // Ask answers a question, all of it of one moment, and gives the number of the newest event then. operation is the one to answer
 // of several, "" for the only one. Its errors are Mistakes, ErrDeep, ErrMuch and that of ctx, and any other is a fault here.
 func (g *Graph) Ask(ctx context.Context, text, operation string, variables map[string]any) (json.RawMessage, uint64, error) {
-	if definitions(text) > maxDefinitions {
+	if definitions(text) > maxDefinitions || dear(text, variables) {
 		return nil, 0, ErrMuch
 	}
 	ctx, refuse := context.WithCancelCause(ctx)
@@ -240,12 +243,49 @@ func definitions(text string) int {
 	return n
 }
 
+// dear is whether the library would take long to check a question, which nothing stops once it has begun, not even that the
+// client leaves. For each operation it looks at each use of a variable or a fragment and at each list, of a type too, and for
+// each of those at what is in the variables. It writes long names into the mistakes that it finds, again for each.
+func dear(text string, variables map[string]any) bool {
+	bare := aside.ReplaceAllString(text, " ")
+	for name := range names(bare) {
+		if len(name) > maxName {
+			return true
+		}
+	}
+	uses := strings.Count(bare, "$") + strings.Count(bare, "...")
+	looks := uses + strings.Count(bare, "[")
+	return looks*definitions(text) > maxFields ||
+		looks*values(variables)+uses*strings.Count(text, `"`)/2 > maxVisits
+}
+
+// values is how many values v is, with those within it.
+func values(v any) int {
+	n := 1
+	switch v := v.(type) {
+	case []any:
+		for _, in := range v {
+			n += values(in)
+		}
+	case map[string]any:
+		for _, in := range v {
+			n += values(in)
+		}
+	}
+	return n
+}
+
+// names is the names and the numbers of a text.
+func names(text string) iter.Seq[string] {
+	return strings.FieldsFuncSeq(text, func(r rune) bool {
+		return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}
+
 // weight is what a visit counts in a question.
 func weight(text string) int64 {
 	long := 0
-	for name := range strings.FieldsFuncSeq(text, func(r rune) bool {
-		return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	}) {
+	for name := range names(text) {
 		long += max(0, len(name)-usualName)
 	}
 	return 1 + int64(strings.Count(text, ":")/freeNames+long/freeLetters)
