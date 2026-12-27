@@ -314,8 +314,8 @@ func TestALinkIsOfTheNetworkOfItsAEnd(t *testing.T) {
 	}
 }
 
-// aside is what has no way back: a list by names, a choice of another edge, and what is a detail of one part.
-var aside = []string{"Enclosure.links", "Enclosure.bmcs", "BMC.macs", "Bus.shares", "Share.enclosure", "Link.why",
+// oneWay is what has no way back: a list by names, a choice of another edge, and what is a detail of one part.
+var oneWay = []string{"Enclosure.links", "Enclosure.bmcs", "BMC.macs", "Bus.shares", "Share.enclosure", "Link.why",
 	"Enclosure.inlets", "Inlet.from", "Network.tolerance"}
 
 func TestEveryFieldOfAPartIsAnEdgeThatIsTried(t *testing.T) {
@@ -332,7 +332,7 @@ func TestEveryFieldOfAPartIsAnEdgeThatIsTried(t *testing.T) {
 			}
 			field := name + "." + f.Name
 			tried := func(pair [2]string) bool { return slices.Contains(pair[:], field) }
-			if !slices.Contains(aside, field) && !slices.ContainsFunc(back, tried) {
+			if !slices.Contains(oneWay, field) && !slices.ContainsFunc(back, tried) {
 				t.Errorf("nothing leads back from %s", field)
 			}
 		}
@@ -426,6 +426,22 @@ func TestLimits(t *testing.T) {
 	for i := range 100 {
 		types += fmt.Sprintf("n%d: fields {name type {name}} ", i)
 	}
+	chain := func(definitions int) string {
+		all := "{enclosures {name ...F2}}"
+		for i := 2; i <= definitions; i++ {
+			all += fmt.Sprintf(" fragment F%d on Enclosure {name", i)
+			if i < definitions {
+				all += fmt.Sprintf(" ...F%d", i+1)
+			}
+			all += "}"
+		}
+		return all
+	}
+	var operations string
+	for i := range 200 {
+		operations += fmt.Sprintf("query q%d {...F}", i)
+	}
+	shared := "fragment F on Query {place(name: [" + strings.Repeat("$k ", 500) + "]) {name}}"
 	for _, c := range []struct {
 		name, question string
 		want           error
@@ -452,6 +468,10 @@ func TestLimits(t *testing.T) {
 			}
 			return all + "fragment F12 on Enclosure {name}"
 		}(), ErrMuch},
+		{"as many definitions as may be", chain(16), nil},
+		{"one more", chain(17), ErrMuch},
+		{"many operations", operations + shared, ErrMuch},
+		{"many without a name", strings.Repeat("{...F}", 200) + shared, ErrMuch},
 	} {
 		data, _, err := h.Ask(t.Context(), c.question, "", nil)
 		if !errors.Is(err, c.want) || (data == nil) != (c.want != nil) {
@@ -461,6 +481,65 @@ func TestLimits(t *testing.T) {
 			t.Errorf("%s: no answer after it", c.name)
 		}
 	}
+}
+
+// The library looks at a question again for each of its definitions, before any other limit counts.
+func TestDefinitionsAreCounted(t *testing.T) {
+	many := strings.Repeat("{x}", 40)
+	for _, c := range []struct {
+		name, question string
+		want           int
+	}{
+		{"none", "", 0},
+		{"of every sort", "{a} query b {c {d}} mutation {e} subscription {f} fragment g on H {i}", 5},
+		{"side by side", many, 40},
+		{"objects of a default", `query($a: T = {b: {c: 1}}, $d: [T] = [{b: 1} {b: 2}]) @e(f: {g: 1}) {h}`, 1},
+		{"objects of an argument", `{a(b: {c: {d: 1}}) @e(f: {g: 1}) {h}}`, 1},
+		{"braces in a text", `{a(b: "}{ \"}{ \\") {c}} {d}`, 2},
+		{"braces with escapes", `{a(b: "\u{41}\u{0001F600}") {c}} {d}`, 2},
+		{"braces in a comment", "{a #}{}{ \"\n} #\r{b}", 2},
+		{"braces in a block of text", `{a(b: """}{ " "" \""" }{""") {c}} {d}`, 2},
+		{"after an empty block", `"""""" query a {b} """""" query c {d}`, 2},
+		{"after a block that ends in a backslash", `"""\\""" """ query a {b} {c}`, 2},
+		{"between blocks", `""" """` + many + `""" """`, 40},
+		{"after a text that opens a block", `"a"""" """` + many + `""" """`, 40},
+		{"after a text that opens a block over lines", "\"a\"\"\n\"\"\"" + many, 40},
+		{"after a text with a carriage return", "\"\r\"\"\"\"\"" + many, 40},
+		{"between blocks with a quote in each", `""" " """` + many + `""" " """`, 40},
+		{"after a comment with quotes", "#\"\"\"\n" + many, 40},
+	} {
+		if got := definitions(c.question); got != c.want {
+			t.Errorf("%s: %d definitions, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// However a question is written, the library finds no more definitions in it than are counted. It names each operation without a
+// name beside another, and each fragment that nothing uses.
+func FuzzDefinitions(f *testing.F) {
+	for _, text := range []string{"{a} {b}", `"a"""" {x} """ """ {y} {z}`, "\"a\"\"\n\"\"\" {x} {y}", "\"\"\"\\\"\"\"\"\"\" {x} {y}",
+		`query($a: T = {b: "}{"}) {c} fragment F on T {d}`, "#\"\"\"\n{a} #{\r{b}", `"\u{41}\"" query {a} {b(c: "\uD83D\uDE00}{")}`,
+		`"" "" {x} {y}`, "\ufeff{a} {b}", "\"\r\"\"\"\"\"{a}{b}"} {
+		f.Add(text)
+	}
+	g := ofParts(f)
+	f.Fuzz(func(t *testing.T, text string) {
+		if len(text) > 500 {
+			return
+		}
+		n := definitions(text)
+		defer func() { _ = recover() }() // of a text that it cannot read
+		q, _ := g.question(text, func(error) {})
+		found := 0
+		for _, e := range g.schema.Exec(context.WithValue(t.Context(), asked{}, q), text, "", nil).Errors {
+			if e.Rule == "LoneAnonymousOperationRule" || e.Rule == "NoUnusedFragmentsRule" {
+				found++
+			}
+		}
+		if n < found {
+			t.Errorf("%q has %d definitions, and %d are counted", text, found, n)
+		}
+	})
 }
 
 // A visit is of a part, however little is asked of it, and colons make it count for more.
@@ -608,6 +687,15 @@ func TestAFaultIsNoAnswer(t *testing.T) {
 	}
 }
 
+func ofParts(t testing.TB) *Graph {
+	s, err := site.Read(strings.NewReader(all))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := facts.New(s)
+	return New(s, func() (*facts.Graph, uint64) { return m.Graph(), 1 }, func() []fleet.Record { return nil })
+}
+
 // Whatever is asked, there is an answer or an error, and an answer is JSON.
 func FuzzAsk(f *testing.F) {
 	for _, text := range []string{story, reads, around(2), around(5), "", "{", `"\70000000"`,
@@ -616,12 +704,7 @@ func FuzzAsk(f *testing.F) {
 		`"""text""" query {link(a: "tray-1/hca0") {why {cause}}}`} {
 		f.Add(text)
 	}
-	s, err := site.Read(strings.NewReader(all))
-	if err != nil {
-		f.Fatal(err)
-	}
-	m := facts.New(s)
-	g := New(s, func() (*facts.Graph, uint64) { return m.Graph(), 1 }, func() []fleet.Record { return nil })
+	g := ofParts(f)
 	f.Fuzz(func(t *testing.T, text string) {
 		data, _, err := g.Ask(t.Context(), text, "", map[string]any{"n": "whip"})
 		if (data == nil) == (err == nil) || data != nil && !json.Valid(data) {

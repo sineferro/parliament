@@ -29,7 +29,7 @@ var reasonTexts = map[string]string{
 	badQuestion: "The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.",
 	tooDeep:     "The question has fields within fields more than 16 deep.",
 	tooMuch: "The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or " +
-		"the question has more than 1000 fields. Ask for less at once.",
+		"the question has more than 1000 fields, or more than 16 operations and fragments. Ask for less at once.",
 
 	"no-act":    "The tyto of the nodes of `enclosures` has no such act, and no node was told of it.",
 	"no-answer": "The node did not answer.",

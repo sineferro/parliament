@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,9 @@ const (
 	maxVisits = 30_000
 	// maxFields is what a question names, with its fragments written out wherever they are used.
 	maxFields = 1000
+	// maxDefinitions is of operations and fragments. The library looks at what a fragment has again for each operation that comes
+	// to it, and only then counts anything.
+	maxDefinitions = 16
 	// freeNames is how many colons a question has for nothing. Each may give a field another name, by which it is answered once
 	// more, at every part that has it. So with each so many of them a visit counts for one more. With the some 25 fields that a
 	// part has at most, no visit that is counted answers more than some 40, but for lists of names, whose names count as visits.
@@ -173,6 +177,9 @@ type asked struct{}
 // Ask answers a question, all of it of one moment, and gives the number of the newest event then. operation is the one to answer
 // of several, "" for the only one. Its errors are Mistakes, ErrDeep, ErrMuch and that of ctx, and any other is a fault here.
 func (g *Graph) Ask(ctx context.Context, text, operation string, variables map[string]any) (json.RawMessage, uint64, error) {
+	if definitions(text) > maxDefinitions {
+		return nil, 0, ErrMuch
+	}
 	ctx, refuse := context.WithCancelCause(ctx)
 	defer refuse(nil)
 	q, seq := g.question(text, refuse)
@@ -209,6 +216,27 @@ func (g *Graph) question(text string, refuse context.CancelCauseFunc) (*question
 		})}
 	q.left.Store(maxVisits)
 	return q, seq
+}
+
+// aside is what of a question is not its structure: texts and comments. For the library a text that a quote follows at once opens
+// a block, whatever is in it.
+var aside = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"(?:"(?s:\\"""|.)*?(?:"""|\z))?|#[^\r\n]*`)
+
+// definitions is how many operations and fragments a question has: the braces that nothing is around.
+func definitions(text string) int {
+	n, depth := 0, 0
+	for _, r := range aside.ReplaceAllString(text, " ") {
+		switch r {
+		case '{', '(', '[':
+			if r == '{' && depth == 0 {
+				n++
+			}
+			depth++
+		case '}', ')', ']':
+			depth--
+		}
+	}
+	return n
 }
 
 // weight is what a visit counts in a question.

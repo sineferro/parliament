@@ -93,10 +93,17 @@ status that `parliament report --status` takes.
 | Fields within fields of a question | 16, one more than clients need to read the schema | `graph.maxDepth` | Refused, `too-deep`, without a part of an answer |
 | The parts of the site that a question visits, each as often as it comes by it | 30000. Each text of a list, as of `unread`, is one, and so is each cable that `links(network:)` leaves out. With each 16 colons in the question, by which fields can have other names, a visit counts for one more, and with each 64 letters of its names beyond the first 20 of each | `graph.maxVisits`, `graph.freeNames`, `graph.freeLetters`, `graph.usualName` | Refused, `too-much`, as soon as it has counted so many |
 | The fields of a question, with its fragments written out | 1000 | `graph.maxFields` | Refused, `too-much` |
+| The operations and fragments of a question | 16 in all | `graph.maxDefinitions` | Refused, `too-much`, before anything else is looked at |
 | The mistakes of a question that are told | 10 | `graph.maxTold` | The others are left out |
 | Requests under way when the site ends | 2 s | `api.grace` | They are cut off |
 | A token | At least 16 characters | `serve.minToken` | Refused at the start |
 | The delay of a cable | 3600 s | `facts.MaxDelay` | Refused |
+
+On a site of 1200 enclosures and 2800 links the dearest questions known that are answered took a tenth of a second and some 20 MB
+each. Of the limits of a question only the operations and fragments, and the depth of fields, hold while the GraphQL library checks
+it against the schema. The dearest known there, made for it and all refused in the end: 50 s of one processor and 13 MB, for a
+variable whose type is lists within lists, 1000 deep, in 14 operations; and 610 MB and 0.3 s, for a fragment that names others that
+are not there. The check goes on when the client leaves.
 
 ## What a run keeps
 
