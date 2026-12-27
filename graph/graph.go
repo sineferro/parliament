@@ -176,7 +176,7 @@ func (g *Graph) Ask(ctx context.Context, text, operation string, variables map[s
 	ctx, refuse := context.WithCancelCause(ctx)
 	defer refuse(nil)
 	q, seq := g.question(text, refuse)
-	answer := g.schema.Exec(context.WithValue(ctx, asked{}, q), text, operation, variables)
+	answer := g.exec(context.WithValue(ctx, asked{}, q), text, operation, variables)
 	if err := context.Cause(ctx); err != nil {
 		return nil, 0, err
 	}
@@ -184,6 +184,17 @@ func (g *Graph) Ask(ctx context.Context, text, operation string, variables map[s
 		return nil, 0, err
 	}
 	return answer.Data, seq, nil
+}
+
+// exec has the library answer. It panics for some texts that are no GraphQL, as one with an escape that Go does not know. A panic
+// of a type here does not come this way: quiet takes it.
+func (g *Graph) exec(ctx context.Context, text, operation string, variables map[string]any) (answer *graphql.Response) {
+	defer func() {
+		if recover() != nil {
+			answer = &graphql.Response{Errors: []*wrong.QueryError{wrong.Errorf("the question cannot be read")}}
+		}
+	}()
+	return g.schema.Exec(ctx, text, operation, variables)
 }
 
 func (g *Graph) question(text string, refuse context.CancelCauseFunc) (*question, uint64) {

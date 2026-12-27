@@ -567,6 +567,7 @@ func TestMistakes(t *testing.T) {
 	}{
 		{"no GraphQL", "{", "", nil, "syntax error", 1},
 		{"nothing", "", "", nil, "", 1},
+		{"a text with an escape that is none", `"\70000000"`, "", nil, "cannot be read", 1},
 		{"no such field", "{enclosures {token}}", "", nil, `Cannot query field "token"`, 1},
 		{"a change", `mutation {feed(name: "whip-1") {on}}`, "", nil, "mutation", 1},
 		{"a subscription", `subscription {feeds {on}}`, "", nil, "", 1},
@@ -609,7 +610,7 @@ func TestAFaultIsNoAnswer(t *testing.T) {
 
 // Whatever is asked, there is an answer or an error, and an answer is JSON.
 func FuzzAsk(f *testing.F) {
-	for _, text := range []string{story, reads, around(2), around(5), "", "{",
+	for _, text := range []string{story, reads, around(2), around(5), "", "{", `"\70000000"`,
 		`{enclosures {...F}} fragment F on Enclosure {in {...F}}`,
 		`query a($n: String = "whip-1") {feed(name: $n) @include(if: true) {on}}`, `mutation {x}`, `{a: feeds {b: on c: on}}`,
 		`"""text""" query {link(a: "tray-1/hca0") {why {cause}}}`} {
