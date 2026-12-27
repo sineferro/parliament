@@ -252,11 +252,10 @@ slots: {1: {vfio-user: /cards, part: card1, control: true}}
 
 - **The program listens at a second socket for this**, which is `/cards/r1-tray-01.control` for the device at `/cards/r1-tray-01`.
   Start it so. A device that is not told gets no connection.
-- **It needs `part`**, whose numbers these are, and v0.14.0 of tyto or later. The images of this release have tyto v0.13.0, which
-  refuses the key. For a newer one, [build the images](#or-build-them) with `--build-arg TYTO=TAG`, and put their tag into
-  [`images`](#the-lab-file).
+- **It needs `part`**, whose numbers these are, and v0.14.0 of tyto or later, which the images of this release have.
+- **The program has to take the call**: [cuckoo](https://github.com/sineferro/cuckoo) v0.3.0 or later, or another that does.
 
-[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.13.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
+[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.14.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
 
 ## In a cluster
 

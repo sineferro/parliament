@@ -35,7 +35,7 @@ whole paths. Without them these tests are skipped, which `make test` and `make c
 alone they fail. `make real` runs all tests with them, one package at a time:
 
 ```sh
-git clone --depth 1 --branch v0.13.0 https://github.com/sineferro/tyto ../tyto
+git clone --depth 1 --branch v0.14.0 https://github.com/sineferro/tyto ../tyto
 go build -C ../tyto -o ../bin/tyto .
 make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath ../tyto/testing/roost)"
 ```

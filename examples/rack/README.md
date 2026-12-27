@@ -14,7 +14,7 @@ machine:
 You need Go 1.27, git, curl and jq, on Linux, macOS or a BSD. In an empty directory:
 
 ```sh
-GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.13.0
+GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.14.0
 for name in flightpath parliament; do git clone --depth 1 https://github.com/sineferro/$name; done
 go build -C parliament -o ../bin/ .
 (umask 077; echo 'admin:example-password-1:Administrator' > accounts)
