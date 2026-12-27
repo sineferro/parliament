@@ -95,6 +95,15 @@ func (k *Keeper) State() State {
 	return s
 }
 
+// Graph is the shared facts now, and the number of the newest event that they have. It is one for all who ask while no fact
+// changes, and nobody changes it.
+func (k *Keeper) Graph() (g *facts.Graph, last uint64) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.settleReadings()
+	return k.model.Graph(), k.log.Last()
+}
+
 // Nodes is the nodes that were read and answer, and the state of each that did not. An enclosure without a node is in neither.
 func (k *Keeper) Nodes() (nodes map[string]nodeapi.Node, not map[string]string) {
 	k.mu.Lock()

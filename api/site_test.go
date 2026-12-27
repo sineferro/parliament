@@ -350,10 +350,15 @@ func follow(f facts.State, e events.Event) {
 func TestSiteIsOfOneInstant(t *testing.T) {
 	r := newRig(t)
 	of := &server{Config: r.cfg, site: r.ctx}
-	read := func() (uint64, facts.State) {
+	ofOneInstant(r, func() (uint64, facts.State) {
 		is, _ := of.layout(r.ctx, nil) // by itself, as a request would leave most of the time between two reads to others
 		return is.Seq, evented(is.Facts)
-	}
+	})
+}
+
+// ofOneInstant holds what is read while acts are done to the changes after the number that is read with it.
+func ofOneInstant(r *rig, read func() (uint64, facts.State)) {
+	t := r.T
 	const readers, enough = 4, 30 // the acts go on until each reader has had so many answers between them
 	var wg, begun sync.WaitGroup
 	var reading atomic.Int32

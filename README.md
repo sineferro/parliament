@@ -60,6 +60,7 @@ parliament lab compose|kustomize    write what runs a site with virtual machines
   decisions](docs/design-decisions.md), [how it works, and why this way](docs/implementation-notes.md).
 - References: [commands](docs/reference/cli.md), [exit codes](docs/reference/exit-codes.md),
   [the site file](docs/reference/site-file.md), [the operator API](docs/reference/operator-api.json) as OpenAPI,
+  [what it can be asked in GraphQL](docs/reference/schema.graphql),
   [the inventory](docs/reference/inventory.schema.json), [what a driver can rely on](docs/reference/contract.md),
   [glossary](docs/reference/glossary.md).
 - Networks: [flightpath](https://github.com/sineferro/flightpath), whose packages work out the figures and run the networks

@@ -41,13 +41,20 @@ type object = map[string]any
 func reference() object { return new(server).api().Document().(object) }
 
 func (s *server) api() *operator.API {
-	return operator.New(operator.Config{
+	a := operator.New(operator.Config{
 		Info:   huma.Info{Title: "parliament operator API", Version: "v0", Description: aboutAPI},
 		Token:  "The token of the file that `serve` names as `tokenFile`.",
 		Groups: groups, Calls: s.calls(), Names: names, As: lengths, Words: words, Mend: mend(),
 		Refusal: refusal{}, Refuse: s.refuse,
 		Write: func(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) },
 	})
+	question := a.Document().(object)["paths"].(object)[graphqlPath].(object)["post"].(object)
+	for _, response := range question["responses"].(object) {
+		if content, is := response.(object)["content"].(object); is {
+			content[graphqlType] = content[jsonType]
+		}
+	}
+	return a
 }
 
 // lengths are the types that JSON has as an operator.Duration.

@@ -98,7 +98,7 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 	tm := timing.New(clock.Real(), epoch, 1, func(e events.Event) { log.Append(e) })
 	k := reconcile.New(s, facts.New(s), tm, log, clock.Real(), reconcile.Pace{Every: 5 * time.Millisecond, Limit: time.Second})
 	r.cfg = Config{Name: "demo", Token: testToken, Keeper: k, Timing: tm, Log: log, Clock: r.clock, Errors: io.Discard,
-		Plan:      s,
+		Plan: s, GraphQL: true,
 		Records:   func() []fleet.Record { return r.records },
 		BMCClocks: func(context.Context, string) ([]nodeapi.ControllerClock, error) { return nil, nodeapi.ErrNoAnswer },
 		Start:     func(context.Context, string) error { return errors.New("nobody asked for this") },

@@ -56,6 +56,8 @@ type Config struct {
 	Fresh   bool   // and this one does not
 	Log     *slog.Logger
 
+	GraphQL bool // the operator API answers questions in it
+
 	Networks *fabrics.Config // those that run inside, nil for none
 	Version  string          // of the program, for whoever asks a network
 }
@@ -228,7 +230,8 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		wg.Go(func() {
 			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, Keeper: s.keeper, Timing: s.timing,
 				Log: s.log, Site: s.snapshots, Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks, Start: s.asked,
-				Clock: cfg.Fleet.Clock, Errors: &handshakes{log: cfg.Log}, Networks: s.shown, StartNetwork: s.startNetwork})
+				Clock: cfg.Fleet.Clock, Errors: &handshakes{log: cfg.Log}, Networks: s.shown, StartNetwork: s.startNetwork,
+				GraphQL: cfg.GraphQL})
 		})
 		all, err := s.dial(slices.Collect(maps.Keys(s.turns))...)
 		if err != nil {

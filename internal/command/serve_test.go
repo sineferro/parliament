@@ -80,6 +80,20 @@ func TestPorts(t *testing.T) {
 	}
 }
 
+func TestGraphQLIsOnUnlessTurnedOff(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{{nil, true}, {[]string{"--graphql=false"}, false}} {
+		var cfg serve.Config
+		cmd := &cobra.Command{}
+		siteFlags(cmd, &cfg)
+		if err := cmd.ParseFlags(c.args); err != nil || cfg.GraphQL != c.want {
+			t.Errorf("with %q it is %v, %v", c.args, cfg.GraphQL, err)
+		}
+	}
+}
+
 func closedFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "closed")

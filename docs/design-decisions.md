@@ -34,6 +34,17 @@ it. Such an act on a node is refused, with the call that changes the fact.
 its own, and may run on while the server is off. So it is a node, and what lies between the two is parliament's like all else
 between enclosures. The price is that the two change one after the other, and not at one instant.
 
+**A question in GraphQL walks the graph that the facts are worked out by.** A second one beside it could say something else. The
+facts are copied for the first question after a change, and that copy serves all until the next. So no act waits for a question,
+and an answer is of one moment. Drawing on a feed changes the facts without an event, so it is the facts that say when a copy is
+old, and not the number of the newest event.
+
+**GraphQL reads and never acts.** An act has a name, an instant and an end, which the calls for acts have already. A second way to
+ask for one would need all of that again.
+
+**A question is bounded by what it visits**, and not by its depth alone. A short one that goes round over the cables a few times
+visits every part of a rack thousands of times.
+
 ## Time
 
 **The nodes are told of an act ahead of its instant.** All do it by their own schedules at the same instant, however long each

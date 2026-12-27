@@ -4,8 +4,6 @@ package api
 
 import (
 	"context"
-	"math/big"
-	"strconv"
 	"time"
 
 	"github.com/sineferro/parliament/facts"
@@ -149,14 +147,7 @@ func kindOf(k site.Kind) kind {
 	is := kind{Platform: k.Platform, Bundle: k.Bundle, Passes: k.Passes, Ports: map[string]port{}}
 	for name, width := range k.Ports {
 		p := k.Network[name] // zero for one that is of none
-		rail := ""
-		switch {
-		case p.Rail == site.NoRail:
-			rail = "none"
-		case p.Rail > 0:
-			rail = strconv.Itoa(p.Rail)
-		}
-		is.Ports[name] = port{width, p.Network, p.Technology, p.Joins, rail, p.Plane, p.Number, p.Device}
+		is.Ports[name] = port{width, p.Network, p.Technology, p.Joins, p.RailText(), p.Plane, p.Number, p.Device}
 	}
 	return is
 }
@@ -173,19 +164,7 @@ func placedAs(e site.Enclosure) placed {
 }
 
 func fabricOf(n site.Network) fabric {
-	ratio := func(r *big.Rat) string {
-		if r == nil {
-			return ""
-		}
-		return r.Num().String() + ":" + r.Denom().String()
-	}
-	part := func(r *big.Rat) string {
-		if r == nil {
-			return ""
-		}
-		return r.RatString()
-	}
 	t := n.Tolerance
-	return fabric{n.Technology, n.Shape, ratio(n.Blocking), part(n.Throughput), n.Rails,
-		tolerance{ratio(t.Blocking), part(t.Throughput), t.Cables}, n.AcceptedBy}
+	return fabric{n.Technology, n.Shape, site.Ratio(n.Blocking), site.Part(n.Throughput), n.Rails,
+		tolerance{site.Ratio(t.Blocking), site.Part(t.Throughput), t.Cables}, n.AcceptedBy}
 }

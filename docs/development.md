@@ -19,6 +19,7 @@ that, and a release refuses it.
 - `nodeapi`, `fleet`: a node as parliament sees it, and the processes of the nodes.
 - `reconcile`, with `timing` and `snapshot`: how the nodes are kept as the facts are. The comment of `reconcile` names the files.
 - `api`: the operator API, whose calls are the table in `api/calls.go`.
+- `graph`: the questions in GraphQL that the API answers.
 - `internal/serve`: how all of these are put together for one site.
 - `internal/command`: the command line.
 
@@ -67,6 +68,7 @@ A test compares each with the code. Regenerate only what a change moves, and rea
 |---|---|
 | `docs/reference/cli.md`, `docs/reference/exit-codes.md` | `make reference`, held by `TestReferenceIsWritten` in `internal/command` |
 | `docs/reference/operator-api.json`, `docs/reference/inventory.schema.json` | `make reference`, held by the test of the same name in `api` |
+| `docs/reference/schema.graphql` | `make reference`, held by `TestSchemaIsWritten` in `api` |
 
 These pages are written by hand and held to the code:
 

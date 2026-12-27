@@ -322,6 +322,7 @@ Flags:
       --attach-tokens string          a file, mode 0600: the operator token of all attached nodes, or a YAML map of enclosures to tokens and logins
       --dir string                    the run directory, of this site alone (default parliament/NAME in the user's cache)
       --from string                   the file of a snapshot of the site, for it to begin as that
+      --graphql[=true|false]          have the operator API answer questions in GraphQL, which takes some memory (default true)
   -h, --help[=true|false]             help for run
       --insecure-files[=true|false]   take files of tokens, keys and accounts that others than their owner can read
       --ipmi-port uint16              the port of IPMI in the same way (default that of --port)
@@ -367,6 +368,7 @@ Flags:
       --dir string                    the run directory, of this site alone (default parliament/NAME in the user's cache)
       --fresh[=true|false]            begin the site anew, whatever --dir kept of it
       --from string                   the file of a snapshot of the site, for it to begin as that
+      --graphql[=true|false]          have the operator API answer questions in GraphQL, which takes some memory (default true)
   -h, --help[=true|false]             help for serve
       --insecure-files[=true|false]   take files of tokens, keys and accounts that others than their owner can read
       --ipmi-port uint16              the port of IPMI in the same way (default that of --port)

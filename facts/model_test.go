@@ -1010,7 +1010,7 @@ func random(r *rand.Rand, s *site.Site) (string, any) {
 		return "loop", loopAct("cdu", pick(LoopOK, LoopLost, LoopIsolated))
 	case 3:
 		if len(s.Links) > 0 {
-			path := pathOf(s.Links[r.IntN(len(s.Links))])
+			path := PathOf(s.Links[r.IntN(len(s.Links))])
 			return "path " + path, pathAct(path, is)
 		}
 		fallthrough

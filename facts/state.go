@@ -141,7 +141,7 @@ func (m *Model) Links() []LinkState {
 	links := make([]LinkState, len(m.site.Links))
 	for i, l := range m.site.Links {
 		why := m.why(m.cables[i])
-		links[i] = LinkState{A: nameOf(l), B: textOf(l.B), Path: pathOf(l), Up: len(why) == 0, Why: why, Cable: m.cable(i)}
+		links[i] = LinkState{A: nameOf(l), B: textOf(l.B), Path: PathOf(l), Up: len(why) == 0, Why: why, Cable: m.cable(i)}
 	}
 	return links
 }
@@ -159,7 +159,7 @@ func (m *Model) cable(i int) Cable {
 // why is everything that keeps a link down, given with the port that its plug is in now.
 func (m *Model) why(l site.Link) []Cause {
 	var why []Cause
-	if m.paths[pathOf(l)] {
+	if m.paths[PathOf(l)] {
 		why = append(why, Cause{Cause: CausePath})
 	}
 	if m.moving[nameOf(l)] > 0 {

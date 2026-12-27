@@ -44,7 +44,7 @@ fmt:
 
 ## reference: what docs/reference has from the code. The tests fail where it is not what this writes
 reference:
-	$(GO) test -count=1 -run '^TestReferenceIsWritten$$' ./internal/command ./api -update
+	$(GO) test -count=1 -run '^Test(Reference|Schema)IsWritten$$' ./internal/command ./api -update
 
 ## real: every test, with the real nodes of PARLIAMENT_TYTO on PARLIAMENT_ROOST
 real:

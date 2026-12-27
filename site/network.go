@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -207,4 +208,31 @@ func (b *builder) placed(where string, row fileEnclosure) error {
 		return broken(where+".group", ErrForm, "kinds.%s has no network", row.Kind)
 	}
 	return nil
+}
+
+// Ratio is a blocking factor as a file has it, such as 2:1, and "" for one that is not told.
+func Ratio(r *big.Rat) string {
+	if r == nil {
+		return ""
+	}
+	return r.Num().String() + ":" + r.Denom().String()
+}
+
+// Part is a throughput as a file has it, such as 1/2, and "" for one that is not told.
+func Part(r *big.Rat) string {
+	if r == nil {
+		return ""
+	}
+	return r.RatString()
+}
+
+// RailText is the rail of a port as a file has it, and "" for one that is not told.
+func (p Port) RailText() string {
+	switch {
+	case p.Rail == NoRail:
+		return "none"
+	case p.Rail > 0:
+		return strconv.Itoa(p.Rail)
+	}
+	return ""
 }

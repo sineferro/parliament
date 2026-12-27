@@ -27,7 +27,7 @@ var (
 		"status: enclosures.*.seed", "status: enclosures.*.lastRead", "status: enclosures.*.share",
 		"status: enclosures.*.differs", "status: enclosures.*.newRun", "status: enclosures.*.failed", "status: halfRestored",
 		"changes: changes.*.enclosure", "changes: changes.*.source", "*: enclosure", "*: enclosures", "*: heldBy",
-		"*: cause", "*: address",
+		"*: cause", "*: address", "*: errors",
 		// Of nodes that are told ahead of an instant, and read after a change.
 		"status: lead", "changes: changes.*.within",
 	}

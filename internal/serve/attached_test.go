@@ -270,6 +270,18 @@ func TestANodeThatIsTooOld(t *testing.T) {
 	}
 }
 
+func TestQuestionsInGraphQLAreTurnedOff(t *testing.T) {
+	for on, want := range map[bool]int{true: http.StatusOK, false: http.StatusNotFound} {
+		cfg := attaching(t, serveNode(t, fake.Config{}))
+		cfg.GraphQL = on
+		d := drive(t, cfg)
+		if got := d.call("POST", "graphql", `{"query": "{enclosures {name}}"}`, nil); got != want {
+			t.Errorf("where it is on: %v, a question is answered %d, want %d", on, got, want)
+		}
+		d.stop()
+	}
+}
+
 func post(t *testing.T, r Ready, path, body string) {
 	t.Helper()
 	if code, b, err := request(t.Context(), r, "POST", path, body); err != nil || code != http.StatusOK {

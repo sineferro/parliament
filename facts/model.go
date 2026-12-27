@@ -48,13 +48,14 @@ type Model struct {
 	moving           map[string]int // the moves of each link's plug that no PluggedAct ended
 
 	// What follows.
-	links  map[string][]site.Link // by enclosure, those of cables that end at it, in the site's order
-	peers  map[site.End]string    // by an end without its width, the enclosure at the other
+	links  map[string][]int // by enclosure, where in cables those are that end at it, in their order
+	in     map[site.End]int // by an end without its width, where in cables the one in that port is
 	ac, up map[string]bool
 	cause  map[string]string // why an enclosure has no power at the ports that go by its kind's Powered, "" where it has
 	lies   []lie             // of each cable, in the site's order
 	facts  []Change
 	stale  bool // Settle has something to do
+	graph  *Graph
 
 	touched map[string]bool // Touched's
 }
@@ -107,7 +108,7 @@ func New(s *site.Site) *Model {
 		m.keys[name] = k.Keys()
 	}
 	for i, l := range s.Links {
-		m.paths[pathOf(l)] = false
+		m.paths[PathOf(l)] = false
 		m.index[nameOf(l)] = i
 	}
 	m.cabled()
@@ -125,8 +126,8 @@ func New(s *site.Site) *Model {
 			m.gives[source] = append(m.gives[source], name)
 		}
 	}
-	for name, l := range s.Loops {
-		for _, served := range l.Serves {
+	for _, name := range sorted(s.Loops) {
+		for _, served := range s.Loops[name].Serves {
 			m.cools[served] = append(m.cools[served], name)
 		}
 	}
@@ -143,23 +144,30 @@ func New(s *site.Site) *Model {
 	return m
 }
 
-// cabled works out what ends where, once a plug is in another port.
+// cabled works out what ends where, once a plug is in another port. A Graph has what was so before.
 func (m *Model) cabled() {
-	m.links, m.peers = map[string][]site.Link{}, make(map[site.End]string, 2*len(m.cables))
-	for _, l := range m.cables {
+	m.links, m.in = map[string][]int{}, make(map[site.End]int, 2*len(m.cables))
+	for i, l := range m.cables {
 		a, b := l.A.Enclosure, l.B.Enclosure
-		m.peers[site.End{Enclosure: a, Component: l.A.Component}] = b
-		m.peers[site.End{Enclosure: b, Component: l.B.Component}] = a
-		m.links[a] = append(m.links[a], l)
+		m.in[site.End{Enclosure: a, Component: l.A.Component}] = i
+		m.in[site.End{Enclosure: b, Component: l.B.Component}] = i
+		m.links[a] = append(m.links[a], i)
 		if b != a {
-			m.links[b] = append(m.links[b], l)
+			m.links[b] = append(m.links[b], i)
 		}
 	}
 }
 
 // Peer is the enclosure at the other end of the cable in a port, "" where there is none in it.
 func (m *Model) Peer(enclosure, component string) string {
-	return m.peers[site.End{Enclosure: enclosure, Component: component}]
+	i, is := m.in[site.End{Enclosure: enclosure, Component: component}]
+	if !is {
+		return ""
+	}
+	if l := m.cables[i]; l.A.Enclosure == enclosure && l.A.Component == component {
+		return l.B.Enclosure
+	}
+	return m.cables[i].A.Enclosure
 }
 
 // Ends is the enclosures at the ends of a link that the site has, as its plug is now.
@@ -280,9 +288,9 @@ func (m *Model) Want(enclosure string) Want {
 	for port := range m.kind(enclosure).Ports {
 		w.Ports[port] = Port{Out: true}
 	}
-	for _, l := range m.links[enclosure] {
-		lies := m.lies[m.index[nameOf(l)]]
-		for _, end := range []site.End{l.A, l.B} {
+	for _, i := range m.links[enclosure] {
+		lies := m.lies[i]
+		for _, end := range []site.End{lies.A, lies.B} {
 			if end.Enclosure != enclosure {
 				continue
 			}
@@ -376,6 +384,7 @@ func put[V float64 | duration.Duration](of map[string]V, link string, v V) {
 
 // move takes out the plugs of moved, of which the first is that of the link at i and goes into port.
 func (m *Model) move(i int, port site.End, moved []string) {
+	m.cables = slices.Clone(m.cables) // a Graph has those before
 	if len(moved) > 1 {
 		other := &m.cables[m.index[moved[1]]].B
 		other.Enclosure, other.Component = m.cables[i].B.Enclosure, m.cables[i].B.Component
@@ -472,7 +481,7 @@ func (m *Model) lay(i int) lie {
 func (m *Model) settle() []Change {
 	// It starts from no power at all: a ring of enclosures and buses would else go on when nothing feeds it.
 	had := m.ac
-	m.ac, m.up, m.stale = map[string]bool{}, map[string]bool{}, false
+	m.ac, m.up, m.stale, m.graph = map[string]bool{}, map[string]bool{}, false, nil
 	for again := true; again; {
 		again = false
 		for name, e := range m.site.Enclosures {
@@ -519,10 +528,11 @@ func (m *Model) settle() []Change {
 // power, and only its own links, the PERST of what is in it and what its sources are drawn can change. A large site has hundreds
 // of such readings in a second.
 func (m *Model) settleOne(enclosure string) []Change {
+	m.graph = nil
 	m.cause[enclosure] = m.powerless(enclosure, m.kind(enclosure).Powered)
 	now := map[int]string{}
-	for _, l := range m.links[enclosure] {
-		now[m.at[KeyLink+nameOf(l)]] = word(m.lay(m.index[nameOf(l)]).up(), "up", "down")
+	for _, i := range m.links[enclosure] {
+		now[m.at[KeyLink+nameOf(m.cables[i])]] = word(m.lay(i).up(), "up", "down")
 	}
 	for _, name := range m.holds[enclosure] {
 		now[m.perst[name]] = m.perstAt(name)
@@ -683,7 +693,8 @@ func nameOf(l site.Link) string { return textOf(l.A) }
 
 func textOf(end site.End) string { return end.Enclosure + "/" + end.Component }
 
-func pathOf(l site.Link) string { return cmp.Or(l.Path, nameOf(l)) }
+// PathOf is the name of a link's path, which is that of the link for a cable by itself.
+func PathOf(l site.Link) string { return cmp.Or(l.Path, nameOf(l)) }
 
 func word(is bool, yes, no string) string {
 	if is {
