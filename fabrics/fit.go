@@ -117,6 +117,9 @@ func (f *fitter) infiniband(c *ib.Config, technology string) error {
 			return f.wrong(".infiniband.data.ports", " has no adapter's port %s/%s in the network", p.At.Enclosure, p.At.Port)
 		}
 	}
+	if err := f.limits(c.Data.Limits); err != nil {
+		return err
+	}
 	number := map[string]map[string]int{}
 	for _, name := range sortedKeys(f.Kinds) {
 		by, bad := numbers(f.Kinds[name], f.name)
@@ -130,6 +133,35 @@ func (f *fitter) infiniband(c *ib.Config, technology string) error {
 	c.SwitchPort = func(e fabric.End) (int, bool) {
 		n, is := number[f.Enclosures[e.Enclosure].Kind][e.Port]
 		return n, is
+	}
+	return nil
+}
+
+// limits holds the limits of single cables to the cables of the network. Flightpath does so too, but only once it opens one.
+func (f *fitter) limits(l ib.Limits) error {
+	const key = ".infiniband.data.limits"
+	left := maps.Clone(l.Of)
+	for _, cable := range f.Links {
+		a, b := end(cable.A), end(cable.B)
+		if _, is := f.port(a); !is {
+			continue
+		}
+		if _, is := f.port(b); !is {
+			continue
+		}
+		if left[a] != 0 && left[b] != 0 {
+			return f.wrong(key, " has %s/%s and %s/%s as the ends of one cable, which has one limit", a.Enclosure, a.Port,
+				b.Enclosure, b.Port)
+		}
+		delete(left, a)
+		delete(left, b)
+	}
+	var none []string
+	for e := range left {
+		none = append(none, e.Enclosure+"/"+e.Port)
+	}
+	if none != nil {
+		return f.wrong(key, " has no cable at %s in the network", slices.Min(none))
 	}
 	return nil
 }

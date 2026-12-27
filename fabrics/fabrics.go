@@ -43,10 +43,11 @@ const (
 	Failed   = string(network.Failed)
 )
 
-// Faults is every kind of a fault, and Reasons every word for why a network failed.
+// Faults is every kind of a fault, Reasons every word for why a network failed, and Verdicts every one on a Period.
 var (
-	Faults  = texts(fabric.Kinds)
-	Reasons = texts(network.Reasons)
+	Faults   = texts(fabric.Kinds)
+	Reasons  = texts(network.Reasons)
+	Verdicts = texts(fabric.Verdicts)
 )
 
 // Why a network is not started again.
@@ -126,7 +127,8 @@ type Networks struct {
 type inside struct {
 	name, kind string
 	*network.Network
-	more func(*Status)
+	more   func(*Status)
+	period func(context.Context) (fabric.Period, error) // nil where cables can have no limit
 
 	of configured
 	// Networks.feeding is held.
@@ -204,7 +206,7 @@ func (n *Networks) open(ctx context.Context, i *inside, s network.Site) error {
 		if err != nil {
 			return err
 		}
-		i.kind, i.Network = Infiniband, e.Network
+		i.kind, i.Network, i.period = Infiniband, e.Network, e.Period
 		guids := e.GUIDs()
 		i.more = func(st *Status) { st.UFM, st.Environment, st.GUIDs = e.UFM(), e.Environment(), guids }
 	default:

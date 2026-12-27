@@ -121,6 +121,7 @@ leaves. So what would be dear there is refused before. The dearest known that is
 | The end of a network | 30 s | `fabrics.closing` | It cannot be started again yet |
 | The faults of a snapshot, for a network that is up | 1 min | `fabrics.giveUp` | A `network-refused` event that says why |
 | A round of these faults, and the wait of a restore for them | 5 s | `fabrics.refailIn` | The next round, and the site goes on |
+| The limit of a cable | 1MB/s to 100GB/s | `infiniband.minLimit` and `infiniband.maxLimit` of flightpath | Refused, by its place in the file |
 | A change of a network that is being written as a snapshot is taken | 1 s | `fabrics.holding` | The network is saved without it |
 
 ## Work side by side

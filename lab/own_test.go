@@ -208,6 +208,8 @@ func TestSlotsAndCard(t *testing.T) {
 	type slot struct {
 		Socket    string `yaml:"vfio-user"`
 		Functions functions
+		Part      string
+		Control   string
 	}
 	// machine is what tyto reads of the settings of one, by the names of its keys.
 	type machine struct {
@@ -217,6 +219,7 @@ func TestSlotsAndCard(t *testing.T) {
 	}
 	longest := "/" + strings.Repeat("a", 47)
 	long := "/" + strings.Repeat("a", 41) // with room for the number of a function
+	told := "/" + strings.Repeat("a", 39) // with room for .control
 	odd := strings.ReplaceAll(wired, "host.cable.Eth", "host.cable.NIC.")
 	tap := map[string]string{"tap": "tap2"}
 	for body, want := range map[string]machine{
@@ -224,7 +227,11 @@ func TestSlotsAndCard(t *testing.T) {
 		"slots: {8: {vfio-user: " + longest + "}, 1: {vfio-user: /run/cards.d}}\n": {Network: tap,
 			Slots: map[int]slot{8: {Socket: longest + "/node-3"}, 1: {Socket: "/run/cards.d/node-3"}}},
 		"slots: {2: {vfio-user: " + long + ", functions: {count: 2}}}\n": {Network: tap, Slots: map[int]slot{
-			2: {long + "/node-3", functions{2, long + "/node-3.vf%f"}}}},
+			2: {Socket: long + "/node-3", Functions: functions{2, long + "/node-3.vf%f"}}}},
+		"slots: {1: {vfio-user: /a, part: card1}, 2: {vfio-user: /b, part: Card_2, control: false}}\n": {Network: tap,
+			Slots: map[int]slot{1: {Socket: "/a/node-3", Part: "card1"}, 2: {Socket: "/b/node-3", Part: "Card_2"}}},
+		"slots: {3: {vfio-user: " + told + ", functions: {count: 1}, part: card1, control: true}}\n": {Network: tap,
+			Slots: map[int]slot{3: {told + "/node-3", functions{1, told + "/node-3.vf%f"}, "card1", told + "/node-3.control"}}},
 		"card: virtio\n": {Cards: map[string]map[string]string{"NIC.0": {"tap": "tap2", "model": "virtio"}}},
 		"card: e1000e\n": {Cards: map[string]map[string]string{"NIC.0": {"tap": "tap2", "model": "e1000e"}}},
 	} {

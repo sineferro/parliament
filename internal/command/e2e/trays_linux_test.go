@@ -32,6 +32,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sineferro/parliament/internal/realnode"
+	"github.com/sineferro/parliament/internal/serve"
 	"github.com/sineferro/parliament/lab"
 )
 
@@ -202,6 +203,40 @@ func bmcsOf(o *operated) *trays {
 		b.redfish[r.Name], b.ipmi[r.Name] = r.BMCs[0].Redfish, r.BMCs[0].IPMI
 	}
 	return b
+}
+
+// tyto alone knows a platform's parts, so what it says of a slot whose part is none has to reach who starts the lab.
+func TestPartOfALabsSlot(t *testing.T) {
+	tyto, roost := realnode.Need(t)
+	roost = labRoost(t, tyto, roost)
+	for part, says := range map[string]string{
+		"card9": `--vm: slot 1 names "card9", which is no part of the machine`,
+		"cpld":  "--vm: the program in qemu is not found", // which it looks for once the slots are right
+	} {
+		run := runDir(t)
+		dir := filepath.Dir(run)
+		l, err := lab.Read(strings.NewReader("apiVersion: parliament/v0\nkind: Lab\ntrays: 1\nmachines: 1\n"+
+			"slots: {1: {vfio-user: /cards, part: "+part+"}}\n"), "", "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := l.Kustomize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"site.yaml", "vm-r1-tray-01.yaml"} {
+			if err := os.WriteFile(filepath.Join(dir, name), files["config/"+name], 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var stderr bytes.Buffer
+		code := runMain(t, &stderr, "serve", filepath.Join(dir, "site.yaml"), "--tyto", tyto, "--roost", roost,
+			"--accounts", accountsBeside(run), "--dir", run)
+		if code != int(serve.NotUp) || !strings.Contains(stderr.String(), "r1-tray-01 did not start: ") ||
+			!strings.Contains(stderr.String(), says) {
+			t.Errorf("%s: exit %d; it said:\n%s", part, code, &stderr)
+		}
+	}
 }
 
 // An installer that inspects a tray by Redfish needs its processors and its memory, and gives up without them.

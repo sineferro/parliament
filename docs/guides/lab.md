@@ -28,7 +28,7 @@ or nerdctl fetches them when a lab starts. It has the program `parliament` too: 
 needs BuildKit, and no clone. `release` is the tag of the release that your program is of:
 
 ```sh
-release=v0.3.0
+release=v0.4.0
 docker build --build-context parliament=docker-image://ghcr.io/sineferro/parliament:$release --target guest \
   -f images/Dockerfile -t ghcr.io/sineferro/parliament-guest:$release https://github.com/sineferro/parliament.git#$release
 ```
@@ -230,7 +230,32 @@ turns them on, as by `sriov_numvfs`. The slots of one machine have at most 128 f
   machine.
 - tyto takes no snapshot of a machine that is on.
 
-[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.13.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
+**A device can be a part of the server.** Then a card that is pulled or replaced at the BMC goes from its machine too, and comes
+back with it. `part` names the part as `hardware.yaml` of the server's platform does:
+
+```yaml
+slots: {1: {vfio-user: /cards, part: card1}}
+```
+
+- **Every server with a machine needs that part**, as they all have the same slots. The trays that the lab makes have no card
+  among their parts, so this is for [a site of your own](lab-site.md) on platforms that have one. Two slots cannot name one part.
+- **tyto refuses a part that the platform lacks**, as only it reads the platform. The lab then ends, and the last lines of its log
+  name the slot and the part. In a [group](lab-groups.md) it is the group's log, and the node is started again every 2 seconds.
+- **It needs v0.13.0 of tyto or later**, which the images of this release have.
+
+**The device can take the part's numbers.** With `control: true` tyto tells the device its serial number, part number and
+addresses, which are those that the BMC shows, each time before it connects:
+
+```yaml
+slots: {1: {vfio-user: /cards, part: card1, control: true}}
+```
+
+- **The program listens at a second socket for this**, which is `/cards/r1-tray-01.control` for the device at `/cards/r1-tray-01`.
+  Start it so. A device that is not told gets no connection.
+- **It needs `part`**, whose numbers these are, and v0.14.0 of tyto or later, which the images of this release have.
+- **The program has to take the call**: [cuckoo](https://github.com/sineferro/cuckoo) v0.3.0 or later, or another that does.
+
+[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.14.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
 
 ## In a cluster
 
@@ -463,6 +488,8 @@ networks: networks.yaml
   without a certificate.
 - **`ADDRESS:`** stands for the container's own address, as in `data: {listen: "ADDRESS:8432", ports: [r1-tray-01/hca0]}`.
   [What `ports` takes](operator.md#cards-that-send-data) is with the other keys.
+- **`limits`** beside `ports` gives [the cables a speed](operator.md#limits-of-cables), to compare two runs in one lab. Measure
+  what the computer holds while the machines are on and busy: `flightpath measure-limit` in the container of the lab.
 - **InfiniBand needs ibsim and OpenSM, which the image does not have.** Without them the lab ends at its start and says which
   program is not there. Make an image from the lab's that has them, and name it in what you lay over this lab.
 - **No port of a network is open to others.** Lay a Service, or a port of compose, and a policy over the lab for NMX-C or for
@@ -513,7 +540,7 @@ You then owe them the source of the programs under the GPL, above all QEMU. For 
 by the release's tag with `-source` after it. There is no `latest-source`:
 
 ```sh
-docker create --name source ghcr.io/sineferro/parliament:v0.3.0-source none
+docker create --name source ghcr.io/sineferro/parliament:v0.4.0-source none
 docker cp source:/source . && docker rm source
 ```
 

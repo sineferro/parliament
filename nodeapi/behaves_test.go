@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/roost/clock"
+
+	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/internal/realnode"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/nodeapi/nodetest"
@@ -53,6 +56,21 @@ func TestReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodetest.TakesReplacement(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Card, nodetest.CardPort)
+}
+
+// A tyto before v0.14.0, which has a roost before v0.8.0, draws the GUID anew. Nothing in parliament asks for either.
+func TestAGUIDFollowsItsAddress(t *testing.T) {
+	tyto, _ := realnode.Need(t)
+	if has, err := fleet.RoostOf(t.Context(), clock.Real(), tyto); err != nil {
+		t.Fatal(err)
+	} else if has == "v0.7.0" {
+		t.Skip("this tyto draws a GUID whatever MAC address is stated")
+	}
+	c, err := nodeapi.Dial(nodeapi.ServeNode(t, nodetest.CardPlatform, "--bundle", "b1"), nodeapi.NodeToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodetest.GUIDFollows(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Card, nodetest.CardPort)
 }
 
 func TestCable(t *testing.T) {

@@ -303,6 +303,21 @@ func (s *server) calls() []operator.Call {
 			Do: operator.Does(s.startNetwork),
 		},
 		{
+			Method: "POST", Path: "/v0/networks/period", ID: "networks-period", Group: groupNetworks,
+			Summary: "Measure anew where cables have limits",
+			Text: "Gives what the cables of an InfiniBand with [limits](../guides/operator.md#limits-of-cables) carried since " +
+				"the last such call, or since the network came up, and whether that counts. From then on it is measured " +
+				"anew. So ask when a job begins, pass over the answer, and ask again when it ends.\n\n" +
+				"A network has one period, whoever asks. It is no act: it changes nothing in the site, and cannot be scheduled.",
+			Example: `{"network": "compute"}`,
+			Refuses: refuses(map[int][]string{
+				http.StatusBadRequest:         {"bad-body", "invalid"},
+				http.StatusConflict:           {reconcile.NetworkDown, noLimit},
+				http.StatusServiceUnavailable: {"stopping"},
+			}, map[string]string{"invalid": "No network of that name runs inside."}),
+			Do: operator.Gives(s.period),
+		},
+		{
 			Method: "POST", Path: "/v0/networks/fault", ID: "networks-fault", Group: groupNetworks,
 			Summary: "Have a network fail in part, or mend it",
 			Text: "Makes [a fault](../guides/operator.md#faults-of-a-network) of a network that runs inside, or mends it. " +

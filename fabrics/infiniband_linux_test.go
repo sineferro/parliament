@@ -33,6 +33,16 @@ done
 	opensmText = "#!/bin/sh\ntrap '' HUP\necho $$ > DIR/pid\necho SUBNET UP\nkill -STOP $$\n"
 )
 
+// A network with limits asks for ibsim's own sockets once it runs, which none of the stand-ins has. Down it tells already that
+// its limits came to flightpath.
+func TestInfinibandWithLimits(t *testing.T) {
+	l := newLab(t, `networks: {ib: {infiniband: {ibsim: "true", opensm: "true", umad2sim: /dev/null,
+  data: {listen: "`+loopback.Own()+`:0", ports: [host-2/hca0], limits: [30MB/s, leaf-1/p1=10MB/s]}}}}`)
+	if _, err := l.Period(l.Context(), "ib"); err != ErrDown {
+		t.Error("the period of one that is down is", err)
+	}
+}
+
 func TestInfiniband(t *testing.T) {
 	programs := t.TempDir()
 	for name, text := range map[string]string{"ibsim": ibsimText, "opensm": opensmText, "token": "a-token"} {
@@ -52,6 +62,9 @@ func TestInfiniband(t *testing.T) {
 	l.Start()
 	l.until(0, events.Network, "lan", Up)
 	l.until(0, events.Network, "ib", Up)
+	if _, err := l.Period(l.Context(), "ib"); err != ErrNoLimit {
+		t.Error("the period of one without limits is", err)
+	}
 	s := l.Status()["ib"]
 	if s.Kind != Infiniband || !strings.HasPrefix(s.UFM, own+":") || s.Environment["LD_PRELOAD"] != os.DevNull {
 		t.Errorf("it is %+v", s)

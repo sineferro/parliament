@@ -110,6 +110,50 @@ func TestNetworkStart(t *testing.T) {
 	}
 }
 
+func TestNetworkPeriod(t *testing.T) {
+	var says error
+	var is fabrics.Period
+	asked := ""
+	r := newRig(t, func(r *rig) {
+		r.cfg.Period = func(_ context.Context, name string) (fabrics.Period, error) { asked = name; return is, says }
+	})
+	const path = "/v0/networks/period"
+	is = fabrics.Period{Seconds: 2, Verdict: fabrics.Verdicts[0], Cables: []fabrics.Carried{}}
+	want := map[string]any{"seconds": 2., "verdict": fabrics.Verdicts[0], "spoiled": 0., "cables": []any{}}
+	if status, got := r.call("POST", path, `{"network": "ib"}`); status != 200 || asked != "ib" ||
+		!reflect.DeepEqual(got, any(want)) {
+		t.Errorf("of %q it answered %d %v", asked, status, got)
+	}
+	is = fabrics.Period{Seconds: 3, Verdict: fabrics.Verdicts[2], Spoiled: .25, Because: []string{"late"},
+		CannotWait: []string{"a/h"}, Cables: []fabrics.Carried{{From: "a/h", To: "s/1", Limit: 4, Bytes: 5, Packets: 6,
+			Share: .5, Waited: .125, Lost: 7}}}
+	want = map[string]any{"seconds": 3., "verdict": fabrics.Verdicts[2], "spoiled": .25, "because": []any{"late"},
+		"cannotWait": []any{"a/h"}, "cables": []any{map[string]any{"from": "a/h", "to": "s/1", "limit": 4., "bytes": 5.,
+			"packets": 6., "share": .5, "waited": .125, "lost": 7.}}}
+	if status, got := r.call("POST", path, `{"network": "ib"}`); status != 200 || !reflect.DeepEqual(got, any(want)) {
+		t.Errorf("answered %d %v", status, got)
+	}
+	for _, c := range []struct {
+		err    error
+		body   string
+		status int
+		reason string
+	}{{nil, `{}`, 400, "bad-body"}, {reconcile.ErrUnknown, `{"network": "wan"}`, 400, "invalid"},
+		{fabrics.ErrNoLimit, `{"network": "lan"}`, 409, "no-limit"}, {fabrics.ErrDown, `{"network": "ib"}`, 409, "network-down"},
+	} {
+		says = c.err
+		status, got := r.call("POST", path, c.body)
+		if status != c.status || !reflect.DeepEqual(got, any(map[string]any{"reason": c.reason})) {
+			t.Errorf("%v: answered %d %v, want %d %s", c.err, status, got, c.status, c.reason)
+		}
+	}
+	// It is of what was measured since the last one, so it is no act that an instant could be given for.
+	status, got := r.call("POST", "/v0/schedule/add", `{"act": "networks-period", "body": {"network": "ib"}, "after": "1h"}`)
+	if status != 400 || child(got, "reason") != "no-act" {
+		t.Errorf("for later it answered %d %v", status, got)
+	}
+}
+
 func TestStatusOfNetworks(t *testing.T) {
 	now := fabrics.Status{Kind: fabrics.Ethernet, Phase: fabrics.Up, Faults: []reconcile.Fault{}}
 	r := newRig(t, func(r *rig) {

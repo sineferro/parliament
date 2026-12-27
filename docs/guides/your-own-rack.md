@@ -6,16 +6,17 @@ four parts: a platform, a network, a site file and the run.
 You need Go 1.27 or newer, git, curl and jq, on Linux, macOS or a BSD. In an empty directory, where every command below is run:
 
 ```sh
-GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.13.0
-GOBIN=$PWD/bin go install github.com/sineferro/roost/cmd/roost@v0.7.0
-GOBIN=$PWD/bin go install github.com/sineferro/flightpath@v0.1.1
+GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.14.0
+GOBIN=$PWD/bin go install github.com/sineferro/roost/cmd/roost@v0.8.0
+GOBIN=$PWD/bin go install github.com/sineferro/flightpath@v0.2.0
 git clone --depth 1 https://github.com/sineferro/parliament && go build -C parliament -o ../bin/ .
 PATH=$PWD/bin:$PATH
 ```
 
 A roost is read by three programs here: `roost`, `parliament` and `tyto`, each by the release of roost that it was built with.
 The three above have the same one, as the first lines of `roost version`, `parliament version` and `tyto version` tell. With
-another tyto let `tyto roost check` have the last word: a key that is newer than its release of roost passes the other two.
+another tyto let `tyto roost check` have the last word: a key that is newer than its release of roost passes the other two, as
+the `kind` of a signal does with a tyto before v0.14.0.
 
 ## 1. A platform
 

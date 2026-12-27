@@ -55,12 +55,30 @@ func TestChoice(t *testing.T) {
 }
 
 func TestReplacement(t *testing.T) {
+	for _, takes := range []func(*testing.T, nodetest.Rig, string, string){nodetest.TakesReplacement, nodetest.GUIDFollows} {
+		cfg := tray()
+		cfg.Links["card"], cfg.Seats = 2, true
+		cfg.Numbers = map[string]string{"q:card.serial": "C-1", "q:card.part-number": "M-1", "q:card.mac.P1": "02:00:5E:00:20:01",
+			"q:card.guid.P1": "02005e0300002001"}
+		d := clock.NewDriven(epoch)
+		takes(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, "card", "P1")
+	}
+}
+
+// A GUID that was never made from the address has nothing to follow, and is another for each part.
+func TestAGUIDOfItsOwnFollowsNoAddress(t *testing.T) {
 	cfg := tray()
-	cfg.Links["card"], cfg.Seats = 2, true
-	cfg.Numbers = map[string]string{"q:card.serial": "C-1", "q:card.part-number": "M-1", "q:card.mac.P1": "02:00:5E:00:20:01",
-		"q:card.guid.P1": "02005e0300002001"}
-	d := clock.NewDriven(epoch)
-	nodetest.TakesReplacement(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, "card", "P1")
+	cfg.Numbers = map[string]string{"q:card.serial": "C-1", "q:card.mac.P1": "02:00:5E:00:20:01",
+		"q:card.guid.P1": "8c3f2a7710b4d5e6"}
+	n := start(t, cfg)
+	if err := n.Do(t.Context(), nodeapi.Act{Name: "machine-replace", Body: map[string]any{"component": "card", "serial": "C-2",
+		"identity": map[string]string{"mac.P1": "02:00:5E:00:30:01"}}}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := n.Machine(t.Context())
+	if got := m.State["q:card.guid.P1"].Text; err != nil || got != "C-2 in place of 8c3f2a7710b4d5e6" {
+		t.Errorf("it is %q, %v", got, err)
+	}
 }
 
 type made struct {

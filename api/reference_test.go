@@ -30,6 +30,7 @@ import (
 	"github.com/sineferro/flightpath/operator"
 
 	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/graph"
 	"github.com/sineferro/parliament/reconcile"
@@ -425,6 +426,12 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 			}
 			return nil
 		}
+		r.cfg.Period = func(_ context.Context, name string) (fabrics.Period, error) {
+			if name == "lan" {
+				return fabrics.Period{}, fabrics.ErrNoLimit
+			}
+			return fabrics.Period{Verdict: fabrics.Verdicts[0], Cables: []fabrics.Carried{{Limit: 1}}}, nil
+		}
 		r.cfg.Start = func(_ context.Context, name string) error {
 			if name == "b" {
 				return fleet.ErrNotExited
@@ -467,6 +474,8 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"POST", "/v0/facts/enclosure", `{"enclosure": "a", "out": true, "of": 1}`, 400},
 		{"POST", "/v0/networks/start", `{"network": "lan"}`, 204}, {"POST", "/v0/networks/start", `{}`, 400},
 		{"POST", "/v0/networks/start", `{"network": "wan"}`, 400},
+		{"POST", "/v0/networks/period", `{"network": "ib"}`, 200}, {"POST", "/v0/networks/period", `{}`, 400},
+		{"POST", "/v0/networks/period", `{"network": "lan"}`, 409},
 		{"POST", "/v0/networks/fault", `{"network": "lan", "kind": "api-down", "on": true}`, 200},
 		{"POST", "/v0/networks/fault", `{"network": "lan", "kind": "switch-stop", "of": "no-switch", "on": true}`, 409},
 		{"GET", "/v0/status", ``, 200}, // with all of these

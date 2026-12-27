@@ -61,7 +61,9 @@ type Config struct {
 	Networks func() map[string]fabrics.Status
 	// StartNetwork has one of them run, and does nothing to one that is up. Its errors are those of fabrics.
 	StartNetwork func(ctx context.Context, name string) error
-	GraphQL      bool // answer questions in it, for which more of the site is held in memory
+	// Period ends the period of one whose cables have limits, and begins the next. Its errors are those of fabrics.
+	Period  func(ctx context.Context, name string) (fabrics.Period, error)
+	GraphQL bool // answer questions in it, for which more of the site is held in memory
 }
 
 type server struct {
@@ -161,6 +163,9 @@ func (s *server) refuse(err error) huma.StatusError {
 
 // internalError is for what no call knows a word for, which is a fault of the program.
 const internalError = "internal-error"
+
+// noLimit is of a network whose cables have no limit.
+const noLimit = "no-limit"
 
 // Clock is not of this package alone, as huma sees no member of a type inside another that is.
 type Clock struct {
@@ -302,6 +307,19 @@ func (s *server) startNetwork(_ context.Context, in *operator.Body[networkBody])
 		return &refusal{status: http.StatusBadGateway, Reason: "not-started"}
 	}
 	return err
+}
+
+func (s *server) period(_ context.Context, in *operator.Body[networkBody]) (fabrics.Period, error) {
+	p, err := s.Period(s.site, in.Body.Network)
+	switch {
+	case errors.Is(err, reconcile.ErrUnknown):
+		return p, unknown()
+	case errors.Is(err, fabrics.ErrNoLimit):
+		return p, &refusal{status: http.StatusConflict, Reason: noLimit}
+	case errors.Is(err, fabrics.ErrDown):
+		return p, &refusal{status: http.StatusConflict, Reason: reconcile.NetworkDown}
+	}
+	return p, err
 }
 
 // causeOf is the word for an error of fleet's Restart, "" for one that there is none for, and the address where that is the
