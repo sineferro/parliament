@@ -383,6 +383,7 @@ func TestEndsInOrder(t *testing.T) {
 				r.Fatal(err)
 			}
 			cancel()
+			synctest.Wait() // a save of Run's after End would be of one that did not end
 			r.k.End()
 			r.want("ended", k.kept().Ended, !cut)
 		})
