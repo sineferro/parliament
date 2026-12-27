@@ -295,12 +295,12 @@ func readManager(in io.Reader) (e Engine, first []uint8, err error) {
 		} else if strings.Contains(line, "#paths per VL (after balancing)") {
 			counts, first = nil, slices.Repeat([]uint8{0}, 16)
 		} else if m := laneLine.FindStringSubmatch(line); m != nil && first != nil {
-			lane, err := strconv.Atoi(m[1])
-			if err != nil || lane != len(counts) || lane >= len(first) {
+			lane, err := strconv.ParseUint(m[1], 10, 8)
+			if err != nil || int(lane) != len(counts) || int(lane) >= len(first) {
 				return e, nil, fmt.Errorf("%s: %w", ManagerFile, routes.ErrRead)
 			}
 			if counts = append(counts, m[2]); lane > 0 {
-				first[lane] = uint8(lane) // #nosec G115 -- within 16
+				first[lane] = uint8(lane)
 				if m[2] == counts[lane-1] {
 					first[lane] = first[lane-1]
 				}
