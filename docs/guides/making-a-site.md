@@ -74,8 +74,26 @@ a feed.
 and `--trays` say how many hosts it has, and `--switch-ports` the radix:
 
 ```
-$ parliament make one-rack --roost roost --trays 3 --rails 2 --tray tray --switch ibswitch --tray-ports 'hca{0..1}' --switch-ports 'p{1..6}'
+$ parliament make one-rack --roost roost --trays 3 --tray tray --switch ibswitch --tray-ports 'hca{0..1}' --switch-ports 'p{1..6}'
 ```
+
+The tray here has two GPUs, so the network has two rails, as with `--rails 2`. stderr says where the number is from:
+
+```
+rails: 2, one for each GPU of the platform tray
+```
+
+- **A tray has a rail for each of its GPUs**, as servers pair each GPU with a network card. The GPUs are the `components` with
+  the `kind` `gpu` in the `hardware.yaml` of the tray's platform. Parts of another kind, as `accelerator`,
+  are not counted: give `--rails` for them. stderr says so where a platform has none of the kind.
+- **With fewer ports than GPUs there is a rail for each port**, and stderr has both numbers. What counts is each port of
+  `--tray-ports` that the platform has. No platform lists the network cards of a computer, as `host.cable.Eth0`, so all of these
+  count that `--tray-ports` names. With `--planes` an adapter has a port in each plane, and there is a rail for each adapter that
+  the ports are enough for.
+- `--rails` and `--adapters` override this. `--adapters 1` gives a tray with GPUs one adapter and no rails.
+- One GPU makes no rails, a dragonfly has none, and with `--network` the network's file says them. Without GPUs or without a roost
+  a tray has one adapter, unless you say otherwise. More than 64 GPUs with as many ports are refused, as a tray has at most 64
+  rails: choose a number by `--rails`.
 
 ## What is made
 

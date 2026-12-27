@@ -87,19 +87,27 @@ func (c *check) feed(k *site.Kind) {
 	}
 }
 
+// hasPort takes any name for a card of a computer that is there, as no platform lists its cards.
+func hasPort(hw *platform.Hardware, port string) (is bool) {
+	if site.IsCard(port) {
+		_, is = hw.Computers[statekey.Key(port).Owner()]
+	} else {
+		_, is = hw.Links[port]
+	}
+	return is
+}
+
 func (c *check) ports(ports map[string]int) {
 	var none, cards []string
 	type widths struct{ written, has int }
 	wrong := map[widths][]string{}
 	for _, port := range sorted(ports) {
-		if key := statekey.Key(port); key.Class() == statekey.CableKey {
-			if _, is := c.hw.Computers[key.Owner()]; !is {
+		link, is := c.hw.Links[port], hasPort(c.hw, port)
+		switch width := ports[port]; {
+		case site.IsCard(port):
+			if !is {
 				cards = append(cards, port)
 			}
-			continue
-		}
-		link, is := c.hw.Links[port]
-		switch width := ports[port]; {
 		case !is:
 			none = append(none, port)
 		case width == 0:

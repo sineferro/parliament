@@ -45,6 +45,11 @@ ask for one would need all of that again.
 **A question is bounded by what it visits**, and not by its depth alone. A short one that goes round over the cables a few times
 visits every part of a rack thousands of times.
 
+**The number of a tray's rails comes from its GPUs, and is written down.** `parliament make` counts them in the platform, since
+servers pair each GPU with a network card. The site file then states its rails like any other, and no later reading
+counts GPUs: a platform that changes does not change a site. flightpath is told of rails and never of GPUs, because a network is
+the same whatever is behind its adapters.
+
 ## Time
 
 **The nodes are told of an act ahead of its instant.** All do it by their own schedules at the same instant, however long each

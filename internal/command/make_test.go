@@ -30,7 +30,7 @@ func TestMakeCommand(t *testing.T) {
 		!strings.Contains(stderr, "compute: InfiniBand NDR, 4 hosts, 1 switch, 4 cables") {
 		t.Errorf("exit %d\n%s%s", code, text, stderr)
 	}
-	if code, out, stderr := do(small, "--roost", roost); code != 0 || out != "" {
+	if code, out, stderr := do(small, "--adapters", "1", "--roost", roost); code != 0 || out != "" {
 		t.Fatalf("exit %d, %q, %s", code, out, stderr)
 	}
 	file := filepath.Join(roost, "sites", "small.yaml")

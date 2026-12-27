@@ -42,6 +42,30 @@ func Check(dir string) error {
 	return r.Close()
 }
 
+// gpu is the kind of a GPU in hardware.yaml. Parts that a platform calls otherwise are not counted.
+const gpu = "gpu"
+
+// GPUs counts the GPUs of a platform in the roost of a directory, and those of some ports that it has. It counts none where
+// the platform is not there or cannot be read, as a site with it is refused by Of, which says why.
+func GPUs(dir, name string, ports []string) (gpus, has int) {
+	r := &roost{dir: dir, read: map[string]*found{}}
+	p, err := r.platform(name, "")
+	if err != nil {
+		return 0, 0
+	}
+	for _, c := range p.Hardware.Components {
+		if c.Kind == gpu {
+			gpus++
+		}
+	}
+	for _, port := range ports {
+		if hasPort(&p.Hardware, port) {
+			has++
+		}
+	}
+	return gpus, has
+}
+
 type roost struct {
 	dir  string
 	read map[string]*found // by the platform and its bundle

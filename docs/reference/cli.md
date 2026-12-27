@@ -208,6 +208,10 @@ themselves, as how wide a port is, and without one it says that itself. It is fo
 network itself: what is changed in the file of the network later is not taken up. A file that is there is never written over.
 stderr has what the network is worth.
 
+A tray in a roost has a rail for each of its GPUs, which are the components of kind "gpu" in the hardware.yaml of its platform, or
+for each adapter that its --tray-ports are enough for, if that is fewer. stderr says so. --rails and --adapters override it, and
+a dragonfly has no rails.
+
 Exit codes:
   0   done
   2   usage error: a bad flag or file, --roost is no roost, or no such site
@@ -218,7 +222,7 @@ Usage:
   parliament make NAME [flags]
 
 Flags:
-      --adapters int          the adapters of a tray, where they have no rails (default 1)
+      --adapters int          the adapters of a tray, where they have no rails (default 1, where the GPUs do not give --rails)
       --blocking string       the blocking factor at most, as 2:1 (default 1:1, or a balanced dragonfly)
       --group int             how many trays share leaves at most (default what needs the fewest switches)
   -h, --help[=true|false]     help for make
@@ -226,7 +230,7 @@ Flags:
       --network string        a network of the roost, by its name in networks/, instead of one by the options below
       --planes int            how many planes, each with switches of its own and a port of every adapter (default 1)
       --racks int             how many racks (default 1)
-      --rails int             the adapters of a tray, each on a rail of its own
+      --rails int             the adapters of a tray, each on a rail of its own (default in a fat-tree one for each GPU of the tray in --roost)
       --rails-on-leaf int     how many rails share a leaf (default 1)
       --roost string          the roost to write to, which has the platforms and --network
       --shape string          fat-tree, dragonfly, or dragonfly+ with leaves and spines in its groups (default "fat-tree")
