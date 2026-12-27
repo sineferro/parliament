@@ -68,6 +68,45 @@ func TestASlotShowsTheCardInIt(t *testing.T) {
 	})
 }
 
+// The part number is the card's as the serial number is, where both nodes have one.
+func TestASlotShowsThePartNumberOfTheCard(t *testing.T) {
+	const slotModel, model = "q:card.part-number", "q:board.part-number"
+	labelled := func(r *rig, s *site.Site, a, b *fake.Config) {
+		slotted(r, s, a, b)
+		b.Numbers[model] = "M-7"
+	}
+	run(t, labelled, func(r *rig) {
+		r.slot("at first", "B-1", true)
+		r.want("its part number", r.at(slotModel), "M-7")
+		r.do(r.b, "machine-replace", map[string]any{"component": "board", "serial": "B-2",
+			"identity": map[string]string{"part-number": "M-8"}})
+		r.passes(3)
+		r.slot("with a card of another model", "B-2", false)
+		r.want("its part number", r.at(slotModel), "M-8")
+		r.do(r.b, "machine-replace", map[string]any{"component": "board", "serial": "B-2",
+			"identity": map[string]string{"part-number": "M-9"}})
+		r.passes(3)
+		r.want("the part number alone", r.at(slotModel), "M-9")
+		r.want("told so far", r.told(), []string(nil))
+		r.do(r.a, "machine-replace", map[string]any{"component": "card", "serial": "B-2",
+			"identity": map[string]string{"part-number": "X"}})
+		r.passes(3)
+		r.want("put right", r.at(slotModel), "M-9")
+		r.want("told", r.told(), []string{"reasserted a q:card.part-number=M-9"})
+		r.swap("B-1")
+		r.slot("with the first again", "B-1", true)
+		r.want("its part number", r.at(slotModel), "M-7")
+		r.want("what differs", r.k.State().Enclosures["a"].Differs, []Difference(nil))
+	})
+	run(t, func(r *rig, s *site.Site, a, b *fake.Config) {
+		labelled(r, s, a, b)
+		delete(a.Numbers, slotModel)
+	}, func(r *rig) {
+		r.slot("a server that has no part number there", "B-1", true)
+		r.want("told", r.told(), []string(nil))
+	})
+}
+
 func TestASlotThatSomebodyElseChanges(t *testing.T) {
 	run(t, slotted, func(r *rig) {
 		other := func() { r.do(r.a, "machine-replace", map[string]any{"component": "card", "serial": "X-1"}) }

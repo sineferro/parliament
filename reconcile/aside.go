@@ -28,7 +28,9 @@ func (k *Keeper) asides(n *node) []aside {
 // stands says whether an order is still what its key should hold. How a node took an aside stands for the next.
 func (k *Keeper) stands(enclosure string, o order) bool {
 	return k.wants[enclosure][o.key] == o.target || o.key == k.shareKey(enclosure) ||
-		slices.ContainsFunc(k.cards[enclosure], func(c occupant) bool { return c.shows == o.key })
+		slices.ContainsFunc(k.cards[enclosure], func(c occupant) bool {
+			return c.shows.serial == o.key || c.shows.model == o.key
+		})
 }
 
 // asideOrders is what a node is to be told of its asides after a read. It requires k.mu.

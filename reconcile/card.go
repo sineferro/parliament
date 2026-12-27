@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,13 +22,19 @@ type replaceBody struct {
 	Identity  map[string]string `json:"identity,omitempty"`
 }
 
-// occupant is an enclosure that is a part of the one that it sits in. It is one thing with one serial number, which its own
-// node says.
+// occupant is an enclosure that is a part of the one that it sits in. It is one thing with one serial number and one part
+// number, which its own node says.
 type occupant struct {
-	inner string
-	part  string // of the outer one
-	says  string // the key of the inner one's node that has the serial number
-	shows string // the outer one's
+	inner       string
+	part        string // of the outer one
+	says, shows label  // the keys of the inner one's node and of the outer one's
+}
+
+// label is what is written on a card, or the machine keys of that.
+type label struct{ serial, model string }
+
+func labelOf(part string) label {
+	return label{statekey.Serial(part).String(), statekey.PartNumber(part).String()}
 }
 
 // slot is what a node has yet to be told of a card of it, and was told.
@@ -36,7 +43,7 @@ type slot struct {
 	// card it has is no new card, so with the number of the site's first card it is to keep these: the inventory has them, and
 	// so does a virtual machine that runs.
 	own  map[string]string
-	held string // the last number that it was told and had
+	held label // the last that it was told and had
 }
 
 // cardsOf is the cards of each enclosure, by part.
@@ -44,8 +51,7 @@ func cardsOf(s *site.Site) map[string][]occupant {
 	all := map[string][]occupant{}
 	for name, e := range s.Enclosures {
 		if e.Part != "" {
-			all[e.In] = append(all[e.In], occupant{name, e.Part, statekey.Serial(s.Kinds[e.Kind].Identity).String(),
-				statekey.Serial(e.Part).String()})
+			all[e.In] = append(all[e.In], occupant{name, e.Part, labelOf(s.Kinds[e.Kind].Identity), labelOf(e.Part)})
 		}
 	}
 	for _, cards := range all {
@@ -54,13 +60,13 @@ func cardsOf(s *site.Site) map[string][]occupant {
 	return all
 }
 
-// saysKey is the key at which an enclosure that is a part of another has its serial number, "" for any other.
-func (k *Keeper) saysKey(enclosure string) string {
+// saysKeys is the keys at which an enclosure that is a part of another has its own numbers, empty for any other.
+func (k *Keeper) saysKeys(enclosure string) label {
 	e := k.site.Enclosures[enclosure]
 	if e.Part == "" {
-		return ""
+		return label{}
 	}
-	return statekey.Serial(k.site.Kinds[e.Kind].Identity).String()
+	return labelOf(k.site.Kinds[e.Kind].Identity)
 }
 
 // begunWith keeps what the parts of a node's run began with. It requires k.mu.
@@ -77,13 +83,13 @@ func (k *Keeper) begunWith(n *node, m nodeapi.Machine) {
 	}
 }
 
-// serialOf is the serial number that a card says it has, "" for one that says none or was never read. The end of a simulator is
-// no news of the hardware, so one whose node is gone has the last. It requires k.mu.
-func (k *Keeper) serialOf(c occupant) string {
+// labelSaid is the numbers that a card says it has, "" for one that it does not say or that was never read. The end of a
+// simulator is no news of the hardware, so one whose node is gone has the last. It requires k.mu.
+func (k *Keeper) labelSaid(c occupant) label {
 	if n := k.last[c.inner]; n != nil {
-		return n.state[c.says].Text
+		return label{n.state[c.says.serial].Text, n.state[c.says.model].Text}
 	}
-	return ""
+	return label{}
 }
 
 // awaitsCard says whether a card of a node joins and was not read yet, so that the node has yet to be told of it. It
@@ -99,20 +105,30 @@ func (k *Keeper) awaitsCard(n *node) bool {
 func (k *Keeper) cardAsides(n *node) []aside {
 	var all []aside
 	for _, c := range k.cards[n.enclosure] {
-		serial, s := k.serialOf(c), n.slots[c.part]
+		is, s := k.labelSaid(c), n.slots[c.part]
 		_, out := n.state[absentKey(c.part)]
-		if serial == "" || s == nil || out {
+		if is.serial == "" || s == nil || out {
 			continue
 		}
-		k.firsts[c.inner] = cmp.Or(k.firsts[c.inner], serial)
-		body := replaceBody{Component: c.part, Serial: serial}
-		if serial == k.firsts[c.inner] {
-			body.Identity = s.own
+		k.firsts[c.inner] = cmp.Or(k.firsts[c.inner], is.serial)
+		body := replaceBody{Component: c.part, Serial: is.serial, Identity: map[string]string{}}
+		if is.serial == k.firsts[c.inner] {
+			maps.Copy(body.Identity, s.own)
 		}
-		a := aside{order: order{key: c.shows, repair: s.held == serial}, held: n.state[c.shows].Text == serial}
-		a.part, a.text, a.act = c.part, serial, nodeapi.Act{Name: actReplace, Body: body}
-		if a.held {
-			s.held = serial
+		shown, shows := n.state[c.shows.model]
+		if !shows { // so it takes none
+			is.model = ""
+		} else if is.model != "" {
+			body.Identity[strings.TrimPrefix(c.shows.model, statekey.Quantity(c.part+".").String())] = is.model
+		}
+		a := aside{order: order{key: c.shows.serial, repair: s.held == is}}
+		a.part, a.text, a.act = c.part, is.serial, nodeapi.Act{Name: actReplace, Body: body}
+		if n.state[c.shows.serial].Text == is.serial {
+			if a.held = is.model == "" || shown.Text == is.model; a.held {
+				s.held = is
+			} else {
+				a.key, a.text = c.shows.model, is.model
+			}
 		}
 		all = append(all, a)
 	}
@@ -137,7 +153,7 @@ func (k *Keeper) inSlot(enclosure, act string, body json.RawMessage) string {
 		return "" // the node refuses it, or it is of something else
 	}
 	for _, c := range k.cards[enclosure] {
-		if c.part == of.Component && k.serialOf(c) != "" {
+		if c.part == of.Component && k.labelSaid(c).serial != "" {
 			return c.inner
 		}
 	}

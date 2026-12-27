@@ -285,7 +285,10 @@ be one part. Some cases to know:
   the one that was in as this run of `parliament` began, so give nodes that you attach with their first cards in. Any other card
   has new ones each time that the server's node begins again. The inventory keeps the numbers of the start: after a swap, ask
   the BMC.
-- **The part number** stays that of the server's capture, as tyto takes no other. Have both captures show the same.
+- **The part number** follows the card too, where the platforms of both have it: `q:nic1.part-number` at the server, and
+  `q:board.part-number` at the card. To put in a card of another model, state it as you replace the card, with `"identity":
+  {"part-number": "..."}` in the body of `machine-replace`. Where one of the two has none, the server shows what its own capture
+  has.
 - A part that somebody took out of the server by `machine-remove` is left alone until it is back.
 - A card that is pulled by `facts/enclosure` is without power, and the server still lists it.
 - If the node of the card is gone, or shows no serial number, the server keeps what it has.

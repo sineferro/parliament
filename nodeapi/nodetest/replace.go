@@ -56,6 +56,10 @@ func TakesReplacement(t *testing.T, start Rig, part, port string) {
 	if is = numbers(); is[serial] != "NEW-2" || is[model] != was[model] || is[mac] == was[mac] || is[guid] == was[guid] {
 		r.Errorf("with nothing stated %v became %v", was, is)
 	}
+	r.do(replace("NEW-5", map[string]string{"part-number": "MODEL-2"}), replace("NEW-6", nil))
+	if is = numbers(); is[serial] != "NEW-6" || is[model] != "MODEL-2" {
+		r.Errorf("with a part number stated, and then another part with none, %v became %v", was, is)
+	}
 	r.do(replace(was[serial], nil))
 	if is = numbers(); !maps.Equal(is, was) {
 		r.Errorf("with the serial number of the start %v became %v", was, is)
@@ -65,7 +69,7 @@ func TakesReplacement(t *testing.T, start Rig, part, port string) {
 		r.Error("a part that was out is still out once it is replaced")
 	}
 	for what, identity := range map[string]map[string]string{
-		"its part number stated":    {"part-number": was[model]},
+		"a part number of blanks":   {"part-number": " "},
 		"its serial number twice":   {"serial": "NEW-4"},
 		"a number that it has not":  {"mac.none": was[mac]},
 		"a text that is no address": {"mac." + port: "N/A"},

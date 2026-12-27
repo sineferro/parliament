@@ -204,10 +204,11 @@ func (k *Keeper) enroll(c Newcomer) *node {
 		}
 	}
 	for _, held := range k.cards[c.Enclosure] {
-		n.follows[held.shows] = true
+		n.follows[held.shows.serial], n.follows[held.shows.model] = true, true
 		n.follows[absentKey(held.part)], n.silent[absentKey(held.part)] = true, true
 	}
-	for _, key := range []string{k.shareKey(c.Enclosure), k.perstKey(c.Enclosure), k.saysKey(c.Enclosure)} {
+	says := k.saysKeys(c.Enclosure)
+	for _, key := range []string{k.shareKey(c.Enclosure), k.perstKey(c.Enclosure), says.serial, says.model} {
 		if key != "" {
 			n.follows[key] = true
 		}

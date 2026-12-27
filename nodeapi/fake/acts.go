@@ -276,8 +276,8 @@ func (n *Node) seat(component, act string) answer {
 	return done
 }
 
-// replace puts another part in. What is not stated of it is made of the new serial number and of what the part of the start had,
-// and is that itself with the serial number of the start.
+// replace puts another part in. Its part number stays where none is stated. What else is not stated of it is made of the new
+// serial number and of what the part of the start had, and is that itself with the serial number of the start.
 func (n *Node) replace(b replaceBody) answer {
 	serial := statekey.Serial(b.Component).String()
 	first, is := n.cfg.Numbers[serial]
@@ -294,10 +294,10 @@ func (n *Node) replace(b replaceBody) answer {
 	}
 	for _, key := range slices.Sorted(maps.Keys(n.cfg.Numbers)) {
 		part, kind, _ := statekey.Key(key).Identity()
-		if part != b.Component || kind == statekey.PartNumberKind {
+		text, has := stated[key]
+		if part != b.Component || kind == statekey.PartNumberKind && !has && b.Serial != first {
 			continue
 		}
-		text, has := stated[key]
 		switch {
 		case kind == statekey.SerialKind:
 			text = b.Serial
@@ -324,7 +324,10 @@ func number(key statekey.Key, text string) bool {
 		mac, err := net.ParseMAC(text)
 		return err == nil && mac[0]&1 == 0
 	}
-	return kind != statekey.SerialKind && kind != statekey.PartNumberKind && strings.ContainsAny(text, "0123456789")
+	if kind == statekey.PartNumberKind {
+		return strings.TrimSpace(text) != ""
+	}
+	return kind != statekey.SerialKind && strings.ContainsAny(text, "0123456789")
 }
 
 // misshapen is a link that is neither a part's nor a port's.

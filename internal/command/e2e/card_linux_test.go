@@ -115,3 +115,32 @@ func TestACardInARealServer(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A card of another model, as an operator puts it in, shows its part number in the server too.
+func TestAModelOfACardInARealServer(t *testing.T) {
+	o, stop := launch(t, runDir(t), `apiVersion: parliament/v0
+kind: Site
+places: {r1: {kind: rack}}
+kinds:
+  server: {platform: `+nodetest.CardPlatform+`, bundle: b1}
+  card: {platform: `+nodetest.CardPlatform+`, bundle: b1, identity: `+nodetest.Card+`}
+enclosures:
+  server: {kind: server, at: r1/1}
+  card: {kind: card, in: server, part: `+nodetest.Card+`}
+`)
+	body := `{"enclosures": ["card"], "body": {"component": "` + nodetest.Card + `", "serial": "CARD-2", ` +
+		`"identity": {"part-number": "M-2"}}}`
+	if status := o.call("POST", "/v0/operator/machine-replace", body, nil); status != 200 {
+		t.Fatalf("the act answered %d", status)
+	}
+	shows := func(key, text string) event {
+		return event{Kind: "change", Enclosure: "server", Key: "q:" + nodetest.Card + "." + key, Value: text, Source: source{1}}
+	}
+	o.until(shows("part-number", "M-2"), shows("serial", "CARD-2"))
+	if why := o.why(); len(why) > 0 {
+		t.Errorf("the run is not valid: %q", why)
+	}
+	if err := stop(); err != nil {
+		t.Error(err)
+	}
+}
