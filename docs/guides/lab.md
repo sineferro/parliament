@@ -230,6 +230,32 @@ turns them on, as by `sriov_numvfs`. The slots of one machine have at most 128 f
   machine.
 - tyto takes no snapshot of a machine that is on.
 
+**A device can be a part of the server.** Then a card that is pulled or replaced at the BMC goes from its machine too, and comes
+back with it. `part` names the part as `hardware.yaml` of the server's platform does:
+
+```yaml
+slots: {1: {vfio-user: /cards, part: card1}}
+```
+
+- **Every server with a machine needs that part**, as they all have the same slots. The trays that the lab makes have no card
+  among their parts, so this is for [a site of your own](lab-site.md) on platforms that have one. Two slots cannot name one part.
+- **tyto refuses a part that the platform lacks**, as only it reads the platform. The lab then ends, and the last lines of its log
+  name the slot and the part. In a [group](lab-groups.md) it is the group's log, and the node is started again every 2 seconds.
+- **It needs v0.13.0 of tyto or later**, which the images of this release have.
+
+**The device can take the part's numbers.** With `control: true` tyto tells the device its serial number, part number and
+addresses, which are those that the BMC shows, each time before it connects:
+
+```yaml
+slots: {1: {vfio-user: /cards, part: card1, control: true}}
+```
+
+- **The program listens at a second socket for this**, which is `/cards/r1-tray-01.control` for the device at `/cards/r1-tray-01`.
+  Start it so. A device that is not told gets no connection.
+- **It needs `part`**, whose numbers these are, and v0.14.0 of tyto or later. The images of this release have tyto v0.13.0, which
+  refuses the key. For a newer one, [build the images](#or-build-them) with `--build-arg TYTO=TAG`, and put their tag into
+  [`images`](#the-lab-file).
+
 [The guide to tyto](https://github.com/sineferro/tyto/blob/v0.13.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
 
 ## In a cluster

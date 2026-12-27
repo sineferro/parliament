@@ -19,7 +19,9 @@ network: {tap: tap{{.Machine.Machine}}}
 slots:
 {{- range $slot, $sockets := .Of.Slots}}
   {{$slot}}: {vfio-user: {{$sockets.Dir}}/{{$.Machine.Name}}
-  {{- with $sockets.Functions}}, functions: {count: {{.Count}}, vfio-user: {{$sockets.Dir}}/{{$.Machine.Name}}.vf%f}{{end}}}
+  {{- with $sockets.Functions}}, functions: {count: {{.Count}}, vfio-user: {{$sockets.Dir}}/{{$.Machine.Name}}.vf%f}{{end}}
+  {{- with $sockets.Part}}, part: {{yaml .}}{{end}}
+  {{- if $sockets.Control}}, control: {{$sockets.Dir}}/{{$.Machine.Name}}.control{{end}}}
 {{- end}}
 {{- end}}
 state-port: true

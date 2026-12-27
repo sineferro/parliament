@@ -127,6 +127,11 @@ func TestReadRefuses(t *testing.T) {
 			"slots: "},
 		{"trays: 1\nmachines: 1\nslots: {1: {vfio-user: /" + strings.Repeat("a", 42) + ", functions: {count: 1}}}\n",
 			"slots[1]: "},
+		{"trays: 1\nmachines: 1\nslots: {1: {vfio-user: /cards, part: card1.fw}}\n", "slots[1].part: "},
+		{"trays: 1\nmachines: 1\nslots: {1: {vfio-user: /a, part: card1}, 2: {vfio-user: /b, part: card1}}\n", "slots[2].part: "},
+		{"trays: 1\nmachines: 1\nslots: {1: {vfio-user: /cards, control: true}}\n", "slots[1].control: "},
+		{"trays: 1\nmachines: 1\nslots: {1: {vfio-user: /" + strings.Repeat("a", 40) + ", part: card1, control: true}}\n",
+			"slots[1]: "},
 	} {
 		_, err := Read(strings.NewReader(head+c.body), "", "", nil)
 		if !errors.Is(err, ErrForm) || !strings.Contains(err.Error(), c.says) {

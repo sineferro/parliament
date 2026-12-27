@@ -15,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sineferro/flightpath/yamlfile"
+	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/internal/plain"
 	"github.com/sineferro/parliament/site"
@@ -65,6 +66,8 @@ type file struct {
 type fileSlot struct {
 	Dir       string         `yaml:"vfio-user"`
 	Functions *fileFunctions `yaml:"functions"`
+	Part      string         `yaml:"part"`
+	Control   bool           `yaml:"control"` // whether a control socket is beside the device's
 }
 
 type fileFunctions struct {
@@ -160,16 +163,20 @@ func (f *file) check() error {
 			return broken(fmt.Sprintf("ports[%d]", i), "%d is no port, or there twice", p)
 		}
 	}
-	var taken []string // the directories of the slots before
+	var taken, parts []string // the directories and the parts of the slots before
 	functions := len(f.Slots)
 	for _, n := range slices.Sorted(maps.Keys(f.Slots)) {
-		where, dir, most := fmt.Sprintf("slots[%d]", n), f.Slots[n].Dir, maxSockets
-		if v := f.Slots[n].Functions; v != nil {
+		slot := f.Slots[n]
+		where, dir, most := fmt.Sprintf("slots[%d]", n), slot.Dir, maxSockets
+		if v := slot.Functions; v != nil {
 			if err := between(where+".functions.count", v.Count, 1, maxVirtual); err != nil {
 				return err
 			}
 			functions += v.Count
 			most -= len(".vf127")
+		}
+		if slot.Control {
+			most = maxSockets - len(".control") // the longest of all
 		}
 		switch {
 		case n < 1 || n > maxSlots:
@@ -178,9 +185,14 @@ func (f *file) check() error {
 			return broken(where, "%q is not the whole path of a directory, at most %d long", dir, most)
 		case slices.Contains(taken, dir):
 			return broken(where, "%q has the devices of another slot", dir)
-		default:
-			taken = append(taken, dir)
+		case slot.Part != "" && !statekey.IsName(slot.Part):
+			return broken(where+".part", "%q is no name of a component", slot.Part)
+		case slot.Part != "" && slices.Contains(parts, slot.Part):
+			return broken(where+".part", "%q is the part of another slot", slot.Part)
+		case slot.Control && slot.Part == "":
+			return broken(where+".control", "it is for a slot with a part, whose serial number and addresses the device gets")
 		}
+		taken, parts = append(taken, dir), append(parts, slot.Part)
 	}
 	if functions > maxOfAll {
 		return broken("slots", "a machine has %d functions with the physical ones, and at most %d", functions, maxOfAll)

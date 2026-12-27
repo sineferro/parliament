@@ -74,6 +74,7 @@ var places = map[string][]struct{ body, site string }{
 	"uplink":          {{head + "site: rack.yaml\nethernet: true\nuplink: \"0/HERE\"\n", within("")}},
 	"together":        {{wiredOne + "together: \"HERE\"\n", within("KIND")}},
 	"card":            {{head + "card: \"HERE\"\ntrays: 1\nmachines: 1\n", ""}},
+	"slots.part":      {{head + "slots: {1: {vfio-user: /cards, part: \"HERE\"}}\ntrays: 1\nmachines: 1\n", ""}},
 	"images.registry": {{head + "images: {registry: \"HERE\"}\ntrays: 1\n", ""}},
 	"images.tag":      {{head + "images: {tag: \"HERE\"}\ntrays: 1\n", ""}},
 
