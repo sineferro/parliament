@@ -37,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         # the lowest that works, as the README says it, and the one in the images where that is another
-        tyto: [v0.11.0]
+        tyto: [v0.12.0]
     env:
       PARLIAMENT_TYTO: ${{ github.workspace }}/bin/tyto
       PARLIAMENT_ROOST: ${{ github.workspace }}/tyto/testing/roost
