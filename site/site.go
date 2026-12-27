@@ -40,13 +40,15 @@ type Position struct {
 type Kind struct {
 	Left             Left
 	Platform, Bundle string
-	Feed             string            // the external feed of its hardware that AC acts name
+	Feed             string            // the external feed of its hardware that AC acts name, "" for one with several
+	Feeds            []string          // the external feeds of hardware with several, sorted
 	Powered          States            // says that a port is ready, as with power
 	Load             string            // the machine key of what it draws, in watts
 	Delivers         States            // says that a source delivers, none for one that does whenever it has AC
 	Share            string            // the signal that takes the watts which it gives to its buses
 	ReleasesPerst    States            // says that it lets go of PERST at its slots, none where nothing does
 	Perst            string            // its choice that says whether what it sits in holds it in reset, as slot.perst
+	Identity         string            // its component that stands for all of one that sits in another, by its serial number
 	Leaks            []string          // its leak detectors
 	Flows            []string          // its components that are ok only while coolant flows
 	Ports            map[string]int    // the width of each component that can end a link, with a cable in it
@@ -83,6 +85,26 @@ func (k *Kind) Keys() []string {
 	}
 	slices.Sort(keys)
 	return slices.Compact(keys)
+}
+
+// External is the external feeds of its hardware, sorted, as far as they are told.
+func (k *Kind) External() []string {
+	if k.Feed != "" {
+		return []string{k.Feed}
+	}
+	return k.Feeds
+}
+
+// SetExternal says what these are.
+func (k *Kind) SetExternal(feeds []string) {
+	k.Feed, k.Feeds = "", nil
+	switch len(feeds) {
+	case 0:
+	case 1:
+		k.Feed = feeds[0]
+	default:
+		k.Feeds = slices.Sorted(slices.Values(feeds))
+	}
 }
 
 // ReadyAt is what says that a port of the kind is ready.
@@ -183,14 +205,16 @@ type Loop struct {
 type Enclosure struct {
 	Kind   string
 	In     string // the enclosure that it sits in, which has its position too and is in no other, "" for none
+	Part   string // the component of that one that it is, "" for not told
 	At     Position
 	From   []string
 	Need   int
-	Attach string // the operator address of a node that runs already, "" for one to start
-	BMC    BMC    // where the BMC of such a node is, as far as that is told
-	Level  int    // of a switch: 1 for a leaf and more towards the core, 0 for not told
-	Group  string // of hosts whose rails share leaves, or of a dragonfly's switches, "" for not told
-	VM     string // the file by which tyto runs the enclosure's host as a virtual machine, "" for none
+	By     map[string]string // the one of From that each external feed of its hardware has, nil where all are fed as one
+	Attach string            // the operator address of a node that runs already, "" for one to start
+	BMC    BMC               // where the BMC of such a node is, as far as that is told
+	Level  int               // of a switch: 1 for a leaf and more towards the core, 0 for not told
+	Group  string            // of hosts whose rails share leaves, or of a dragonfly's switches, "" for not told
+	VM     string            // the file by which tyto runs the enclosure's host as a virtual machine, "" for none
 }
 
 // BMC is where a BMC is, each as host:port, "" for not told.

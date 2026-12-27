@@ -63,6 +63,7 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 | `--client-ca` | The CA that signs the clients' certificates | A client needs none |
 | `--token-file` | The file of the API's token | `token` in the run directory |
 | `--from` | A [snapshot](#snapshots) of the site, for it to begin as that | It begins with every fact in order |
+| `--graphql=false` | The API answers no [question in GraphQL](#questions-in-graphql), and holds nothing in memory for them. `run` takes it too | It answers them |
 | `--networks` | The [networks](#networks-inside) that run inside, as a YAML file. `run` takes it too | None runs |
 | `--insecure-files` | Take files of tokens, keys and accounts that others than their owner can read, and have the nodes take the accounts so. The run directory has to be closed all the same | They are refused with code 4 |
 | `--attach-tokens` | The [operator tokens](#nodes-that-run-already) of the attached enclosures, and the logins of their BMCs | None can be attached |
@@ -96,9 +97,10 @@ The inventory is a JSON list of every enclosure with its BMCs' addresses, login 
 schema](../reference/inventory.schema.json) has it. Tools read it, a scenario goes by it, and `flightpath nvlink --bmcs` takes it
 as it is. Of an attached one it has what [the user told](#nodes-that-run-already), and says what nobody did.
 
-`macs` of a BMC has the network cards that it shows, as tyto's own inventory gives them: the `role`, which is `host` for a card of
-the machine and `bmc` for one of the BMC itself, the `path` of its EthernetInterface in Redfish, and the `mac` as Redfish writes
-it, which may be in capitals. They are drawn from the site's name and the enclosure's, so they stay the same from run to run.
+`macs` of a BMC has the network cards that it shows, as tyto's own inventory gives them: the `role`, which is `host` for a card
+of the machine and `bmc` for one of the BMC itself, the `path` of its EthernetInterface in Redfish, and the `mac` as Redfish
+writes it, which may be in capitals. They are drawn from the site's name and the enclosure's, so they stay the same from run to
+run. A card that is replaced has another address, which only the BMC tells.
 
 ### Nodes that run already
 
@@ -280,8 +282,9 @@ finds another `run` than before has missed events, whatever the numbers say, and
 
 The newest events are kept, enough for all power in the site to go off and on four times. The site file gives how many: 12 for
 each feed, bus and enclosure, 12 for the AC of each enclosure's node and for each machine key that its kind names in `powered`,
-`load`, `delivers` and `share`, and 36 for each link. It is never fewer than 100000 nor more than 2000000. A kept event takes
-about 200 bytes, so a full log holds between 20 MB and 400 MB, and the process may take three times that while the log fills.
+`load`, `delivers` and `share`, 12 for each feed of a machine whose feeds have sources of their own, and 36 for each link. It is
+never fewer than 100000 nor more than 2000000. A kept event takes about 200 bytes, so a full log holds between 20 MB and 400 MB,
+and the process may take three times that while the log fills.
 
 **A `change` event is only of a key that the site goes by**: one that the kind of the enclosure names in `powered`, `load`,
 `delivers` or `share`, or that of its feed, of a port with a link or of a leak detector. Who waits for another, as one for the
@@ -347,6 +350,8 @@ event, so whoever wants them reads them again:
 
 Some things to know:
 
+- An enclosure whose machine has [several feeds](../reference/site-file.md#a-machine-with-several-feeds), each with a source of
+  its own, has these as `by` in its `feeds`, and which of them have power as `feeds` in its facts. In GraphQL that is `inlets`.
 - What nobody told is left out, and is not zero: a feed without `capacity` has none that is stated, and an enclosure without
   `feeds` always has AC.
 - The ports are those of the `kinds`, as all enclosures of a kind have the same. The platform and the bundle are there too, the
@@ -356,6 +361,111 @@ Some things to know:
 - `attached` says that somebody else started a node, and `vm` that its host is a virtual machine. No address, file, login or token
   is in the answer. `GET enclosures` has where the BMCs are.
 - What a kind says of the machine keys of its nodes, as `powered` or `load`, is not there: it is between parliament and the nodes.
+
+### Questions in GraphQL
+
+`POST graphql` answers a question about the structure of the site and the shared facts, in [GraphQL](https://graphql.org/learn/).
+It is for whoever wants to follow what hangs on what, and to get just that. [The schema](../reference/schema.graphql) has
+everything that can be asked. A client can read it from a running site too, by the questions that GraphQL has for that, but for
+`description` of `__Schema` and `isOneOf` of `__Type`, which parliament does not know.
+
+This asks what `whip-1` of [the example rack](../../examples/rack/README.md) is for, and which InfiniBand cables hang on that:
+
+```
+cat > question.graphql <<'END'
+{
+  feed(name: "whip-1") {
+    on
+    powers {
+      name
+      delivers {
+        name
+        up
+        from { name fedBy { __typename ... on Feed { name on } } }
+        powers { name kind links(network: "ib") { path up } }
+      }
+    }
+  }
+}
+END
+jq -Rs '{query: .}' question.graphql |
+  curl -s -H "Authorization: Bearer $token" $api/v0/graphql -d @- > answer.json
+jq -c '.data.feed | {on}, (.powers[] | .name, (.delivers[] | {name, up}, .from[], .powers[]))' answer.json
+```
+
+```
+{"on":true}
+"shelf-1"
+{"name":"busbar","up":true}
+{"name":"shelf-1","fedBy":[{"__typename":"Feed","name":"whip-1","on":true}]}
+{"name":"shelf-2","fedBy":[{"__typename":"Feed","name":"whip-2","on":true}]}
+{"name":"leaf-1","kind":"ibswitch","links":[{"path":"hca0-cable-1","up":true},{"path":"hca0-cable-2","up":true},{"path":"hca0-cable-3","up":true},{"path":"hca0-cable-4","up":true},{"path":"uplink-1-1","up":true},{"path":"uplink-1-2","up":true}]}
+{"name":"leaf-2","kind":"ibswitch","links":[{"path":"hca1-cable-1","up":true},{"path":"hca1-cable-2","up":true},{"path":"hca1-cable-3","up":true},{"path":"hca1-cable-4","up":true},{"path":"uplink-2-1","up":true},{"path":"uplink-2-2","up":true}]}
+{"name":"spine-1","kind":"ibswitch","links":[{"path":"uplink-1-1","up":true},{"path":"uplink-2-1","up":true}]}
+{"name":"spine-2","kind":"ibswitch","links":[{"path":"uplink-1-2","up":true},{"path":"uplink-2-2","up":true}]}
+{"name":"sw-1","kind":"switch","links":[]}
+{"name":"sw-2","kind":"switch","links":[]}
+{"name":"tray-1","kind":"tray","links":[{"path":"hca0-cable-1","up":true},{"path":"hca1-cable-1","up":true}]}
+{"name":"tray-2","kind":"tray","links":[{"path":"hca0-cable-2","up":true},{"path":"hca1-cable-2","up":true}]}
+{"name":"tray-3","kind":"tray","links":[{"path":"hca0-cable-3","up":true},{"path":"hca1-cable-3","up":true}]}
+{"name":"tray-4","kind":"tray","links":[{"path":"hca0-cable-4","up":true},{"path":"hca1-cable-4","up":true}]}
+```
+
+So `whip-1` feeds `shelf-1`, which delivers to `busbar`, and so does `shelf-2`, which is on `whip-2`. The switches of NVLink have
+no cable of `ib`. After `facts/feed` has turned `whip-1` off, the same question says that the feed is off, and that all else stays
+up by the other shelf:
+
+```
+{"on":false}
+"shelf-1"
+{"name":"busbar","up":true}
+{"name":"shelf-1","fedBy":[{"__typename":"Feed","name":"whip-1","on":false}]}
+{"name":"shelf-2","fedBy":[{"__typename":"Feed","name":"whip-2","on":true}]}
+{"name":"leaf-1","kind":"ibswitch","links":[{"path":"hca0-cable-1","up":true},{"path":"hca0-cable-2","up":true},{"path":"hca0-cable-3","up":true},{"path":"hca0-cable-4","up":true},{"path":"uplink-1-1","up":true},{"path":"uplink-1-2","up":true}]}
+...
+```
+
+It says what hangs on what and how it is now. It does not say what would happen if something else failed.
+
+**An answer** has the `data` that was asked for, and beside it what GraphQL calls `extensions`: `run`, `seq` and `now`, as
+`GET site` has them.
+
+```
+jq -c .extensions answer.json
+```
+
+```
+{"run":"H5YV5MGRPK3HQHEGRDBTSRVKTR","now":"2026-12-27T02:05:40.981209878Z","seq":43}
+```
+
+- All of an answer is of one moment, that of `seq`. The BMCs alone are those of now.
+- Answers with another `seq` are of other moments. Two with the same one can still differ in what no event tells of: `drawn`,
+  `shares` and `unread`, which follow what the machines draw.
+- What a question gives is what `GET site` and the status give, under the same names. What nobody told is null.
+- Every way through the site can be gone from both ends: `powers` and `fedBy`, `from` and `delivers`, `in` and `holds`.
+- The `ends` of a link are the ports that its plugs are in now, and so are the `links` of an enclosure. `b` stays the port of the
+  site file.
+- The password of a BMC is in the inventory alone, and what is inside a machine is its node's: `operator/READ` asks that.
+- Nothing can be changed by a question. An act is a call of its own, and `changes` tells what changed since.
+
+**Clients of GraphQL** can be used as they are. Of the members of a body, `query`, `operationName` and `variables` are what
+GraphQL has them for, `extensions` is taken and nothing is done with it, and any other is refused, as in every call. A client
+that accepts `application/graphql-response+json`, and does not prefer `application/json`, is answered with that type.
+
+**A refusal** has `errors`, as GraphQL has them, each with a `message` for people. Beside them is `reason`, the fixed word that
+every refusal of this API has. It is an addition to the form of GraphQL. The status is not 200, whatever type is accepted.
+
+**A question that asks for too much gets no part of an answer.** These are the reasons that no other call has:
+
+| Reason | |
+|---|---|
+| `too-deep` | It has fields within fields for more than 16 levels |
+| `too-much` | It visits more than 30000 parts of the site, has more than 1000 fields once its fragments are written out, has more than 16 operations and fragments, or so many variables, spreads and lists that it would take long to check. A part counts each time that the question comes by it, so one that goes round over the cables grows fast. Each name in `unread` counts too, and each cable that `links(network:)` leaves out. With 16 colons or more, as of fields with other names, or with very long names, a visit counts for more than one |
+| `bad-question` | It is no GraphQL, or asks for what the schema does not have. `errors` says where and how |
+| `graphql-off` | Parliament was started with `--graphql=false` |
+
+`--graphql=false` is for a site that has no memory to spare: what is held for the questions is some 0.4 MiB for
+the example rack, and 1.4 MiB for a site of 1200 enclosures and 2800 links.
 
 ### Acts of the nodes
 
@@ -438,7 +548,7 @@ at every enclosure as `site-holds`, and `enclosures` has the call to use:
 
 | Act | In its place |
 |---|---|
-| `machine-ac-loss` and `machine-ac-restore` of the feed that the kind names, and `machine-ac-cycle` there | `facts/enclosure`. `facts/feed` and `facts/bus` for more than one |
+| `machine-ac-loss` and `machine-ac-restore` of a feed that the kind has, and `machine-ac-cycle` there | `facts/enclosure`. `facts/feed` and `facts/bus` for more than one enclosure, or for one feed of a machine with several |
 | `machine-link`, `machine-links` and `machine-cable` of a port with a cable | `facts/path` |
 | The same of a port of the kind without a cable | `facts/link`, which moves one there |
 | `machine-condition` of a leak detector of the site | `facts/leak` |
@@ -457,7 +567,16 @@ that holds it. It changes with the power of that one, as by the button of its ho
 {"reason":"held-by-another","heldBy":{"dpu-1":"server-1"}}
 ```
 
-As long as the fact is `unknown` nobody holds it, and the act is done. What the node then has is put right once that is known.
+The part of a server that such an enclosure [is](../reference/site-file.md#the-card-in-a-slot) is held the other way round:
+`machine-replace` of it at the server is `held-by-another`, by the card. Give the act to the card, and the server follows:
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/operator/machine-replace \
+  -d '{"enclosures": ["dpu-1"], "body": {"component": "board", "serial": "CARD-0002"}}'
+```
+
+As long as `perst` is `unknown`, or the card has shown no serial number, nobody holds it, and the act is done. What the node then
+has is put right once that is known.
 
 All else is allowed, as the loss of a feed that the site does not have. An act that is newer than parliament may change what the
 site holds all the same: that is put right, and is `reasserted`.
@@ -867,11 +986,35 @@ by `machine-input` is put right.
 A node that refuses its share, as one whose tyto does not have the act or whose signal takes no input, is `refused`, once, and
 `differs` from then on. It is not asked again until it is another run or life.
 
+### The feeds of a machine
+
+A machine may have [several feeds](../reference/site-file.md#a-machine-with-several-feeds), as a server with a power supply on
+feed A and one on feed B. This is `server-1` of [examples/air-cooled](../../examples/air-cooled/rack.yaml):
+
+| What happens | The facts of `server-1` | Its node |
+|---|---|---|
+| `rack-a` goes | `ac/feed-a` is `off`. `ac` stays `on` | Loses `feed-a`: that power supply shows `LossOfInput`. The host runs on, and its BMC answers |
+| `rack-b` goes too | `ac/feed-b` and `ac` are `off` | Is dark: `node.power` is `ac-off`, and its BMC does not answer |
+| `rack-a` is back | `ac/feed-a` and `ac` are `on` | Is in standby with that power supply alone |
+| `rack-b` is back | `ac/feed-b` is `on` | Has both power supplies. Its host stays off until somebody turns it on |
+
+What it draws is divided equally among its feeds that have power, so `rack-b` has all of it while `rack-a` is away. With a
+`capacity` in the site file the status then says `over` where that is too much. A bus or a feed that hangs on another is followed
+for each feed as it is for a machine with one. An enclosure that is pulled out loses all of them.
+
+If one feed goes at the instant at which another comes back, the machine is told of the return first, and stays up.
+
+A node [does not show](../stand-ins.md) which of its feeds is lost. Parliament keeps what the node answered, and tells it all of
+them again when it begins anew. So if somebody else takes one feed of a node, past parliament, nothing shows it until the node
+goes dark or begins again. The calls of parliament refuse that, as above. The status and the events have such a feed as
+`node.power/feed-a`.
+
 ### What one enclosure does to another, and when
 
 Parliament reads each node ten times in a real second, and tells another what follows. So where one enclosure changes by itself,
-what hangs on it changes 0.1 to 0.25 s later in real time: a bus that falls with its shelf, a link, or
-[PERST](../reference/site-file.md#an-enclosure-in-another). In site time that is as many times more as the scale is: 1 to 2.5 s
+what hangs on it changes 0.1 to 0.25 s later in real time: a bus that falls with its shelf, a link,
+[PERST](../reference/site-file.md#an-enclosure-in-another), or [the card that a server
+lists](../reference/site-file.md#the-card-in-a-slot). In site time that is as many times more as the scale is: 1 to 2.5 s
 at a scale of 10. A tool that waits until a server is `Off`, and then does what an enclosure in it takes only in reset, is
 refused if it is faster than that. Have a test of such a step run at a scale of 1. An act on a shared fact has no such delay.
 

@@ -30,7 +30,7 @@ func savedSite(t *testing.T, file, feed string, width int) *site.Site {
 	}
 	s, err := site.ReadWith(bytes.NewReader(b), func(s *site.Site) error {
 		for name, k := range s.Kinds {
-			if k.Feed == "" {
+			if len(k.External()) == 0 {
 				k.Feed = feed
 			}
 			for port, is := range k.Ports {

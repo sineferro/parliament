@@ -36,12 +36,13 @@ var layers = map[string][]string{
 	"internal/wholefile": {},
 	"events":             {"duration"},
 	"facts":              {"duration", "site"},
+	"graph":              {"facts", "fleet", "site", "github.com/graph-gophers/graphql-go"},
 	"lab":                {"internal/plain", "site", flightpath + "/yamlfile", roost + "/platform/statekey"},
 	"nodeapi":            {"internal/timeout", "net/http", roost + "/clock"},
 	"fleet":              {roost + "/clock", "internal/timeout", "site", "os/exec"},
 	"timing":             {roost + "/clock", "events", "internal/each", "nodeapi", "site"},
 	"reconcile": {"duration", "events", "facts", "internal/each", "internal/timeout", "nodeapi", "site", "timing",
-		roost + "/clock", roost + "/platform/statekey"},
+		roost + "/clock", roost + "/identity", roost + "/platform/statekey"},
 	"snapshot": {roost + "/clock", "events", "facts", "internal/each", "internal/wholefile", "nodeapi", "reconcile", "site",
 		"timing"},
 	"fabrics": {"events", "internal/secret", "internal/timeout", "reconcile", "site", "snapshot", "os/exec",
@@ -50,8 +51,8 @@ var layers = map[string][]string{
 		flightpath + "/yamlfile", roost + "/clock"},
 	"scenario": {"duration", "events", "facts", "internal/each", "internal/timeout", "nodeapi", "site", "net/http",
 		flightpath + "/yamlfile", roost + "/clock"},
-	"api": {"duration", "events", "fabrics", "facts", "fleet", "internal/timeout", "nodeapi", "reconcile", "site",
-		"snapshot", "timing", "net/http", "github.com/danielgtaylor/huma/v2", flightpath + "/operator", roost + "/clock"},
+	"api": {"duration", "events", "fabrics", "facts", "fleet", "graph", "internal/timeout", "nodeapi", "reconcile",
+		"site", "snapshot", "timing", "net/http", "github.com/danielgtaylor/huma/v2", flightpath + "/operator", roost + "/clock"},
 	"network": {"facts", "internal/plain", "site", flightpath + "/topology/cabling", flightpath + "/topology/report",
 		flightpath + "/topology/routes", flightpath + "/topology/words"},
 	"internal/serve": {"api", "events", "fabrics", "facts", "fleet", "internal/secret", "internal/wholefile", "nodeapi",
@@ -59,7 +60,7 @@ var layers = map[string][]string{
 	"internal/loopback": {},                                                          // for tests
 	"internal/realnode": {},                                                          // for tests
 	"nodeapi/fake":      {roost + "/clock", "nodeapi", roost + "/platform/statekey"}, // for tests
-	"nodeapi/nodetest":  {"nodeapi", "os/exec"},                                      // for tests
+	"nodeapi/nodetest":  {"nodeapi", "os/exec", roost + "/platform/statekey"},        // for tests
 	"internal/command": {roost + "/clock", "fabrics", "facts", "fleet", "internal/serve", "lab", "network", "platforms",
 		"scenario", "site", "net/http", "github.com/spf13/cobra", flightpath + "/program", flightpath + "/yamlfile"},
 	"internal/command/e2e": {},
@@ -67,7 +68,8 @@ var layers = map[string][]string{
 }
 
 // guarded are the imports from outside the module that only a layer that names them has.
-var guarded = []string{"github.com/danielgtaylor/huma/v2", "github.com/spf13/cobra", "net/http", "os/exec"}
+var guarded = []string{"github.com/danielgtaylor/huma/v2", "github.com/graph-gophers/graphql-go", "github.com/spf13/cobra",
+	"net/http", "os/exec"}
 
 // crossing is what an import is in the table, "" for one that needs no place there, and what it breaks, or "".
 func crossing(from, imported string) (own, broken string) {

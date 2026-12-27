@@ -4,8 +4,6 @@ package api
 
 import (
 	"context"
-	"math/big"
-	"strconv"
 	"time"
 
 	"github.com/sineferro/parliament/facts"
@@ -76,6 +74,11 @@ type Power struct {
 	Need int      `json:"need" doc:"How many of these it takes."`
 }
 
+type fed struct {
+	Power
+	By map[string]string `json:"by,omitempty" doc:"What powers each external feed of its machine, if the site tells them apart."`
+}
+
 type loop struct {
 	Position
 	Serves []string `json:"serves,omitempty" doc:"The enclosures on it."`
@@ -86,7 +89,7 @@ type placed struct {
 	Place    string `json:"place,omitempty" doc:"The place that it is at, but for one with 'in'."`
 	Unit     int    `json:"unit,omitempty" doc:"The unit of that place."`
 	In       string `json:"in,omitempty" doc:"The enclosure that it sits in, whose place is its own."`
-	Feeds    *Power `json:"feeds,omitempty" doc:"What powers it. One without always has AC."`
+	Feeds    *fed   `json:"feeds,omitempty" doc:"What powers it. One without always has AC."`
 	Level    int    `json:"level,omitempty" doc:"Of a switch: 1 for a leaf, and more towards the core."`
 	Group    string `json:"group,omitempty" doc:"The hosts whose rails share leaves, or the group of a switch in a dragonfly."`
 	Attached bool   `json:"attached,omitempty" doc:"Whether somebody else started its node."`
@@ -149,14 +152,7 @@ func kindOf(k site.Kind) kind {
 	is := kind{Platform: k.Platform, Bundle: k.Bundle, Passes: k.Passes, Ports: map[string]port{}}
 	for name, width := range k.Ports {
 		p := k.Network[name] // zero for one that is of none
-		rail := ""
-		switch {
-		case p.Rail == site.NoRail:
-			rail = "none"
-		case p.Rail > 0:
-			rail = strconv.Itoa(p.Rail)
-		}
-		is.Ports[name] = port{width, p.Network, p.Technology, p.Joins, rail, p.Plane, p.Number, p.Device}
+		is.Ports[name] = port{width, p.Network, p.Technology, p.Joins, p.RailText(), p.Plane, p.Number, p.Device}
 	}
 	return is
 }
@@ -167,25 +163,13 @@ func placedAs(e site.Enclosure) placed {
 		is.Place, is.Unit = e.At.Place, e.At.Unit
 	}
 	if len(e.From) > 0 {
-		is.Feeds = &Power{e.From, e.Need}
+		is.Feeds = &fed{Power{e.From, e.Need}, e.By}
 	}
 	return is
 }
 
 func fabricOf(n site.Network) fabric {
-	ratio := func(r *big.Rat) string {
-		if r == nil {
-			return ""
-		}
-		return r.Num().String() + ":" + r.Denom().String()
-	}
-	part := func(r *big.Rat) string {
-		if r == nil {
-			return ""
-		}
-		return r.RatString()
-	}
 	t := n.Tolerance
-	return fabric{n.Technology, n.Shape, ratio(n.Blocking), part(n.Throughput), n.Rails,
-		tolerance{ratio(t.Blocking), part(t.Throughput), t.Cables}, n.AcceptedBy}
+	return fabric{n.Technology, n.Shape, site.Ratio(n.Blocking), site.Part(n.Throughput), n.Rails,
+		tolerance{site.Ratio(t.Blocking), site.Part(t.Throughput), t.Cables}, n.AcceptedBy}
 }

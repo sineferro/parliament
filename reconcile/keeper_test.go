@@ -1416,6 +1416,8 @@ func TestStandIns(t *testing.T) {
 		s.Enclosures["d"] = site.Enclosure{Kind: "untold", In: "b", Need: 1}
 		s.Kinds["alone"] = site.Kind{Perst: "slot.perst"}
 		s.Enclosures["e"] = site.Enclosure{Kind: "alone", Need: 1}
+		s.Kinds["card"] = site.Kind{Identity: "board"}
+		s.Enclosures["f"] = site.Enclosure{Kind: "card", In: "a", Part: "slot", Need: 1}
 	}, func(r *rig) {
 		r.events()
 		r.act(facts.Act{Leak: &facts.LeakAct{Place: "b", Size: facts.LeakLarge}})
@@ -1427,8 +1429,9 @@ func TestStandIns(t *testing.T) {
 			"tray":   {MoveTime, OwnID, LinkReturns, NoFaults, NoPosition},
 			"shelf":  {NoFeed, NoDelivers, OwnID, NoDetectors, NoLoad, NoPosition, NoShare},
 			"bare":   {MoveTime, NoFeed, OwnID, NoDetectors, LinkReturns, NoLoad, NoFlows, NoFaults, NoPosition, NoPowered},
-			"told":   {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, ShortReset},
-			"untold": {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst},
+			"told":   {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoSerial, ShortReset},
+			"untold": {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst, NoSerial},
+			"card":   {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst},
 			"alone":  {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst},
 		})
 	})

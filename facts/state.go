@@ -3,6 +3,7 @@
 package facts
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -93,6 +94,8 @@ const (
 type EnclosureState struct {
 	AC  bool `json:"ac" doc:"Whether it has AC."`
 	Out bool `json:"out" doc:"Whether it is out of its position, or what it sits in is."`
+	// Feeds is there for an enclosure whose feeds the site tells apart.
+	Feeds map[string]bool `json:"feeds,omitempty" doc:"Whether each external feed of its machine has power, where the site feeds them apart."` //nolint:lll // a tag is one line
 	// Perst is there for an enclosure that is told of it.
 	Perst string `json:"perst,omitempty" doc:"Whether what it sits in holds it in reset, where the site tells it so."`
 }
@@ -127,7 +130,7 @@ func (m *Model) State() State {
 		}
 	}
 	for name := range m.site.Enclosures {
-		is := EnclosureState{AC: m.ac[name], Out: m.isOut(name)}
+		is := EnclosureState{AC: m.ac[name], Out: m.isOut(name), Feeds: m.feeds(name)}
 		if m.site.TellsPerst(name) {
 			is.Perst = m.perstAt(name)
 		}
@@ -141,7 +144,7 @@ func (m *Model) Links() []LinkState {
 	links := make([]LinkState, len(m.site.Links))
 	for i, l := range m.site.Links {
 		why := m.why(m.cables[i])
-		links[i] = LinkState{A: nameOf(l), B: textOf(l.B), Path: pathOf(l), Up: len(why) == 0, Why: why, Cable: m.cable(i)}
+		links[i] = LinkState{A: nameOf(l), B: textOf(l.B), Path: PathOf(l), Up: len(why) == 0, Why: why, Cable: m.cable(i)}
 	}
 	return links
 }
@@ -159,7 +162,7 @@ func (m *Model) cable(i int) Cable {
 // why is everything that keeps a link down, given with the port that its plug is in now.
 func (m *Model) why(l site.Link) []Cause {
 	var why []Cause
-	if m.paths[pathOf(l)] {
+	if m.paths[PathOf(l)] {
 		why = append(why, Cause{Cause: CausePath})
 	}
 	if m.moving[nameOf(l)] > 0 {
@@ -234,7 +237,8 @@ func (m *Model) draws() map[string]draw {
 	return draws
 }
 
-// draw is what is taken from a feed or a bus. An enclosure takes its load equally from those of its own that give power.
+// draw is what is taken from a feed or a bus. An enclosure takes its load equally from those of its own that give power, or
+// by those of its feeds that have it where the site tells them apart.
 func (m *Model) draw(source string) draw {
 	var d draw
 	if !m.supplies(source) {
@@ -244,14 +248,21 @@ func (m *Model) draw(source string) draw {
 		if !m.ac[name] {
 			continue
 		}
-		from := 0
-		for _, s := range m.site.Enclosures[name].From {
+		e, from, mine := m.site.Enclosures[name], 0, 0
+		sources := e.From
+		if e.By != nil {
+			sources = slices.Collect(maps.Values(e.By))
+		}
+		for _, s := range sources {
 			if m.supplies(s) {
 				from++
 			}
+			if s == source {
+				mine++
+			}
 		}
 		if watts, ok := m.load(name); ok {
-			d.watts += watts / float64(from)
+			d.watts += watts * float64(mine) / float64(from)
 		} else {
 			d.unread = append(d.unread, name)
 		}

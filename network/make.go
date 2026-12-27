@@ -24,10 +24,11 @@ var (
 	ErrAsk  = cabling.ErrAsk // likewise of the network
 )
 
-// The most ports of a switch, and of a host.
+// The most ports of a switch, and the most rails and ports of a host.
 const (
 	MaxRadix = cabling.MaxRadix
-	MaxPorts = cabling.MaxAdapters * site.MaxPlanes
+	MaxRails = cabling.MaxAdapters
+	MaxPorts = MaxRails * site.MaxPlanes
 )
 
 // Ask is a network in a few parameters. Its Hosts are the site's trays.
@@ -138,14 +139,25 @@ func (n *New) design() (*cabling.Design, error) {
 	return d, nil
 }
 
+// TrayPortNames are the names that TrayPorts stands for.
+func (n *New) TrayPortNames() ([]string, error) { return expand(n.TrayPorts, "a tray's") }
+
+func expand(text, whose string) ([]string, error) {
+	if !strings.ContainsAny(text, "{}") {
+		return []string{text}, nil
+	}
+	all, err := site.Expand(text, site.MaxLinks)
+	if err != nil {
+		return nil, cannot("%s ports: %w", whose, err)
+	}
+	return all, nil
+}
+
 // portNames has so many of the names that a text with a range stands for.
 func portNames(text string, want int, whose string) ([]string, error) {
-	all := []string{text}
-	if strings.ContainsAny(text, "{}") {
-		var err error
-		if all, err = site.Expand(text, site.MaxLinks); err != nil {
-			return nil, cannot("%s ports: %w", whose, err)
-		}
+	all, err := expand(text, whose)
+	if err != nil {
+		return nil, err
 	}
 	if len(all) < want {
 		return nil, cannot("%s ports are %d by %q, and the network needs %d", whose, len(all), text, want)

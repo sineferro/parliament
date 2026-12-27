@@ -43,6 +43,7 @@ In answers a word has one meaning wherever it is:
 |---|---|
 | What is true now | `status`, `clock`. The state of tyto's machine is `machine` |
 | What it is made of | `site`, in parliament alone: what hangs on what, with the facts and the number of one moment |
+| What hangs on what, along any way through it | `graphql`, in parliament alone: a question in GraphQL, which only reads. The number of its moment is in `extensions` |
 | What the BMCs' clocks show | `controller/clocks`. tyto gives a list. parliament gives `clocks`, each with its `enclosure` and how far it is `ahead`, beside its `now` |
 | Can this be trusted | `status`: `runValidity` in tyto, and else `valid`, `why` and `standIns`, with `accept` |
 | What changed since | `changes?after=`, answered with `changes`, `seq` and `whole`. In tyto it is `machine/changes` |
@@ -126,6 +127,7 @@ A name that tyto has a list of has a word of its own there, as `no-controller`. 
 | `other-run`, `site-holds`, `held-by-another`, `not-joined`, `not-exited`, `no-snapshot`, `not-restored`, `act-scheduled`, `half-restored`, `site-stands` | They are of a run that is accepted, and of what lies between a site and its nodes |
 | `scale-refused` | tyto says why its own clock cannot be moved, as `host-vm-clock`. A site has that word for each node that refuses, in `enclosures` |
 | `network-down`, `not-ended`, `no-fault`, `no-manager`, `no-partition`, `no-switch`, `no-api` | They say what a network is or has, and tyto has none |
+| `graphql-off`, `bad-question`, `too-deep`, `too-much` | They are of a question in GraphQL, which tyto takes none of. `graphql-off` is 404 |
 | `no-route`, `no-method`, `too-large`, `not-written`, `no-answer`, `not-started`, `too-big`, `stopping`, `internal-error`, `broken-answer` | tyto answers those statuses without a body. `internal-error` is a fault of the program, and `broken-answer` one after the act was done. `too-large` is what was sent, and `too-big` what a node answered |
 
 One word is another mistake in each: `too-late` is 400 in tyto, for an act over 720 hours ahead, which parliament takes, and 408
@@ -151,9 +153,9 @@ done or taken back already is refused by another word than to take back one that
 | A node below refused the act | There is none below | 200, with `done` for each enclosure. If any of them does not have the act, it is 400 `no-act` for all, and none does it. For a shared fact there is a change, `refused` or `missed` |
 
 What a layer holds itself it does not let be changed below it. parliament refuses such an act as `site-holds`, and names the call
-to use. What one enclosure holds at another, as a server the reset of what sits in it, no call of the site changes: such an act is
-`held-by-another`, and `heldBy` names the one that holds it. What is changed behind its back is put right, and told as
-`reasserted`.
+to use. What one enclosure holds at another, as a server the reset of what sits in it, or a card the serial number and the part
+number that its server shows, no call of the site changes: such an act is `held-by-another`, and `heldBy` names the one that holds
+it. What is changed behind its back is put right, and told as `reasserted`.
 
 ### Which cable do I pull
 

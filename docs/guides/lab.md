@@ -28,7 +28,7 @@ or nerdctl fetches them when a lab starts. It has the program `parliament` too: 
 needs BuildKit, and no clone. `release` is the tag of the release that your program is of:
 
 ```sh
-release=v0.2.0
+release=v0.3.0
 docker build --build-context parliament=docker-image://ghcr.io/sineferro/parliament:$release --target guest \
   -f images/Dockerfile -t ghcr.io/sineferro/parliament-guest:$release https://github.com/sineferro/parliament.git#$release
 ```
@@ -230,7 +230,7 @@ turns them on, as by `sriov_numvfs`. The slots of one machine have at most 128 f
   machine.
 - tyto takes no snapshot of a machine that is on.
 
-[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.12.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
+[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.13.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
 
 ## In a cluster
 
@@ -513,7 +513,7 @@ You then owe them the source of the programs under the GPL, above all QEMU. For 
 by the release's tag with `-source` after it. There is no `latest-source`:
 
 ```sh
-docker create --name source ghcr.io/sineferro/parliament:v0.2.0-source none
+docker create --name source ghcr.io/sineferro/parliament:v0.3.0-source none
 docker cp source:/source . && docker rm source
 ```
 

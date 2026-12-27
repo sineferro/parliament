@@ -26,6 +26,7 @@ import (
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/graph"
 	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
@@ -60,12 +61,23 @@ type Config struct {
 	Networks func() map[string]fabrics.Status
 	// StartNetwork has one of them run, and does nothing to one that is up. Its errors are those of fabrics.
 	StartNetwork func(ctx context.Context, name string) error
+	GraphQL      bool // answer questions in it, for which more of the site is held in memory
 }
 
 type server struct {
 	Config
 	site context.Context // what was asked for goes on as long as this, whether or not the client waits for it
 	run  string          // another one at each start, as the numbers of the events begin anew
+
+	graph *graph.Graph // nil where GraphQL is turned off
+}
+
+func newServer(ctx context.Context, c Config) *server {
+	s := &server{Config: c, site: ctx, run: rand.Text()}
+	if c.GraphQL {
+		s.graph = graph.New(c.Plan, c.Keeper.Graph, c.Records)
+	}
+	return s
 }
 
 // Serve answers at l until ctx ends, and closes it. No request is under way any more when it returns.
@@ -74,7 +86,7 @@ func Serve(ctx context.Context, l net.Listener, c Config) error {
 	defer wg.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s := &server{Config: c, site: ctx, run: rand.Text()}
+	s := newServer(ctx, c)
 	var under sync.RWMutex // held by each request
 	closed := false
 	defer func() {
@@ -83,7 +95,7 @@ func Serve(ctx context.Context, l net.Listener, c Config) error {
 		defer under.Unlock()
 		closed = true
 	}()
-	routes := s.api().Handler(c.Token)
+	routes := s.handler()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		under.RLock()
 		defer under.RUnlock()
@@ -121,7 +133,10 @@ type refusal struct {
 	// HeldBy is no member of Enclosures, as its values are names and no words.
 	HeldBy map[string]string `json:"heldBy,omitempty" doc:"By enclosure, the one that it sits in, which holds that."`
 
-	Cause   string `json:"cause,omitempty" doc:"Why [the node did not start](../guides/operator.md#a-node-that-does-not-start)."`
+	Cause string `json:"cause,omitempty" doc:"Why [the node did not start](../guides/operator.md#a-node-that-does-not-start)."`
+
+	Errors graph.Mistakes `json:"errors,omitempty" doc:"Why a question in GraphQL was refused, for people, ten at most."`
+
 	Address string `json:"address,omitempty" doc:"The address that the node cannot have, as 'tcp 10.0.5.20:443'."`
 }
 

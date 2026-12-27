@@ -13,6 +13,7 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
 | `delivers-while-it-has-ac` | It feeds a bus and does not show whether it delivers |
 | `card-is-dark-without-power` | It has a link at a network card, which has no carrier while `powered` does not hold. A real one may keep it on standby power |
 | `deployment-id-is-its-own` | Each node has a deployment id of its own. Whether the enclosures of a real rack share one is not known |
+| `feed-is-not-shown` | It has several feeds, each with a source of its own, and its node does not show which of them is lost. Parliament goes by what the node answered when it was told |
 | `leak-is-not-told` | It has no leak detector, so its node is not told of a leak |
 | `loop-is-not-told` | A loop of coolant serves it, and it names no `flows`, so its node is not told what the loop does |
 | `link-returns-with-power` | A link comes up by itself once both ends have power |
@@ -22,6 +23,7 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
 | `position-is-not-told` | Its node does not learn where it sits, which its BMC may show otherwise |
 | `powered-while-it-has-ac` | It has a link and does not show whether its ports have power |
 | `reset-is-not-told` | It sits in another enclosure, and is not told when that one holds it in reset: its kind has no `perst`, or the other's no `releasesPerst`. Or its kind has a `perst` and it sits in none, so its node keeps the value that it begins with |
+| `serial-is-not-told` | It sits in another enclosure and names no [`part`](reference/site-file.md#the-card-in-a-slot) of it, so that one does not show its serial number |
 | `share-is-even` | It feeds a bus with others, and is told an equal part of the draw. How real ones share is not known |
 | `share-is-not-told` | It feeds a bus, and does not learn how much of the draw is its own |
 | `short-reset-is-missed` | It is told when what it sits in holds it in reset, as far as readings show it. A reset that begins and ends between two of these, as a restart of a server may give, is not told |

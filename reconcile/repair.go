@@ -67,7 +67,7 @@ func (k *Keeper) compare(n *node, now time.Time) []order {
 			orders = append(orders, order{key: key, target: t, by: e.by, repair: e.due == notDue})
 		}
 	}
-	orders = append(orders, k.shareOrder(n, now)...)
+	orders = append(orders, k.asideOrders(n, now)...)
 	if calm && len(orders) == 0 {
 		n.calm = n.reads
 	}
@@ -128,6 +128,7 @@ func (k *Keeper) heard(n *node, o order, at time.Time, err error) {
 	if k.nodes[n.enclosure] != n {
 		return
 	}
+	n.heardFeed(o, err)
 	ev := events.Event{At: at, Kind: events.Reasserted, Enclosure: n.enclosure, Key: o.key, Value: o.text}
 	if isOut(err) {
 		return
@@ -156,6 +157,9 @@ func (k *Keeper) heard(n *node, o order, at time.Time, err error) {
 	}
 	e.reply = saidDone
 	e.done()
+	if o.act.Name == actReplace {
+		k.reseated(n, o.part)
+	}
 }
 
 // refused remembers that the node will not have it, unless something else is wanted by now. It requires k.mu.

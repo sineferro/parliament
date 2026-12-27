@@ -89,9 +89,21 @@ status that `parliament report --status` takes.
 | A connection between two requests | 2 min | `api.idleLimit` | The connection is closed |
 | The events of one answer | 10000 | `max` of `changes` | Refused, `bad-body` |
 | The body of a request | 64 KiB, and 30 s | `usualBody` and `bodyIn` of flightpath's `operator` | Refused |
+| A question in GraphQL, as a text | That of the body of a request, 64 KiB | `usualBody` of flightpath's `operator` | Refused |
+| Fields within fields of a question | 16, one more than clients need to read the schema | `graph.maxDepth` | Refused, `too-deep`, without a part of an answer |
+| The parts of the site that a question visits, each as often as it comes by it | 30000. Each text of a list, as of `unread`, is one, and so is each cable that `links(network:)` leaves out. With each 16 colons in the question, by which fields can have other names, a visit counts for one more, and with each 64 bytes of its names beyond the first 20 of each | `graph.maxVisits`, `graph.freeNames`, `graph.freeLetters`, `graph.usualName` | Refused, `too-much`, as soon as it has counted so many |
+| The fields of a question, with its fragments written out | 1000 | `graph.maxFields` | Refused, `too-much` |
+| The operations and fragments of a question | 16 in all | `graph.maxDefinitions` | Refused, `too-much`, before anything else is looked at |
+| What a question has to be checked for | 1000 uses of variables, spreads of fragments and lists, those of types too, counted once for each operation and fragment. 30000 where they are counted once for each value in the variables and, but for the lists, for each text of the question | `dear` in `graph` | Refused, `too-much`, before it is checked |
+| A name in a question | 255 bytes | `graph.maxName` | Refused, `too-much` |
+| The mistakes of a question that are told | 10 | `graph.maxTold` | The others are left out |
 | Requests under way when the site ends | 2 s | `api.grace` | They are cut off |
 | A token | At least 16 characters | `serve.minToken` | Refused at the start |
 | The delay of a cable | 3600 s | `facts.MaxDelay` | Refused |
+
+On a site of 1200 enclosures and 2800 links the dearest questions known that are answered took a tenth of a second and some 20
+MB each. The GraphQL library checks a question against the schema before most of these limits count, and goes on when the client
+leaves. So what would be dear there is refused before. The dearest known that is checked, made for it, took 0.4 s and some 45 MB.
 
 ## What a run keeps
 

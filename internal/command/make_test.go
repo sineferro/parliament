@@ -30,7 +30,7 @@ func TestMakeCommand(t *testing.T) {
 		!strings.Contains(stderr, "compute: InfiniBand NDR, 4 hosts, 1 switch, 4 cables") {
 		t.Errorf("exit %d\n%s%s", code, text, stderr)
 	}
-	if code, out, stderr := do(small, "--roost", roost); code != 0 || out != "" {
+	if code, out, stderr := do(small, "--adapters", "1", "--roost", roost); code != 0 || out != "" {
 		t.Fatalf("exit %d, %q, %s", code, out, stderr)
 	}
 	file := filepath.Join(roost, "sites", "small.yaml")
@@ -64,7 +64,7 @@ func TestMakeCommand(t *testing.T) {
 		{"ports", strings.Replace(small, "p{1..6}", "p", 1), program.Usage, "--switch-ports"},
 		{"what cannot be", small + " --racks 99", program.Usage, "change hosts or radix (hosts are --racks by --trays"},
 		{"no such platform", strings.Replace(small, "small --tray tray", "other --tray riser", 1) + " --roost " + roost,
-			program.Usage, `no such platform: "riser", and the roost has ibswitch, shelf, switch, tray`},
+			program.Usage, `no such platform: "riser", and the roost has ibswitch, server, shelf, switch, tray`},
 		{"other lanes", strings.Replace(small, "small", "other", 1) + " --lanes 2 --roost " + roost,
 			program.Usage, "has 2 lanes, and"},
 		{"no network", small + " --network none --roost " + roost, program.Usage, "no such file"},

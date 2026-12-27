@@ -1,0 +1,27 @@
+# An air-cooled server with two power supplies, each with a cord of its own: feed-a to the first and feed-b to the second. Either
+# keeps it running. Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: example-server
+computers:
+  host: {}
+components:
+  psu1: {kind: psu}
+  psu2: {kind: psu}
+  chassis: {kind: chassis}
+power:
+  sources: {feed-a: {external: true}, feed-b: {external: true}}
+  graph: {feed-a: [psu1], feed-b: [psu2]}
+signals:
+  chassis.power: {from: "on(host.power, 800, 40)"}
+wiring:
+  bmc: {sensors: ["chassis.*"], power: host, boot: 10s}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: propagate, standby: propagate, host-reset: propagate,
+      dc-cycle: propagate, ac-cycle: propagate}
+  psu1: {regions: [power], parentEvents: {ac-loss: propagate, ac-restore: power-on}}
+  psu2: {regions: [power], parentEvents: {ac-loss: propagate, ac-restore: power-on}}
+hosts:
+  host: {complete: OSRunning}

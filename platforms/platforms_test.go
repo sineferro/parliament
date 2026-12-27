@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,7 +118,7 @@ func TestEveryError(t *testing.T) {
 	_, err := read(rackRoost, sited("k: {platform: tray, feed: a, bundle: b9, ports: {hca0: 1, x: 1}}\n"+
 		"m: {platform: nope}\nn: {platform: switch, feed: b}", aTray, "u: {kind: m, at: r1}"))
 	for _, says := range []string{"kinds.k.feed", "kinds.k.bundle", "x: no component", "hca0: a width of 1",
-		`kinds.m.platform: no such platform: "nope", and the roost has ibswitch, shelf, switch, tray`, "kinds.n.feed"} {
+		`kinds.m.platform: no such platform: "nope", and the roost has ibswitch, server, shelf, switch, tray`, "kinds.n.feed"} {
 		if err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%v does not say %s", err, says)
 		}
@@ -184,6 +185,99 @@ func TestPerst(t *testing.T) {
 		err := errors.Join(is.wrong...)
 		if (err != nil) != (says != "") || err != nil && err.Error() != "kinds.k.perst: not as the platform is: "+says {
 			t.Errorf("%q gives %v", values, err)
+		}
+	}
+}
+
+// A machine that takes power by several feeds has all of them, whatever its kind says.
+func TestAPlatformWithTwoFeeds(t *testing.T) {
+	const (
+		one   = "t: {kind: k, at: r1, feeds: {from: [whip]}}"
+		apart = "t: {kind: k, at: r1, feeds: {from: {feed-a: whip, feed-b: whip}}}"
+	)
+	for _, c := range []struct{ kind, row, says string }{
+		{"platform: server", one, ""},
+		{"platform: server", apart, ""},
+		{"platform: server, feed: [feed-b, feed-a]", apart, ""},
+		{"platform: server, feed: feed-a", one,
+			"kinds.k.feed: not as the platform is: it leaves out feed-b, without which the machine may run on"},
+		{"platform: server, feed: [feed-a, feed-b, feed-c]", one,
+			`kinds.k.feed: not as the platform is: "feed-c" is no external feed of it, and it has feed-a, feed-b`},
+		{"platform: tray", apart,
+			`enclosures.t.feeds.from: not as a site file is written: "feed-a" is no feed of its machine, which has feed`},
+	} {
+		s, err := read(rackRoost, sited("k: {"+c.kind+"}", c.row))
+		if c.says != "" {
+			if err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("%s with %s gives %v, want %s", c.kind, c.row, err, c.says)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s with %s gives %v", c.kind, c.row, err)
+		} else if k := s.Kinds["k"]; k.Feed != "" || !slices.Equal(k.Feeds, []string{"feed-a", "feed-b"}) {
+			t.Errorf("%s with %s has the feeds %q, %q", c.kind, c.row, k.Feed, k.Feeds)
+		}
+	}
+}
+
+// No feed that an enclosure names can be one of a machine without any.
+func TestFeedsOfAPlatformWithoutAny(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(rackRoost)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "platforms/tray/hardware.yaml")
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(file, []byte(strings.Replace(string(text), "{external: true}", "{}", 1)), 0o600)
+	_, err = read(dir, sited("k: {platform: tray}", "t: {kind: k, at: r1, feeds: {from: {feed: whip}}}"))
+	const says = "kinds.k.feed: not as the platform is: it has none, and t names what feeds each"
+	if err == nil || !strings.Contains(err.Error(), says) {
+		t.Errorf("it gives %v", err)
+	}
+	if _, err := read(dir, sited("k: {platform: tray}", aTray)); err != nil {
+		t.Errorf("with a list it gives %v", err)
+	}
+}
+
+// numbered is a roost whose platform tray shows the serial number of gpu0.
+func numbered(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(rackRoost)); err != nil {
+		t.Fatal(err)
+	}
+	set := filepath.Join(dir, "platforms/tray/controllers/bmc/L1.yaml")
+	text, err := os.ReadFile(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := "stated:\n  - {at: \"/redfish/v1/Systems/1/Processors/GPU_0#/SerialNumber\", source: \"q:gpu0.serial\"}\n"
+	os.WriteFile(set, []byte(strings.Replace(string(text), "stated:\n", row, 1)), 0o600)
+	return dir
+}
+
+func TestCards(t *testing.T) {
+	const outer = "o: {kind: k, at: r1}"
+	kinds := func(identity string) string {
+		return "k: {platform: tray}\nc: {platform: tray, identity: " + identity + "}\nfar: {platform: far, identity: x, feed: ac}"
+	}
+	for _, c := range []struct{ identity, inner, says string }{
+		{"gpu0", "i: {kind: c, in: o, part: gpu0}", ""},
+		{"gpu1", "i: {kind: c, in: o}",
+			`kinds.c.identity: not as the platform is: it shows no serial number of "gpu1", and it does of gpu0`},
+		{"nope", "i: {kind: c, in: o}", `kinds.c.identity: not as the platform is: it shows no serial number of "nope"`},
+		{"gpu0", `"i{1..2}": {kind: c, in: o, part: "gpu{0..1}"}`,
+			`enclosures.i2.part: not as the platform is: tray shows no serial number of "gpu1", and it does of gpu0`},
+		{"gpu0", "i: {kind: far, in: o, part: gpu1, attach: h:1}", "enclosures.i.part: "},
+		{"gpu0", "i: {kind: c, in: p, part: slot}\n  p: {kind: far, at: r1, attach: h:1}", ""},
+	} {
+		_, err := read(numbered(t), sited(kinds(c.identity), outer, "f: {kind: far, at: r1, attach: h:2}", c.inner))
+		if c.says == "" && err != nil || c.says != "" && (!errors.Is(err, ErrOther) || !strings.Contains(err.Error(), c.says)) {
+			t.Errorf("%s as %s gives %v, want %q", c.inner, c.identity, err, c.says)
 		}
 	}
 }

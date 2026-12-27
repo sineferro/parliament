@@ -84,7 +84,7 @@ func asWritten(s *site.Site) *site.Site {
 	is.Kinds, is.Links = maps.Clone(s.Kinds), slices.Clone(s.Links)
 	for name, k := range is.Kinds {
 		if k.Left.Feed {
-			k.Feed = ""
+			k.SetExternal(nil)
 		}
 		if k.Left.Widths {
 			k.Ports = maps.Clone(k.Ports)

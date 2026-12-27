@@ -105,10 +105,11 @@ func (w *writer) write(p fileParts) error {
 			return r
 		}),
 		put(w, "enclosures", &w.to.Enclosures, p.Enclosures, func(r fileEnclosure) fileEnclosure {
-			r.Kind, r.At, r.In = w.text(r.Kind), w.text(r.At), w.text(r.In)
+			r.Kind, r.At, r.In, r.Part = w.text(r.Kind), w.text(r.At), w.text(r.In), w.text(r.Part)
 			r.Attach, r.VM = w.text(r.Attach), w.text(r.VM)
 			r.Group, r.BMC.Redfish, r.BMC.IPMI = w.text(r.Group), w.text(r.BMC.Redfish), w.text(r.BMC.IPMI)
-			r.Feeds.From = w.texts(r.Feeds.From)
+			r.Feeds.From.all = w.texts(r.Feeds.From.all)
+			r.Feeds.From.by = w.textsBy(r.Feeds.From.by)
 			return r
 		}),
 		w.links(p.Links))
@@ -155,6 +156,17 @@ func (w *writer) text(text string) string {
 	text = w.words.Replace(text)
 	w.left -= len(text)
 	return text
+}
+
+func (w *writer) textsBy(texts map[string]string) map[string]string {
+	if texts == nil {
+		return nil
+	}
+	all := make(map[string]string, len(texts))
+	for key, text := range texts {
+		all[w.text(key)] = w.text(text)
+	}
+	return all
 }
 
 func (w *writer) texts(texts []string) []string {

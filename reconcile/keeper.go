@@ -91,8 +91,9 @@ type Keeper struct {
 	keys     map[string][]string // by enclosure, the keys that the model reads
 	sources  map[string][]string // by the key of a bus, the enclosures that it needs, by enclosure those that its
 	// buses need, and by the key of what a feed or bus gives those that give to it and take from it
-	standIns map[string][]string // State's
-	most     int                 // the acts for all keys of the enclosure that takes most of them, where its node refused none
+	standIns map[string][]string   // State's
+	cards    map[string][]occupant // by enclosure, those that are parts of it
+	most     int                   // the acts for all keys of the enclosure that takes most of them, where its node refused none
 
 	// How its goroutines wake each other.
 	ended chan struct{} // closed once Run is over
@@ -111,8 +112,9 @@ type Keeper struct {
 	cabled  chan struct{}                // closed and replaced where Cables may be others
 
 	nodes    map[string]*node
-	last     map[string]*node // the last to join, whether or not it left
-	starting []*node          // Run has yet to follow them
+	last     map[string]*node  // the last to join, whether or not it left
+	firsts   map[string]string // by enclosure that is a part of another, the first serial number that it said
+	starting []*node           // Run has yet to follow them
 
 	gate    gate
 	waiting queue
@@ -138,12 +140,12 @@ type Keeper struct {
 func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clock, pace Pace) *Keeper {
 	pace = Pace{cmp.Or(pace.Every, DefaultPace.Every), cmp.Or(pace.Limit, DefaultPace.Limit)}
 	k := &Keeper{site: s, timing: t, log: log, base: base, pace: pace, keys: m.Keys(), sources: map[string][]string{},
-		standIns: standIns(s, nil),
-		ended:    make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1),
+		standIns: standIns(s, nil), cards: cardsOf(s),
+		ended: make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1),
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
 		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}),
-		nodes: map[string]*node{}, last: map[string]*node{}, troubles: newTroubles(),
+		nodes: map[string]*node{}, last: map[string]*node{}, firsts: map[string]string{}, troubles: newTroubles(),
 		lines: lines{last: map[string]<-chan struct{}{}}}
 	k.gate.eased = sync.NewCond(&k.mu)
 	k.waiting.changed = func() {

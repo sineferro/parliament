@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -261,6 +262,31 @@ func TestReadBMCs(t *testing.T) {
 	}
 }
 
+func TestReadCards(t *testing.T) {
+	s := mustRead(t, head+`places: {r1: {kind: rack}}
+kinds: {k: {platform: demo}, card: {platform: demo, identity: board}}
+enclosures:
+  "t{1..2}": {kind: k, at: r1}
+  "c{1..2}": {kind: card, in: t1, part: "slot{1..2}"}
+  "c{3..4}": {kind: card, in: "t{1..2}", part: slot3}
+  spare: {kind: card, in: t2}
+`)
+	if got := s.Kinds["card"].Identity; got != "board" {
+		t.Errorf("a card is known by its %q", got)
+	}
+	got := map[string][2]string{}
+	for name, e := range s.Enclosures {
+		if e.In != "" {
+			got[name] = [2]string{e.In, e.Part}
+		}
+	}
+	want := map[string][2]string{"c1": {"t1", "slot1"}, "c2": {"t1", "slot2"}, "c3": {"t1", "slot3"}, "c4": {"t2", "slot3"},
+		"spare": {"t2", ""}}
+	if !maps.Equal(got, want) {
+		t.Errorf("they sit at %v, want %v", got, want)
+	}
+}
+
 func TestStarts(t *testing.T) {
 	if s := mustRead(t, small); !s.Starts() {
 		t.Error("a site with a node to start starts none")
@@ -291,6 +317,10 @@ func TestReadRefuses(t *testing.T) {
 	section := func(s string) string { return small + s + "\n" }
 	places := func(s string) string { return head + "places: {" + s + "}\n" }
 	kind := func(s string) string { return head + "kinds: {k: {" + s + "}}\n" }
+	cards := func(row string) string {
+		return head + "places: {r1: {kind: rack}}\nkinds: {k: {platform: demo}, card: {platform: demo, identity: board}}\n" +
+			"enclosures:\n  \"t{1..2}\": {kind: k, at: r1}\n  " + row + "\n"
+	}
 	power := func(buses, enclosures string) string {
 		return head + "places: {r1: {kind: rack}}\nkinds: {k: {platform: demo}}\nfeeds: {whip: {at: r1}}\n" +
 			"buses: {" + buses + "}\nenclosures: {" + enclosures + "}\n"
@@ -347,6 +377,11 @@ func TestReadRefuses(t *testing.T) {
 		{"a reset that nothing says is over", kind(`platform: demo, releasesPerst: {host.power: ""}`), ErrForm,
 			"kinds.k.releasesPerst"},
 		{"a reset at a part alone", kind(`platform: demo, perst: slot`), ErrForm, "kinds.k.perst"},
+		{"a card that is no component", kind(`platform: demo, identity: a.b`), ErrForm, "kinds.k.identity"},
+		{"a part of nothing", cards(`c1: {kind: card, at: r1, part: slot1}`), ErrForm, "enclosures.c1.part"},
+		{"a part that is no component", cards(`c1: {kind: card, in: t1, part: a.b}`), ErrForm, "enclosures.c1.part"},
+		{"a part of a kind that is no card", cards(`c1: {kind: k, in: t1, part: slot1}`), ErrForm, "kinds.k has no identity"},
+		{"two in one slot", cards(`"c{1..2}": {kind: card, in: t1, part: slot1}`), ErrForm, "c1 is slot1 of t1 already"},
 		{"a reset at a whole key", kind(`platform: demo, perst: slot.perst.active`), ErrForm, "kinds.k.perst"},
 		{"states of which one says nothing", kind(`platform: demo, powered: [{a.power: "on"}, {}]`), ErrForm, "kinds.k.powered"},
 		{"a list of no states", kind(`platform: demo, powered: []`), ErrForm, "kinds.k.powered: " + noState},
@@ -548,12 +583,16 @@ func FuzzRead(f *testing.F) {
 	f.Add([]byte(small + `  "e{1,3..5}": {kind: k, at: "r1/{9,17,25,33}"}`))
 	f.Add([]byte(small + `  "e{1..2}": {kind: k, at: r1, vm: "vms/{3..4}.yaml"}`))
 	f.Add([]byte(small + `  "c{1..2}": {kind: k, in: "t{1..2}"}`))
+	f.Add([]byte(head + `places: {r1: {kind: rack}}
+kinds: {k: {platform: demo, identity: board}}
+enclosures: {t: {kind: k, at: r1}, "c{1..2}": {kind: k, in: t, part: "s{1..2}"}}`))
 	f.Add([]byte(small + "---\n"))
 	f.Add([]byte(head + `kinds: {k: {platform: demo, releasesPerst: [{a: b}, {c: d}], perst: slot.perst, powered: {a: b},
     ports: {p0: 2, p1: {width: 1}, p2: {width: 1, powered: [{a: b}]}}}}`))
 	f.Add([]byte(head + `kinds: {k: {platform: demo, ports: [p0, "host.cable.{1..2}"]}}`))
 	f.Add([]byte(wired))
 	f.Add([]byte(hall + racks))
+	f.Add([]byte(fed(two, "from: {feed-a: whip-1, feed-b: whip-2}")))
 	f.Add([]byte(hall + `repeat: [{for: {a: ["{1,3}"], b: [x, y]}, enclosures: {"e{a}-{{a}..4}": {kind: tray, at: "row1"}}}]`))
 	f.Fuzz(func(t *testing.T, text []byte) {
 		s, err := Read(strings.NewReader(string(text)))

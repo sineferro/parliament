@@ -51,7 +51,9 @@ of the linter, as its table is closed: a package that has no place fails, and fi
 2. **Nodes.** `nodeapi` speaks to a node and `fleet` runs them. Neither knows what the site makes of it.
 3. **Keeping them.** `timing`, `reconcile` and `snapshot` keep the nodes as the facts are, and `events` has what happened.
 4. **Networks inside.** `fabrics` runs networks of flightpath over the cables and the power, and alone imports what runs them.
-5. **Drivers.** `api` shows and steers all that, and holds none of it. `scenario` is a client of it.
+5. **Drivers.** `api` shows and steers all that, and holds none of it. `graph` answers its questions in GraphQL: it walks the
+   graph that `facts` works by, and has the names of the site file from the side that `facts` has no use for. `scenario` is a
+   client of the API.
 6. **Labs.** `lab` writes files around a site, and runs none.
 7. **The program.** `internal/serve` puts a running site together, and `internal/command` is the command line. The root has
    `main.go`.

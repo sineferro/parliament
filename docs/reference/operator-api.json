@@ -165,6 +165,23 @@
         ],
         "type": "object"
       },
+      "Answered": {
+        "properties": {
+          "data": {
+            "description": "The answer, in the form of the question.",
+            "type": "object"
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/Moment",
+            "description": "What all of the answer is of."
+          }
+        },
+        "required": [
+          "data",
+          "extensions"
+        ],
+        "type": "object"
+      },
       "BMC": {
         "properties": {
           "ipmi": {
@@ -640,6 +657,13 @@
             "description": "Whether it has AC.",
             "type": "boolean"
           },
+          "feeds": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Whether each external feed of its machine has power, where the site feeds them apart.",
+            "type": "object"
+          },
           "out": {
             "description": "Whether it is out of its position, or what it sits in is.",
             "type": "boolean"
@@ -739,7 +763,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What happened:\n\n- `accepted`: An operator took the site as it is. The value is the doubts that this ended.\n- `back`: A node answers again. The value is `new-run` or `new-life` where it began one.\n- `change`: A key of a node's machine changed that the site goes by: one that its kind in the site file names in `powered`, `load`, `delivers` or `share`, or that of its feed, of a port with a link or of a leak detector. No other key gives one. The read `machine-changes` of `operator` has all keys.\n- `contested`: A key of a node was put right 10 times within 10 s of real time, as where another parliament has the node too. It is told once in a run of the node, and what is put right again in that node is from then on at most once a second.\n- `cut-short`: That earlier run was killed, or ended before it knew what the nodes made of an act.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A shared fact changed.\n- `foreign-scale`: Somebody else changed the scale of a node.\n- `gap`: Changes of a node were lost.\n- `half-restored`: That earlier run ended with the site half restored.\n- `late`: A node did a shared act after its instant. The value is how much after, as `120ms`.\n- `lost`: A node stopped answering. The value is `exited` where it ended, or `token-refused` for its token.\n- `missed`: A node gave no answer to a shared act or to a change of the scale.\n- `network`: A network that runs inside is in another phase, which is the value. The key is its name.\n- `network-failed`: A network that runs inside failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network that runs inside is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that of `network-fault`, and the value why.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `new-run`: A node began a new run that nobody asked for, so what tools had done to it is lost.\n- `node-failed`: Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, and the value how many, or the key is `new-life`.\n- `operator`: A node was given an act of its own API, whose operation id is the key. The value is why not, or empty.\n- `reasserted`: A node was not as it should be, and was told again.\n- `refused`: A node refused or failed a shared act or the scale.\n- `restored`: The site became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The site goes on from what an earlier run kept. The value is as that of `restored`.",
+            "description": "What happened:\n\n- `accepted`: An operator took the site as it is. The value is the doubts that this ended.\n- `back`: A node answers again. The value is `new-run` or `new-life` where it began one.\n- `change`: A key of a node's machine changed that the site goes by: one that its kind in the site file names in `powered`, `load`, `delivers` or `share`, or that of its feed, of a port with a link, of a leak detector or of the serial number of a card in a server, at both. No other key gives one. The read `machine-changes` of `operator` has all keys.\n- `contested`: A key of a node was put right 10 times within 10 s of real time, as where another parliament has the node too. It is told once in a run of the node, and what is put right again in that node is from then on at most once a second.\n- `cut-short`: That earlier run was killed, or ended before it knew what the nodes made of an act.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A shared fact changed.\n- `foreign-scale`: Somebody else changed the scale of a node.\n- `gap`: Changes of a node were lost.\n- `half-restored`: That earlier run ended with the site half restored.\n- `late`: A node did a shared act after its instant. The value is how much after, as `120ms`.\n- `lost`: A node stopped answering. The value is `exited` where it ended, or `token-refused` for its token.\n- `missed`: A node gave no answer to a shared act or to a change of the scale.\n- `network`: A network that runs inside is in another phase, which is the value. The key is its name.\n- `network-failed`: A network that runs inside failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network that runs inside is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that of `network-fault`, and the value why.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `new-run`: A node began a new run that nobody asked for, so what tools had done to it is lost.\n- `node-failed`: Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, and the value how many, or the key is `new-life`.\n- `operator`: A node was given an act of its own API, whose operation id is the key. The value is why not, or empty.\n- `reasserted`: A node was not as it should be, and was told again.\n- `refused`: A node refused or failed a shared act or the scale.\n- `restored`: The site became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The site goes on from what an earlier run kept. The value is as that of `restored`.",
             "enum": [
               "accepted",
               "back",
@@ -923,6 +947,33 @@
           "network",
           "on",
           "kind"
+        ],
+        "type": "object"
+      },
+      "Fed": {
+        "properties": {
+          "by": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What powers each external feed of its machine, if the site tells them apart.",
+            "type": "object"
+          },
+          "from": {
+            "description": "What gives it power: of a bus the enclosures, and of an enclosure the feeds and the buses.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "need": {
+            "description": "How many of these it takes.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "need"
         ],
         "type": "object"
       },
@@ -1182,6 +1233,23 @@
         ],
         "type": "object"
       },
+      "Location": {
+        "properties": {
+          "column": {
+            "description": "The column, from 1.",
+            "type": "integer"
+          },
+          "line": {
+            "description": "The line, from 1.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "line",
+          "column"
+        ],
+        "type": "object"
+      },
       "Loop": {
         "properties": {
           "place": {
@@ -1268,6 +1336,49 @@
           "role",
           "path",
           "mac"
+        ],
+        "type": "object"
+      },
+      "Mistake": {
+        "properties": {
+          "locations": {
+            "description": "Where in the question.",
+            "items": {
+              "$ref": "#/components/schemas/Location"
+            },
+            "type": "array"
+          },
+          "message": {
+            "description": "What is wrong, for people. It may be another text in the next release.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "Moment": {
+        "properties": {
+          "now": {
+            "description": "The site's time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "run": {
+            "description": "The run that `seq` is of.",
+            "type": "string"
+          },
+          "seq": {
+            "description": "The number of the newest event in the answer, as an `after` for the changes.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run",
+          "now",
+          "seq"
         ],
         "type": "object"
       },
@@ -1618,23 +1729,30 @@
         ],
         "type": "object"
       },
-      "Power": {
+      "QuestionBody": {
+        "additionalProperties": false,
         "properties": {
-          "from": {
-            "description": "What gives it power: of a bus the enclosures, and of an enclosure the feeds and the buses.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+          "extensions": {
+            "additionalProperties": {},
+            "description": "What a client says beside that. Nothing is done with it.",
+            "type": "object"
           },
-          "need": {
-            "description": "How many of these it takes.",
-            "type": "integer"
+          "operationName": {
+            "description": "The operation to answer, where the question has several.",
+            "type": "string"
+          },
+          "query": {
+            "description": "The question, in the language of GraphQL.",
+            "type": "string"
+          },
+          "variables": {
+            "additionalProperties": {},
+            "description": "The values of the variables of the question, by name.",
+            "type": "object"
           }
         },
         "required": [
-          "from",
-          "need"
+          "query"
         ],
         "type": "object"
       },
@@ -1668,6 +1786,13 @@
             },
             "description": "Those that are the cause, each with a word for it.",
             "type": "object"
+          },
+          "errors": {
+            "description": "Why a question in GraphQL was refused, for people, ten at most.",
+            "items": {
+              "$ref": "#/components/schemas/Mistake"
+            },
+            "type": "array"
           },
           "heldBy": {
             "additionalProperties": {
@@ -1827,7 +1952,7 @@
             "type": "boolean"
           },
           "feeds": {
-            "$ref": "#/components/schemas/Power",
+            "$ref": "#/components/schemas/Fed",
             "description": "What powers it. One without always has AC."
           },
           "group": {
@@ -3534,6 +3659,179 @@
         "x-max-body-bytes": 65536
       }
     },
+    "/v0/graphql": {
+      "post": {
+        "description": "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, whose number is in `extensions`, but for the BMCs, which are those of now. As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+        "operationId": "graphql",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "query": "{feed(name: \"whip-1\") {on powers {name}}}"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/QuestionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "bad-question",
+                        "too-deep",
+                        "too-much"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "bad-question",
+                        "too-deep",
+                        "too-much"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `bad-question`: The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.\n- `too-deep`: The question has fields within fields more than 16 deep.\n- `too-much`: The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or the question has more than 1000 fields, more than 16 operations and fragments, or so many variables, spreads and lists that it would take long to check. Ask for less at once."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "graphql-off"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "graphql-off"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: Parliament was started with `--graphql=false`."
+          },
+          "413": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "503": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The site is being stopped."
+          }
+        },
+        "summary": "Ask what hangs on what",
+        "tags": [
+          "Site"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
     "/v0/networks/fault": {
       "post": {
         "description": "Makes [a fault](../guides/operator.md#faults-of-a-network) of a network that runs inside, or mends it. One that is there already, or is not, changes nothing.\n\nIt is done at once, and answered then. It is carried through although the client goes away. `schedule/add` has it done at an instant.",
@@ -4021,7 +4319,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power. `heldBy` has which holds it.\n- `site-holds`: The site does that itself, and no node was told. `enclosures` has the call to use."
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, and changes it by the act on itself. `heldBy` has which holds it.\n- `site-holds`: The site does that itself, and no node was told. `enclosures` has the call to use."
           },
           "413": {
             "content": {
@@ -4321,7 +4619,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power. `heldBy` has which holds it.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, and changes it by the act on itself. `heldBy` has which holds it.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
           },
           "413": {
             "content": {

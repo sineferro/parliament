@@ -43,6 +43,9 @@ const Level = "level"
 // reads is what a Node can be asked for by id.
 var reads = []string{"machine-changes", "updates"}
 
+// Supply is the key of the power of the supply that a feed alone feeds. A Node of several feeds has one for each.
+func Supply(feed string) string { return regionKey("psu-"+feed, statekey.PowerRegion) }
+
 func regionKey(component, region string) string { return statekey.Region(component, region).String() }
 func faultKey(component, fault string) string   { return statekey.Faulted(component, fault).String() }
 func cableKey(port string) string               { return statekey.Unplugged(computer, port).String() }
@@ -59,18 +62,20 @@ var Choices = []string{"asserted", "released"}
 
 // Config is what a Node is made of, and what each new process of it starts from.
 type Config struct {
-	Seed      string         // that of every run, "" for one of its own each time
-	Ahead     time.Duration  // how far its clock starts ahead of the base clock
-	Feed      string         // the one feed that AC acts name
-	Links     map[string]int // the components with a link, and the width of each
-	Cards     []string       // the ports of its computer's network cards, whose cables may be out
-	Detectors []string       // the components with a health
-	Load      string         // the key of its load, "" for none
-	Input     string         // the signal that takes a value from outside, held at i:<signal> once given, "" for none
-	Choice    string         // the choice of a part, as slot.perst, held at <choice>.active as asserted or released, "" for none
-	Guest     bool           // it runs a guest, so it refuses every change of its clock's scale
-	Bare      bool           // it models no machine to take a snapshot of
-	Seats     bool           // the parts of its links can be taken out, and <component>.link-set is what each is set to
+	Seed      string            // that of every run, "" for one of its own each time
+	Ahead     time.Duration     // how far its clock starts ahead of the base clock
+	Feed      string            // the feed that AC acts name
+	Feeds     []string          // those that it has beside that one. Without the last of all it has no AC
+	Links     map[string]int    // the components with a link, and the width of each
+	Cards     []string          // the ports of its computer's network cards, whose cables may be out
+	Detectors []string          // the components with a health
+	Load      string            // the key of its load, "" for none
+	Input     string            // the signal that takes a value from outside, held at i:<signal> once given, "" for none
+	Choice    string            // the choice of a part, as slot.perst, asserted or released at <choice>.active, "" for none
+	Numbers   map[string]string // by key, as q:card.serial, what tells its parts apart. One with a serial number can be replaced
+	Guest     bool              // it runs a guest, so it refuses every change of its clock's scale
+	Bare      bool              // it models no machine to take a snapshot of
+	Seats     bool              // the parts of its links can be taken out, and <component>.link-set is what each is set to
 }
 
 // Node starts with AC and its computer on. While an entry is pending and its clock runs it holds one timer of the base clock,
@@ -146,11 +151,17 @@ func (n *Node) start() {
 	if n.cfg.Choice != "" {
 		n.state[n.cfg.Choice+"."+statekey.Active] = nodeapi.Value{Text: Choices[0]}
 	}
+	for key, text := range n.cfg.Numbers {
+		n.state[key] = nodeapi.Value{Text: text}
+	}
 	for c, width := range n.cfg.Links {
 		n.state[regionKey(c, statekey.LinkWidth)] = nodeapi.Value{Text: strconv.Itoa(width)}
 		if n.cfg.Seats {
 			n.state[regionKey(c, statekey.LinkSet)] = nodeapi.Value{Text: strconv.Itoa(width)}
 		}
+	}
+	for _, feed := range n.cfg.Feeds {
+		n.state[Supply(feed)], n.state[Supply(n.cfg.Feed)] = nodeapi.Value{Text: "on"}, nodeapi.Value{Text: "on"}
 	}
 	for _, c := range n.cfg.Detectors {
 		n.state[regionKey(c, statekey.HealthRegion)] = nodeapi.Value{Text: "ok"}
@@ -309,6 +320,9 @@ func (n *Node) Changes(ctx context.Context, after uint64) (nodeapi.Changes, erro
 			if c.Seq > after && len(out.Changes) < nodeapi.MaxChanges {
 				out.Seq, out.Changes = c.Seq, append(out.Changes, c)
 			}
+		}
+		if len(out.Changes) < nodeapi.MaxChanges {
+			out.Seq = max(out.Seq, n.seq)
 		}
 		return out, nil
 	})

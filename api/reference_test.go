@@ -31,6 +31,7 @@ import (
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/graph"
 	"github.com/sineferro/parliament/reconcile"
 )
 
@@ -267,6 +268,19 @@ func inventory() object {
 	return s
 }
 
+func TestSchemaIsWritten(t *testing.T) {
+	const file = "../docs/reference/schema.graphql"
+	text := "# What POST /v0/graphql can be asked. The code makes this file: run make reference.\n\n" + graph.Schema()
+	if *update {
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if is, err := os.ReadFile(file); err != nil || string(is) != text {
+		t.Errorf("%s is not what the code makes: run make reference (%v)", file, err)
+	}
+}
+
 func TestInventoryIsAsItsSchemaSays(t *testing.T) {
 	c := jsonschema.NewCompiler()
 	if err := c.AddResource(docURL, plain(t, inventory())); err != nil {
@@ -428,6 +442,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"GET", "/v0/openapi.json", ``, 200},
 		{"GET", "/v0/status", ``, 200},
 		{"GET", "/v0/site", ``, 200},
+		{"POST", "/v0/graphql", `{"query": "{feeds {on}}"}`, 200}, {"POST", "/v0/graphql", `{"query": 1}`, 400},
 		{"GET", "/v0/clock", ``, 200},
 		{"POST", "/v0/clock/scale", `{"scale": 2}`, 200}, {"POST", "/v0/clock/scale", `{"scale": "2"}`, 400},
 		{"GET", "/v0/controller/clocks", ``, 200},
@@ -482,5 +497,23 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		if tried[c.ID] != [2]bool{true, true} {
 			t.Errorf("%s was tried with a request that it takes, and with one that it does not: %v", c.ID, tried[c.ID])
 		}
+	}
+}
+
+// What a question is answered with has two types, and is the same in both.
+func TestDocumentHasBothTypesOfGraphQL(t *testing.T) {
+	responses := child(document(t).paths["/v0/graphql"], "post", "responses").(map[string]any)
+	some := 0
+	for status, of := range responses {
+		if child(of, "content") == nil {
+			continue
+		}
+		plain, its := child(of, "content", "application/json"), child(of, "content", "application/graphql-response+json")
+		if some++; plain == nil || !reflect.DeepEqual(plain, its) {
+			t.Errorf("%s is %v, and as GraphQL has it %v", status, plain, its)
+		}
+	}
+	if some < 5 {
+		t.Errorf("%d answers have a body", some)
 	}
 }

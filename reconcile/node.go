@@ -34,6 +34,7 @@ type node struct {
 	asked       bool            // Newcomer's
 	follows     map[string]bool // the machine keys that are of interest
 	silent      map[string]bool // those of them whose changes are not told of
+	acKeys      []string        // the keys of its targets for AC, one for each of its feeds
 
 	// Its goroutine.
 	ctx    context.Context // ends as it leaves or is replaced
@@ -70,8 +71,12 @@ type node struct {
 
 	// What it is told.
 	errands   map[string]*errand // by key
+	fed       map[string]string  // what it said last of each feed, where it has several, since it began. It shows none of it
+	begins    int                // how often that was forgotten
 	alone     map[string]bool    // the keys that it refused in this run and life. Each is an act of its own, as one fails for all
 	contested bool               // somebody else has other targets for it
+	slots     map[string]*slot   // by part, those of its cards
+	awaits    bool               // as it was last read, a card of it was yet to be read
 	acts      int                // under way, those of its own API too. While there are any its failures are not judged
 
 	// The acts of its own API that begin another life, which is then no failure.
@@ -111,9 +116,9 @@ type Newcomer struct {
 }
 
 // Join has the keeper follow nodes, each in place of the one that its enclosure had. Those that are to be up together join in one
-// call: a link is left alone until both of its ends that join were read. It returns once each node was read and asked to do what
-// differs, whatever it made of that, for which Run must go, or with ErrLost or ErrLeft for those that were not, or with ctx's
-// error. The nodes have joined with any of these.
+// call: a link is left alone until both of its ends that join were read, and a node is not done until the cards in it that
+// join were. It returns once each node was read and asked to do what differs, whatever it made of that, for which Run must go, or
+// with ErrLost or ErrLeft for those that were not, or with ctx's error. The nodes have joined with any of these.
 func (k *Keeper) Join(ctx context.Context, all ...Newcomer) error {
 	read, err := k.Add(all...)
 	if err != nil {
@@ -182,19 +187,28 @@ func (k *Keeper) enroll(c Newcomer) *node {
 		silent: map[string]bool{},
 		ended:  make(chan struct{}), joined: make(chan struct{}), wake: make(chan struct{}, 1),
 		state: map[string]nodeapi.Value{}, answeredAt: k.base.Now(),
-		errands: map[string]*errand{}, alone: map[string]bool{}}
+		errands: map[string]*errand{}, fed: map[string]string{}, alone: map[string]bool{}}
 	n.ctx, n.end = context.WithCancel(context.Background())
 	for _, key := range k.keys[c.Enclosure] {
 		n.follows[key] = true
 	}
 	for key, t := range k.wants[c.Enclosure] {
 		n.follows[key] = true
+		if t.of == ofAC {
+			n.acKeys = append(n.acKeys, key)
+			n.follows[keyPower] = true
+		}
 		for _, other := range t.beside() {
 			n.follows[other] = true
 			n.silent[other] = true
 		}
 	}
-	for _, key := range []string{k.shareKey(c.Enclosure), k.perstKey(c.Enclosure)} {
+	for _, held := range k.cards[c.Enclosure] {
+		n.follows[held.shows.serial], n.follows[held.shows.model] = true, true
+		n.follows[absentKey(held.part)], n.silent[absentKey(held.part)] = true, true
+	}
+	says := k.saysKeys(c.Enclosure)
+	for _, key := range []string{k.shareKey(c.Enclosure), k.perstKey(c.Enclosure), says.serial, says.model} {
 		if key != "" {
 			n.follows[key] = true
 		}
@@ -270,7 +284,7 @@ func (k *Keeper) pass(ctx context.Context, n *node) (more bool) {
 	case ctx.Err() != nil:
 	case err != nil:
 		k.unanswered(n, err)
-	default:
+	case !n.awaits:
 		n.joinOver(nil)
 	}
 	return false

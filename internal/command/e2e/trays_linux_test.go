@@ -180,7 +180,17 @@ func traysIn(t *testing.T, file string, but *strings.Replacer) (b *trays, stop f
 		t.Fatal(err)
 	}
 	o, ends := launch(t, runDir(t), but.Replace(string(files["config/site.yaml"])))
-	b = &trays{operated: o, web: trusting(), redfish: map[string]string{}, ipmi: map[string]string{}}
+	return bmcsOf(o), func() {
+		t.Helper()
+		if err := ends(); err != nil {
+			t.Errorf("it ended with %v", err)
+		}
+	}
+}
+
+// bmcsOf is a site and the BMCs that it has now.
+func bmcsOf(o *operated) *trays {
+	b := &trays{operated: o, web: trusting(), redfish: map[string]string{}, ipmi: map[string]string{}}
 	var inventory struct {
 		Enclosures []struct {
 			Name string
@@ -191,12 +201,7 @@ func traysIn(t *testing.T, file string, but *strings.Replacer) (b *trays, stop f
 	for _, r := range inventory.Enclosures {
 		b.redfish[r.Name], b.ipmi[r.Name] = r.BMCs[0].Redfish, r.BMCs[0].IPMI
 	}
-	return b, func() {
-		t.Helper()
-		if err := ends(); err != nil {
-			t.Errorf("it ended with %v", err)
-		}
-	}
+	return b
 }
 
 // An installer that inspects a tray by Redfish needs its processors and its memory, and gives up without them.

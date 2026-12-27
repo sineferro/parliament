@@ -113,6 +113,7 @@ type sent map[string]toNode
 // toNode has the orders of each act apart.
 type toNode struct {
 	n      *node
+	begins int // the node's then
 	groups [][]order
 }
 
@@ -149,7 +150,7 @@ func (k *Keeper) change(at time.Time, acts ...Waiting) (time.Time, sent) {
 			}
 		}
 		if len(orders) > 0 {
-			to := toNode{n, groups(orders, n.alone)}
+			to := toNode{n, n.begins, groups(orders, n.alone)}
 			n.acts += len(to.groups)
 			out[name] = to
 		}
@@ -186,7 +187,7 @@ func (k *Keeper) together(ctx context.Context, at time.Time, all sent, by []Wait
 	for _, r := range results { // in the order of each node's acts
 		to := all[r.Enclosure]
 		group := to.groups[0]
-		all[r.Enclosure] = toNode{to.n, to.groups[1:]}
+		all[r.Enclosure] = toNode{to.n, to.begins, to.groups[1:]}
 		if k.nodes[r.Enclosure] != to.n {
 			continue
 		}
@@ -203,6 +204,9 @@ func (k *Keeper) together(ctx context.Context, at time.Time, all sent, by []Wait
 			continue
 		}
 		for _, o := range group {
+			if to.begins == to.n.begins {
+				to.n.heardFeed(o, r.Err)
+			}
 			k.became(ctx, to.n, o, r)
 		}
 	}

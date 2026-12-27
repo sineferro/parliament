@@ -15,6 +15,10 @@ to be come from one library, so a network's file gets the same report from `flig
 **Parliament and flightpath by itself have one operator API.** Both hold cables, power and faults and let somebody drive them.
 With the same names, bodies and words a driver works with both. [The contract](reference/contract.md) has where they differ.
 
+**Which source is on which feed of a machine is written, never guessed.** A list of two sources says how many of them it takes,
+and not which power supply is on which. For a machine with several feeds such a list is refused with the map to write, as either
+guess would make a wrong machine that looks right. One source is no guess: it feeds all of them.
+
 **The networks run inside parliament**, and not in a flightpath beside it. So there is one API to drive a site, a fault of a
 network is an act at an instant like any other, and a snapshot has machines and networks of one instant. The price is that a
 flood of frames takes processors from the process that keeps the site's time.
@@ -33,6 +37,34 @@ it. Such an act on a node is refused, with the call that changes the fact.
 **A computer in a slot of a server is an enclosure, and not a part of the server.** It has a BMC, power, resets and firmware of
 its own, and may run on while the server is off. So it is a node, and what lies between the two is parliament's like all else
 between enclosures. The price is that the two change one after the other, and not at one instant.
+
+**The serial number of a card is what the card's own node says**, and the server is told it. The card is one thing, so the number
+has one owner. Its part number goes the same way, where both have one. A number in the site file would be a third place to write
+it. What the server's capture has there is no fact of the site: it is of the unit that was captured, and every node draws its own
+in its place. So the card's wins, without a word, as a shared fact does over what a node began with, and an act that would change
+it at the server is refused with the name of who holds it.
+
+**It is read from the card's node that runs, and not worked out before a node starts.** The number is a draw of tyto's, or an
+operator's by now, and tyto has no call that gives one without a node. To draw it here too would be tyto's rule written twice. And
+a node takes it while it runs, by the act for a new part, so there is no order in which the two have to start, and one way covers
+the start, another card and a restart. The price is that the act is made for a new card: parliament states the part's other
+numbers as they were, and a virtual machine sees the device go and come back.
+
+**A question in GraphQL walks the graph that the facts are worked out by.** A second one beside it could say something else. The
+facts are copied for the first question after a change, and that copy serves all until the next. So no act waits for a question,
+and an answer is of one moment. Drawing on a feed changes the facts without an event, so it is the facts that say when a copy is
+old, and not the number of the newest event.
+
+**GraphQL reads and never acts.** An act has a name, an instant and an end, which the calls for acts have already. A second way to
+ask for one would need all of that again.
+
+**A question is bounded by what it visits**, and not by its depth alone. A short one that goes round over the cables a few times
+visits every part of a rack thousands of times.
+
+**The number of a tray's rails comes from its GPUs, and is written down.** `parliament make` counts them in the platform, since
+servers pair each GPU with a network card. The site file then states its rails like any other, and no later reading
+counts GPUs: a platform that changes does not change a site. flightpath is told of rails and never of GPUs, because a network is
+the same whatever is behind its adapters.
 
 ## Time
 

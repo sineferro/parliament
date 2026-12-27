@@ -25,8 +25,15 @@ in a schedule, for an instant that is another by then. `SetScale` waits for the 
 and either way all nodes are told together, for one instant. A node is told alone what it missed, and what somebody else changed
 on it. What is under way for one key is an errand. The comment of the package has the states that it goes through.
 
-A node has one state of AC, and one restore ends every loss. So it is never told of a feed, only whether it has AC, which `facts`
-works out over all of its feeds and buses.
+A node with one external feed is told whether it has AC, which `facts` works out over all of its feeds and buses. One whose site
+file feeds several apart has a target for each, and one that has one source for several has the same target for all of them.
+
+**Trap.** A node with several feeds shows only whether all of them are lost, by `node.power`. So the keeper holds a feed to what
+the node said last that it did, which it forgets when the node begins again or is restored. An answer that comes after that is of
+the run before, and counts for nothing. `ac-off` is no loss of one feed, and the end of it says nothing of which one came back.
+
+**Trap.** Of the feeds of one node a return is told before a loss, at one instant too. The other way round a node whose feeds
+change places would have none for a moment, and its host would be off.
 
 **Trap.** A key whose act was sent and not yet read is unseen, and nobody may judge it. A check that compares the last reading
 with the target at any moment tells of a difference that is none, and tells the node again.

@@ -85,18 +85,66 @@ type filePlace struct {
 type fileKind struct {
 	Platform      string              `yaml:"platform"`
 	Bundle        string              `yaml:"bundle"`
-	Feed          string              `yaml:"feed"`
+	Feed          fileNames           `yaml:"feed"`
 	Powered       fileStates          `yaml:"powered"`
 	Load          string              `yaml:"load"`
 	Delivers      fileStates          `yaml:"delivers"`
 	Share         string              `yaml:"share"`
 	ReleasesPerst fileStates          `yaml:"releasesPerst"`
 	Perst         string              `yaml:"perst"`
+	Identity      string              `yaml:"identity"`
 	Leaks         []string            `yaml:"leaks"`
 	Flows         []string            `yaml:"flows"`
 	Ports         filePorts           `yaml:"ports"`
 	Network       map[string]filePort `yaml:"network"`
 	Passes        *bool               `yaml:"passes"`
+}
+
+// fileNames is a name, or a list of them.
+type fileNames []string
+
+// UnmarshalYAML reads either form.
+func (n *fileNames) UnmarshalYAML(node *yaml.Node) error {
+	var one string
+	if node.Kind == yaml.ScalarNode && node.Decode(&one) == nil {
+		if one != "" {
+			*n = fileNames{one}
+		}
+		return nil
+	}
+	if node.Decode((*[]string)(n)) != nil {
+		return errors.New("a feed is a name, or a list of them")
+	}
+	return nil
+}
+
+// fileFrom is a list of sources, or a map with that of each feed of a machine. One of the two is nil.
+type fileFrom struct {
+	all []string
+	by  map[string]string
+}
+
+// UnmarshalYAML reads either form.
+func (f *fileFrom) UnmarshalYAML(node *yaml.Node) error {
+	if node.Decode(&f.all) == nil {
+		return nil
+	}
+	f.all = nil
+	if node.Decode(&f.by) != nil {
+		return errors.New("the sources are a list, or a map with the source of each feed")
+	}
+	return nil
+}
+
+// IsZero is for a writer that leaves out what is not there.
+func (f fileFrom) IsZero() bool { return f.all == nil && f.by == nil }
+
+// MarshalYAML writes the form that it has.
+func (f fileFrom) MarshalYAML() (any, error) {
+	if f.by != nil {
+		return f.by, nil
+	}
+	return f.all, nil
 }
 
 // fileStates is a map of machine keys to their texts, or a list of these, of which one is enough.
@@ -235,6 +283,7 @@ type fileEnclosure struct {
 	Kind   string     `yaml:"kind"`
 	At     string     `yaml:"at,omitempty"`
 	In     string     `yaml:"in,omitempty"`
+	Part   string     `yaml:"part,omitempty"`
 	Feeds  fileSource `yaml:"feeds,flow,omitempty"`
 	Level  *int       `yaml:"level,omitempty"`
 	Group  string     `yaml:"group,omitempty"`
@@ -249,7 +298,7 @@ type fileBMC struct {
 }
 
 type fileSource struct {
-	From []string `yaml:"from,flow,omitempty"`
+	From fileFrom `yaml:"from,flow,omitempty"`
 	Need *int     `yaml:"need,omitempty"`
 }
 
@@ -310,8 +359,8 @@ func (f *file) site(platforms func(*Site) error) (*Site, error) {
 	}
 	// Buses and enclosures name each other, so the buses' sources are read last.
 	complete := func(*file) error { return b.complete(platforms) }
-	steps := []func(*file) error{b.places, b.networks, b.kinds, b.feeds, b.buses, b.enclosures, complete, b.busSources, b.loops,
-		b.links}
+	steps := []func(*file) error{b.places, b.networks, b.kinds, b.feeds, b.buses, b.enclosures, complete, b.feedsOf, b.busSources,
+		b.loops, b.links}
 	for _, step := range steps {
 		if err := step(f); err != nil {
 			return nil, err
@@ -392,6 +441,9 @@ func (b *builder) kinds(f *file) error {
 		if k := (Kind{Perst: row.Perst}); row.Perst != "" && k.PerstKey().Class() != statekey.SlotKey {
 			return broken(where+".perst", ErrForm, "%q is not a part and a choice of it, as slot.perst", row.Perst)
 		}
+		if row.Identity != "" && !statekey.IsName(row.Identity) {
+			return broken(where+".identity", ErrForm, "%q is no name of a component", row.Identity)
+		}
 		leaks, err := b.list(where+".leaks", row.Leaks, checkPart)
 		if err != nil {
 			return err
@@ -455,10 +507,16 @@ func (b *builder) kinds(f *file) error {
 		if err != nil {
 			return err
 		}
-		b.Kinds[name] = Kind{Left: Left{Feed: row.Feed == "", Widths: ports != nil && !told}, Platform: row.Platform,
-			Bundle: row.Bundle, Feed: row.Feed, Powered: States(row.Powered), Load: row.Load, Delivers: States(row.Delivers),
-			Share: row.Share, ReleasesPerst: States(row.ReleasesPerst), Perst: row.Perst, Leaks: leaks, Flows: flows,
-			Ports: ports, Ready: ready, Network: network, Passes: row.Passes}
+		feeds, err := b.list(where+".feed", row.Feed, checkPart)
+		if err != nil {
+			return err
+		}
+		k := Kind{Left: Left{Feed: len(feeds) == 0, Widths: ports != nil && !told}, Platform: row.Platform,
+			Bundle: row.Bundle, Powered: States(row.Powered), Load: row.Load, Delivers: States(row.Delivers),
+			Share: row.Share, ReleasesPerst: States(row.ReleasesPerst), Perst: row.Perst, Identity: row.Identity,
+			Leaks: leaks, Flows: flows, Ports: ports, Ready: ready, Network: network, Passes: row.Passes}
+		k.SetExternal(feeds)
+		b.Kinds[name] = k
 	}
 	return nil
 }
@@ -533,7 +591,8 @@ func (b *builder) enclosures(f *file) error {
 	bmcs := map[string]string{}
 	for key, row := range sorted(f.Enclosures) {
 		where := b.where("enclosures." + key)
-		cols, err := b.align(where, key, row.At, row.Attach, row.VM, row.Group, row.BMC.Redfish, row.BMC.IPMI, row.In)
+		cols, err := b.align(where, key, row.At, row.Attach, row.VM, row.Group, row.BMC.Redfish, row.BMC.IPMI, row.In,
+			row.Part)
 		if err != nil {
 			return err
 		}
@@ -546,6 +605,10 @@ func (b *builder) enclosures(f *file) error {
 		switch {
 		case row.In != "" && row.At != "":
 			return broken(where+".at", ErrForm, "it is where %s is", row.In)
+		case row.Part != "" && row.In == "":
+			return broken(where+".part", ErrForm, "it is for one that is in another")
+		case row.Part != "" && b.Kinds[row.Kind].Identity == "":
+			return broken(where+".part", ErrForm, "kinds.%s has no identity", row.Kind)
 		case row.VM != "" && row.Attach != "":
 			return broken(where+".vm", ErrForm, "a node that is attached runs already")
 		case row.VM != "" && b.Scale != 1:
@@ -558,7 +621,7 @@ func (b *builder) enclosures(f *file) error {
 		if err := b.placed(where, row); err != nil {
 			return err
 		}
-		from, err := b.list(where+".feeds.from", row.Feeds.From, b.oneOf("feeds", "buses"))
+		from, by, err := b.sources(where+".feeds", row.Feeds)
 		if err != nil {
 			return err
 		}
@@ -619,15 +682,79 @@ func (b *builder) enclosures(f *file) error {
 				settings[file] = name
 			}
 			b.powered[name] = where
-			b.Enclosures[name] = Enclosure{Kind: row.Kind, In: cols[7][i], At: at, From: slices.Clone(from), Need: need,
-				Attach: attach, BMC: bmc, VM: vm, Level: told(row.Level), Group: cols[4][i]}
+			b.Enclosures[name] = Enclosure{Kind: row.Kind, In: cols[7][i], Part: cols[8][i], At: at, From: slices.Clone(from),
+				Need: need, By: maps.Clone(by), Attach: attach, BMC: bmc, VM: vm, Level: told(row.Level), Group: cols[4][i]}
 		}
 	}
 	return b.within(f)
 }
 
-// within gives each enclosure that sits in another the position of that one.
+// sources is the sources that an enclosure names, and the one of each feed of its machine where it says them apart.
+func (b *builder) sources(where string, row fileSource) (from []string, by map[string]string, err error) {
+	is := b.oneOf("feeds", "buses")
+	if row.From.by == nil {
+		from, err = b.list(where+".from", row.From.all, is)
+		return from, nil, err
+	}
+	if row.Need != nil {
+		return nil, nil, broken(where+".need", ErrForm, "a machine runs on any one of its feeds, so it is of a list of sources")
+	}
+	if len(row.From.by) == 0 {
+		return nil, nil, broken(where+".from", ErrForm, "it names no feed")
+	}
+	by = map[string]string{}
+	for feed, text := range sorted(row.From.by) {
+		where := where + ".from." + feed
+		if err := checkPart(where, feed); err != nil {
+			return nil, nil, err
+		}
+		names, err := b.list(where, []string{text}, is)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(names) != 1 {
+			return nil, nil, broken(where, ErrForm, "a feed of a machine has one source, not %d", len(names))
+		}
+		if by[feed] = names[0]; !slices.Contains(from, names[0]) {
+			from = append(from, names[0])
+		}
+	}
+	return from, by, nil
+}
+
+// feedsOf holds what enclosures name to the feeds that their machines have, as far as those are told.
+func (b *builder) feedsOf(*file) error {
+	for name, e := range sorted(b.Enclosures) {
+		kind := b.Kinds[e.Kind]
+		has, where := kind.External(), b.powered[name]+".feeds.from"
+		if e.By == nil && len(has) > 1 && len(e.From) > 1 {
+			as := make([]string, len(has))
+			for i, feed := range has {
+				as[i] = feed + ": " + e.From[i%len(e.From)]
+			}
+			return broken(where, ErrForm, "its machine has the feeds %s: say what feeds each, as {%s}", strings.Join(has, ", "),
+				strings.Join(as, ", "))
+		}
+		if e.By == nil || len(has) == 0 {
+			continue
+		}
+		for feed := range sorted(e.By) {
+			if !slices.Contains(has, feed) {
+				return broken(where, ErrForm, "%q is no feed of its machine, which has %s", feed, strings.Join(has, ", "))
+			}
+		}
+		for _, feed := range has {
+			if e.By[feed] == "" {
+				return broken(where, ErrForm, "nothing feeds %s", feed)
+			}
+		}
+	}
+	return nil
+}
+
+// within gives each enclosure that sits in another the position of that one, and sees that no two are one part of it.
 func (b *builder) within(f *file) error {
+	parts := map[End]string{}
 	for key, row := range sorted(f.Enclosures) {
 		if row.In == "" {
 			continue
@@ -647,6 +774,17 @@ func (b *builder) within(f *file) error {
 				return broken(where, ErrForm, "%s is in %s itself", in, outer.In)
 			}
 			e := b.Enclosures[name]
+			if e.Part != "" {
+				at := b.where("enclosures."+key) + ".part"
+				if !statekey.IsName(e.Part) {
+					return broken(at, ErrForm, "%q is no name of a component", e.Part)
+				}
+				slot := End{Enclosure: in, Component: e.Part}
+				if other, is := parts[slot]; is {
+					return broken(at, ErrForm, "%s is %s of %s already", other, e.Part, in)
+				}
+				parts[slot] = name
+			}
 			e.At = outer.At
 			b.Enclosures[name] = e
 		}

@@ -3,7 +3,6 @@
 package platforms
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -55,6 +54,9 @@ func (c *check) kind(k *site.Kind) {
 	if k.Perst != "" {
 		c.perst(k)
 	}
+	if k.Identity != "" && !c.shown(statekey.Serial(k.Identity)) {
+		c.add("identity", "it shows no serial number of %q, and it does of %s", k.Identity, some(c.numbered()))
+	}
 	c.components("leaks", k.Leaks)
 	c.components("flows", k.Flows)
 }
@@ -72,19 +74,40 @@ func (c *check) perst(k *site.Kind) {
 	}
 }
 
-// feed goes by the one external source that a platform may have, by roost's rule.
+// feed requires every external feed of the hardware, or none, as one that the site never takes would keep the machine on.
 func (c *check) feed(k *site.Kind) {
-	external := ""
-	for name, s := range c.hw.Power.Sources {
-		if s.External {
-			external = name
+	var external []string
+	for _, name := range sorted(c.hw.Power.Sources) {
+		if c.hw.Power.Sources[name].External {
+			external = append(external, name)
 		}
 	}
-	if k.Feed == "" {
-		k.Feed = external
-	} else if k.Feed != external {
-		c.add("feed", "%q is no external feed of it, and it has %s", k.Feed, cmp.Or(external, "none"))
+	written := k.External()
+	if len(written) == 0 {
+		k.SetExternal(external)
+		return
 	}
+	known := true
+	for _, name := range written {
+		if !slices.Contains(external, name) {
+			c.add("feed", "%q is no external feed of it, and it has %s", name, some(slices.Clone(external)))
+			known = false
+		}
+	}
+	left := slices.DeleteFunc(external, func(name string) bool { return slices.Contains(written, name) })
+	if known && len(left) > 0 {
+		c.add("feed", "it leaves out %s, without which the machine may run on", some(left))
+	}
+}
+
+// hasPort takes any name for a card of a computer that is there, as no platform lists its cards.
+func hasPort(hw *platform.Hardware, port string) (is bool) {
+	if site.IsCard(port) {
+		_, is = hw.Computers[statekey.Key(port).Owner()]
+	} else {
+		_, is = hw.Links[port]
+	}
+	return is
 }
 
 func (c *check) ports(ports map[string]int) {
@@ -92,14 +115,12 @@ func (c *check) ports(ports map[string]int) {
 	type widths struct{ written, has int }
 	wrong := map[widths][]string{}
 	for _, port := range sorted(ports) {
-		if key := statekey.Key(port); key.Class() == statekey.CableKey {
-			if _, is := c.hw.Computers[key.Owner()]; !is {
+		link, is := c.hw.Links[port], hasPort(c.hw, port)
+		switch width := ports[port]; {
+		case site.IsCard(port):
+			if !is {
 				cards = append(cards, port)
 			}
-			continue
-		}
-		link, is := c.hw.Links[port]
-		switch width := ports[port]; {
 		case !is:
 			none = append(none, port)
 		case width == 0:
@@ -208,6 +229,16 @@ func (c *check) quantity(key statekey.Key) bool {
 	if _, is := c.hw.Components[part]; is {
 		return true
 	}
+	return c.shown(key)
+}
+
+// numbered is the components whose serial number is shown, which alone can be told to a node.
+func (c *check) numbered() []string {
+	return slices.DeleteFunc(sorted(c.hw.Components), func(name string) bool { return !c.shown(statekey.Serial(name)) })
+}
+
+// shown says whether a stated row of a controller names a key.
+func (c *check) shown(key statekey.Key) bool {
 	for _, s := range c.sets {
 		for _, row := range s.Stated {
 			if fixed, _, holed := strings.Cut(row.Source, "{"); row.Source == string(key) ||

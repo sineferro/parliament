@@ -35,7 +35,7 @@ backwards.
 
 | Where | A range gives |
 |---|---|
-| A name in `places`, `feeds` and `enclosures` | One of them for each number. `at`, `in`, `attach`, `bmc`, `vm` and `group` beside it pair up with it by order |
+| A name in `places`, `feeds` and `enclosures` | One of them for each number. `at`, `in`, `part`, `attach`, `bmc`, `vm` and `group` beside it pair up with it by order |
 | `a`, `b` and `path` of a link | One link for each number, the three paired up by order |
 | A name in `ports` | One port for each number, all of one width where it has one |
 | A name in `network` of a kind | One port for each number. `rail`, `plane`, `number` and `device` beside it pair up with it by order |
@@ -71,13 +71,14 @@ in its [platform](#what-comes-from-the-roost), in the roost. A kind says what a 
 |---|---|---|
 | `platform` | The platform that the nodes serve | Refused |
 | `bundle` | The bundle of that platform | None is named |
-| `feed` | The external feed of the hardware that AC is taken from | The one that its platform has. Without a roost: none is named |
+| `feed` | The external feed of the hardware that AC is taken from, or a list of all of them where there are [several](#a-machine-with-several-feeds) | Those that its platform has. Without a roost: none is named |
 | `powered` | The [state](#states) in which a port is ready for a link, as it is once there is power. It stands for each port that has none of its own | Not shown |
 | `load` | The machine key of what it draws, in watts | Not shown |
 | `delivers` | The [state](#states) in which it delivers to a bus | It delivers whenever it has AC |
 | `share` | The signal that takes what it [gives to its buses](../guides/operator.md#the-shares-of-a-bus), in watts, by tyto's name as `shelf.load`. Its platform has it with `input: true` | It is not told |
 | `releasesPerst` | Of one that [others sit in](#an-enclosure-in-another): the [state](#states) in which it holds none of these in reset | It is not known, and they are not told |
 | `perst` | Of one that sits in another: its choice that takes whether that one holds it in reset, by a part and a name, as `slot.perst`. Its values are `asserted` and `released` | It is not told |
+| `identity` | Of one that is a [part of another](#the-card-in-a-slot): its own component that stands for all of it, as the chassis of its BMC, whose serial number is that of the card | It cannot have a `part` |
 | `leaks` | A list of its leak detectors | It has none |
 | `flows` | A list of its components that are ok only while coolant flows, as a flow sensor. Each is made `critical` while a loop that serves the enclosure is `lost` or `isolated` | It is not told of its loops |
 | `ports` | Its components that can end a link: a list of them, as `["nv{0..1}", host.cable.Eth0]`, or a map with the width of each with the cable in, as `{"nv{0..1}": 4}`. Either all have a width or none, but for network cards | It has none |
@@ -130,12 +131,13 @@ there what the kinds leave out, and compares what they say:
 | Of a kind | Its platform has it in | Left out | Written |
 |---|---|---|---|
 | `platform`, `bundle` | The directories and the `bundles/` of the roost | `bundle` may be, where there is one | Has to be there |
-| The `feed` | `power.sources`, those with `external: true` | It is the one there is | Has to be one of them |
+| The `feed` | `power.sources`, those with `external: true` | It is all of them | Has to be all of them |
 | The `ports` | `links`, with the `width` of each | A list has the widths of the links | A width has to be that of the link |
 | A network card, as `host.cable.Eth0` | `computers` alone: no platform says how many lanes a card has | In a list it has a width of 1 | The computer has to be there |
 | `powered`, `delivers`, `releasesPerst`, `load` | `signals`, `components`, `computers` and their regions | They are not shown | The machine has to be able to hold the key, and the word where a key has a few |
 | The `share` | `signals` with `input: true` | It is not told | Has to be one of them |
 | The `perst` | `choices` of one of the `components` | It is not told | Has to be there, with the values `asserted` and `released` |
+| `identity`, and the `part` of an enclosure | `components`, and a stated row of a controller whose `source` is `q:NAME.serial` | Nothing is told | Both have to be there |
 | `leaks`, `flows` | `components` | It has none | Have to be there |
 | `network`, `passes` | Nothing: they are what the site is cabled for | | |
 
@@ -148,7 +150,7 @@ All that differs is told at once, and no node is started. `serve` and `run` have
 it for all but cards, and one that gives every width, as a drawing or a cluster that is real, needs none.
 
 A kind whose nodes all have `attach` may have a platform that the roost does not have. It has to give the widths itself, and its
-`feed`: without one its nodes are not told of their AC.
+`feed`, all of them where there are several: without one its nodes are not told of their AC.
 
 ## `feeds`
 
@@ -182,9 +184,10 @@ A bus cannot feed an enclosure that it is fed by, directly or through others.
 | `kind` | One of `kinds` | Refused |
 | `at` | Its position | Refused, unless there is `in` |
 | `in` | The [enclosure that it sits in](#an-enclosure-in-another), in place of `at` | It is in none |
+| `part` | Of one with `in`: the [component of that one](#the-card-in-a-slot) that it is | That one does not learn its serial number |
 | `feeds` | What powers it | It always has AC |
-| `feeds.from` | A list of feeds and buses | It always has AC |
-| `feeds.need` | How many of them must deliver for it to have AC | 1 |
+| `feeds.from` | A list of feeds and buses, or [what powers each feed of the machine](#a-machine-with-several-feeds) | It always has AC |
+| `feeds.need` | How many of a list must deliver for it to have AC | 1 |
 | `level` | Of a switch: 1 for a leaf, 2 for what is above the leaves, and so on up to 16. Cables cannot tell an empty leaf from a spine | Not told |
 | `group` | Of a host: the hosts whose rails are to share leaves. Of a switch in a dragonfly: its group | Not told |
 | `attach` | The operator address of a node that runs already, `host:port` or `unix:/path`, one for each. Never a token | A node is started |
@@ -192,6 +195,29 @@ A bus cannot feed an enclosure that it is fed by, directly or through others.
 | `bmc.redfish` | `host:port`, where the host may be a name | Refused, where `bmc` is there |
 | `bmc.ipmi` | The same for IPMI | It is not known |
 | `vm` | The file of settings, tyto's `--vm`, by which the node runs its host as a [virtual machine](../guides/operator.md#hosts-that-are-virtual-machines). A relative path starts at the site file's directory. Each has a file of its own, and none is for a node that is attached | The host is simulated |
+
+### A machine with several feeds
+
+A server with two power supplies has two external feeds in its `hardware.yaml`, and runs on either. `from` is then a map from
+these to the feeds and buses of the site, by the names that the hardware has for them:
+
+```yaml
+kinds:
+  server: {platform: server} # its hardware has the external feeds feed-a and feed-b
+feeds:
+  rack-a: {at: r1}
+  rack-b: {at: r1}
+enclosures:
+  "server-{1..4}": {kind: server, at: "r1/{1..4}", feeds: {from: {feed-a: rack-a, feed-b: rack-b}}}
+```
+
+Without `rack-a` each server loses `feed-a` alone: that supply is without input, and the server has AC as long as one of its feeds
+has power. The map names every external feed of the machine, and one source for each, which may be the same for two. There is no
+`need` beside it. The whole of it is in [examples/air-cooled](../../examples/air-cooled/rack.yaml).
+
+A list with one source feeds all of them, so they are lost and come back together. A list with more is refused for such a machine,
+as it does not say which source feeds what. A machine with one feed may have a list of any length: there `need` says how many of
+them it takes.
 
 ### An enclosure in another
 
@@ -227,6 +253,47 @@ is a fact, `perst`, with an event and a place in the status. Some cases to know:
 - A host that is asked to shut down is `powering-off` before it is `off`. For a server that holds its slots only once it is off,
   name both: `releasesPerst: [{host.power: "on"}, {host.power: powering-off}]`.
 - What sits in the server is told some [time after it](../guides/operator.md#what-one-enclosure-does-to-another-and-when).
+
+#### The card in a slot
+
+A card with a BMC of its own is one thing that two BMCs show: its own, and that of the server, which lists it among its cards. So
+it has one serial number, by which a tool finds the one at the other. The card's own node says it, and `part` says which component
+of the server the card is:
+
+```yaml
+kinds:
+  server: {platform: example-server}
+  inner: {platform: example-inner, identity: board}
+enclosures:
+  "server-{1..2}": {kind: server, at: "r1/{1..2}"}
+  "inner-{1..2}": {kind: inner, in: "server-{1..2}", part: nic1}
+```
+
+The node of `server-1` is told that its `nic1` has the serial number that `board` has at `inner-1`, by tyto's act
+`machine-replace`, and shows it wherever its platform binds `q:nic1.serial`. No file has the number itself. Two enclosures cannot
+be one part. Some cases to know:
+
+- **The capture of the server has a serial number there too**, as a machine file of the roost may. That is of the unit that was
+  captured, and each node that parliament starts draws another in its place. It is what the server shows while the slot is empty,
+  so there is nothing for the two to contradict each other in.
+- A server is up, for `serve` and `run`, only once it was told, unless the node of the card does not answer.
+- **Another card**: give `machine-replace` to the enclosure of the card, with its `identity` as the component. The server follows
+  some [time after it](../guides/operator.md#what-one-enclosure-does-to-another-and-when). At the server's side the act is
+  `held-by-another`.
+- **The other numbers of the part**, as its MAC addresses and GUIDs, stay those that the server began with, as the inventory and
+  a virtual machine have them. Another card brings others, and the first card that is put back has its own again. The first is
+  the one that was in as this run of `parliament` began, so give nodes that you attach with their first cards in. Any other card
+  has new ones each time that the server's node begins again. The inventory keeps the numbers of the start: after a swap, ask
+  the BMC.
+- **The part number** follows the card too, where the platforms of both have it: `q:nic1.part-number` at the server, and
+  `q:board.part-number` at the card. To put in a card of another model, state it as you replace the card, with `"identity":
+  {"part-number": "..."}` in the body of `machine-replace`. Where one of the two has none, the server shows what its own capture
+  has. Any text of the card counts, also one such as `N/A`.
+- A part that somebody took out of the server by `machine-remove` is left alone until it is back.
+- A card that is pulled by `facts/enclosure` is without power, and the server still lists it.
+- If the node of the card is gone, or shows no serial number, the server keeps what it has.
+- Where the server runs a virtual machine with a device in a slot that names this `part`, tyto takes the device out and puts it in
+  again as it is told, as for a new card. This is so at each start of the server's node.
 
 All else that the two share is written as between any two: the power of the slot is one of `buses` that the server feeds, and a
 port of one that leads to the other is one of `links`.

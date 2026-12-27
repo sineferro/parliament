@@ -36,7 +36,8 @@ type reading struct {
 	last    time.Time // node.last
 	anew    bool      // it is another run than the last read's
 	changes []change
-	noScale bool // the node refused the site's scale
+	machine nodeapi.Machine // where the read was of all of it
+	noScale bool            // the node refused the site's scale
 	wrong   map[string]uint64
 }
 
@@ -78,14 +79,15 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 	}
 	join := begins || r.anew || c.Life != n.life
 	if n.known && !r.anew && c.Life == n.life {
-		last := n.last
-		if n.seq > 0 && c.Whole {
-			if len(c.Changes) == 0 || c.Changes[0].Seq != n.seq {
-				return reading{}, nodeapi.ErrNoAnswer
-			}
+		last, seq := n.last, n.seq
+		listed := len(c.Changes) > 0 && c.Changes[0].Seq == n.seq
+		switch {
+		case c.Whole && listed:
 			last, c.Changes = c.Changes[0].At, c.Changes[1:]
 			r.anew = !n.last.IsZero() && !last.Equal(n.last)
-		} else if !c.Whole {
+		case c.Whole && !n.last.IsZero(): // it was listed, and no longer is
+			r.anew = true
+		case !c.Whole:
 			m, err := nodeapi.Ask(ctx, k.base, k.limit(), n.api.Machine)
 			if err != nil {
 				return reading{}, err
@@ -97,9 +99,11 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 				return reading{}, nodeapi.ErrNoAnswer
 			}
 			if len(c.Changes) > 0 {
-				last = c.Changes[len(c.Changes)-1].At
+				// A node may count more changes than it lists, and only one that is listed can be asked for again.
+				newest := c.Changes[len(c.Changes)-1]
+				last, seq = newest.At, newest.Seq
 			}
-			return reading{seed: n.seed, life: n.life, seq: c.Seq, last: last, full: r.full, wrong: r.wrong,
+			return reading{seed: n.seed, life: n.life, seq: seq, last: last, full: r.full, wrong: r.wrong,
 				changes: k.followed(n, c.Changes)}, nil
 		}
 	}
@@ -121,7 +125,7 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 	if !join && m.Life != n.life {
 		return reading{}, nodeapi.ErrNoAnswer // it began meanwhile, and timing does not know it
 	}
-	r.life, r.seq = m.Life, m.Seq
+	r.life, r.seq, r.machine = m.Life, m.Seq, m
 	r.changes = k.followed(n, differences(n, m))
 	return r, nil
 }
@@ -170,6 +174,10 @@ func (k *Keeper) take(n *node, r reading) []order {
 	if first || n.lost || n.life != r.life {
 		k.recable()
 	}
+	if first || r.anew {
+		k.begunWith(n, r.machine)
+	}
+	n.awaits = k.awaitsCard(n)
 	k.returned(n, r, now)
 	n.known, n.lost, n.failure, n.tries, n.answeredAt = true, false, nil, 0, answered
 	if n.pages++; !r.full {
@@ -188,6 +196,11 @@ func (k *Keeper) take(n *node, r reading) []order {
 			key = widthKey(of.Owner)
 		}
 		n.errand(key).changed()
+		if key == keyPower {
+			for _, feed := range n.acKeys {
+				n.errand(feed).changed()
+			}
+		}
 		if !first && !n.silent[c.Key] {
 			source.Seq = c.Seq
 			k.log.Append(events.Event{At: c.at, Within: duration.Duration(c.within), Kind: events.Change,
@@ -214,7 +227,7 @@ func (k *Keeper) take(n *node, r reading) []order {
 	}
 	if k.half == nil && !r.whole && len(r.changes) == 0 && n.calm == n.reads-1 {
 		// The read before left nothing to do, and nothing is new since but what others draw.
-		orders := k.shareOrder(n, now)
+		orders := k.asideOrders(n, now)
 		if len(orders) == 0 {
 			n.calm = n.reads
 		}
@@ -259,6 +272,7 @@ func (k *Keeper) returned(n *node, r reading, now time.Time) {
 			_, wanted := k.wants[n.enclosure][key]
 			e.begun(wanted)
 		}
+		n.forgetFeeds()
 		clear(n.alone)
 	case r.whole:
 		for _, e := range n.errands {

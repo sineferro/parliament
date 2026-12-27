@@ -7,9 +7,10 @@ toolchain go1.27.5
 require (
 	github.com/bougou/go-ipmi v0.9.3
 	github.com/danielgtaylor/huma/v2 v2.41.0
+	github.com/graph-gophers/graphql-go v1.11.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/sineferro/flightpath v0.1.1
-	github.com/sineferro/roost v0.6.0
+	github.com/sineferro/roost v0.7.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	go.yaml.in/yaml/v3 v3.0.6

@@ -3,6 +3,7 @@
 package reconcile
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
@@ -55,8 +56,8 @@ type HeldError struct{ Calls map[string]string }
 
 func (*HeldError) Error() string { return "reconcile: the site holds that itself" }
 
-// HeldByAnotherError is an act that would change what the enclosure holds that another sits in, as PERST. By enclosure it has the
-// one that holds it, and what that one does changes it.
+// HeldByAnotherError is an act that would change what another enclosure holds: PERST, which the one does that it sits in, or the
+// part that one is which sits in it. By enclosure it has the one that holds it, and what is done to that one changes it.
 type HeldByAnotherError struct{ By map[string]string }
 
 func (*HeldByAnotherError) Error() string { return "reconcile: another enclosure holds that" }
@@ -77,6 +78,8 @@ const (
 	callSnapshot = "snapshot"
 	callRestore  = "restore"
 	callOut      = "facts/enclosure"
+	callFeed     = "facts/feed"
+	callBus      = "facts/bus"
 	callPath     = "facts/path"
 	callLink     = "facts/link"
 	callLeak     = "facts/leak"
@@ -147,11 +150,13 @@ func (k *Keeper) callInstead(enclosure, act string, body json.RawMessage) string
 		key, port := "", ""
 		switch act {
 		case "machine-ac-loss", "machine-ac-restore":
-			if t.Feed == k.site.Kinds[k.site.Enclosures[enclosure].Kind].Feed {
-				key = keyPower
+			if kind := k.site.Kinds[k.site.Enclosures[enclosure].Kind]; slices.Contains(kind.External(), t.Feed) {
+				return k.feedCall(enclosure, t.Feed)
 			}
 		case "machine-ac-cycle":
-			key = keyPower
+			if kind := k.site.Kinds[k.site.Enclosures[enclosure].Kind]; len(kind.External()) > 0 {
+				return callOut
+			}
 		case "machine-link", "machine-links", "machine-cable":
 			if port = t.Component; port != "" {
 				key = widthKey(port)
@@ -170,8 +175,6 @@ func (k *Keeper) callInstead(enclosure, act string, body json.RawMessage) string
 			continue
 		}
 		switch {
-		case key == keyPower:
-			return callOut
 		case port == "" && slices.Contains(k.site.Kinds[k.site.Enclosures[enclosure].Kind].Flows, t.Component):
 			return callLoop
 		case port == "":
@@ -182,6 +185,18 @@ func (k *Keeper) callInstead(enclosure, act string, body json.RawMessage) string
 		return callPath
 	}
 	return ""
+}
+
+// feedCall is the call that takes the power of one external feed of an enclosure, or all of it where the site feeds them as one.
+func (k *Keeper) feedCall(enclosure, feed string) string {
+	source := k.site.Enclosures[enclosure].By[feed]
+	if _, is := k.site.Buses[source]; is {
+		return callBus
+	}
+	if source != "" {
+		return callFeed
+	}
+	return callOut
 }
 
 // Operate gives enclosures an act of their nodes' own API, at one instant as Act does, and then says what became of it at each.
@@ -222,8 +237,8 @@ func (k *Keeper) takes(o Operator) error {
 	defer k.mu.Unlock()
 	calls, by := map[string]string{}, map[string]string{} // an act is of one of the two at most
 	for name := range named {
-		if outer := k.heldBy(name, o.Act, o.Body); outer != "" {
-			by[name] = outer
+		if other := cmp.Or(k.heldBy(name, o.Act, o.Body), k.inSlot(name, o.Act, o.Body)); other != "" {
+			by[name] = other
 		}
 		if call := k.callInstead(name, o.Act, o.Body); call != "" {
 			calls[name] = call

@@ -109,6 +109,7 @@ steps:
 		stderr               string
 	}{
 		{"the example", "examples/small-rack/rack.yaml", "examples/small-rack/feed-loss.yaml", 0, ""},
+		{"two feeds of each machine", "examples/air-cooled/rack.yaml", "examples/air-cooled/feed-loss.yaml", 0, ""},
 		{"a repeated rack", "examples/two-racks/racks.yaml", "examples/two-racks/feed-loss.yaml", 0, ""},
 		{"a cable between network cards", cardFile, cards, 0, ""},
 		{"back to a snapshot", siteFile, again, 0, ""},

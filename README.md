@@ -9,7 +9,7 @@ a shelf's own is planned. Parliament starts or attaches to those nodes and makes
 each node's operator API. A tool under test talks to the nodes directly, never through parliament.
 
 This is early work: every format may change from one release to the next, but later releases read the snapshots and run
-directories of earlier ones. It needs tyto v0.12.0 or later.
+directories of earlier ones. It needs tyto v0.13.0 or later.
 
 A [release](https://github.com/sineferro/parliament/releases) has the program for Linux, macOS and FreeBSD, and
 [images](docs/guides/lab.md#get-the-images) for a lab. Or [build it](#build-and-test).
@@ -60,6 +60,7 @@ parliament lab compose|kustomize    write what runs a site with virtual machines
   decisions](docs/design-decisions.md), [how it works, and why this way](docs/implementation-notes.md).
 - References: [commands](docs/reference/cli.md), [exit codes](docs/reference/exit-codes.md),
   [the site file](docs/reference/site-file.md), [the operator API](docs/reference/operator-api.json) as OpenAPI,
+  [what it can be asked in GraphQL](docs/reference/schema.graphql),
   [the inventory](docs/reference/inventory.schema.json), [what a driver can rely on](docs/reference/contract.md),
   [glossary](docs/reference/glossary.md).
 - Networks: [flightpath](https://github.com/sineferro/flightpath), whose packages work out the figures and run the networks

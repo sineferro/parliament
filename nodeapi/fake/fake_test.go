@@ -54,6 +54,15 @@ func TestChoice(t *testing.T) {
 	nodetest.TakesChoice(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, cfg.Choice)
 }
 
+func TestReplacement(t *testing.T) {
+	cfg := tray()
+	cfg.Links["card"], cfg.Seats = 2, true
+	cfg.Numbers = map[string]string{"q:card.serial": "C-1", "q:card.part-number": "M-1", "q:card.mac.P1": "02:00:5E:00:20:01",
+		"q:card.guid.P1": "02005e0300002001"}
+	d := clock.NewDriven(epoch)
+	nodetest.TakesReplacement(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, "card", "P1")
+}
+
 type made struct {
 	*testing.T
 	*fake.Node
@@ -494,4 +503,12 @@ func TestRestoreBehindARequest(t *testing.T) {
 	d := clock.NewDriven(epoch)
 	n := fake.New(d, tray())
 	nodetest.RestoresBehindARequest(t, nodetest.Rig{Node: n, Pass: d.Advance, Feed: "feed-a", Link: "nv0"}, n.Occupy)
+}
+
+func TestFeeds(t *testing.T) {
+	cfg := tray()
+	cfg.Feeds = []string{"feed-b"}
+	d := clock.NewDriven(epoch)
+	nodetest.TakesFeeds(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"},
+		map[string]string{"feed-a": fake.Supply("feed-a"), "feed-b": fake.Supply("feed-b")})
 }

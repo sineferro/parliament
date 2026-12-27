@@ -3,7 +3,7 @@
 # Fetches the source of the QEMU of an image into a directory: the archive that the release of qemu-build has for that build, with
 # the sources of QEMU, of its firmware and of the libraries in it, the patches and what builds them. Whoever gives the image to
 # others has to give this too, as QEMU is under the GPL.
-# Usage: scripts/qemu-source.sh DIRECTORY RELEASE < RECORD, as 11.1.4-sineferro-2, and the image's /opt/qemu/BUILD-RECORD
+# Usage: scripts/qemu-source.sh DIRECTORY RELEASE < RECORD, as 11.2.0-sineferro-2, and the image's /opt/qemu/BUILD-RECORD
 # It needs curl.
 set -euo pipefail
 release=https://github.com/sineferro/qemu-build/releases/download/$2

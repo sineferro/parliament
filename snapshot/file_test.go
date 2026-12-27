@@ -218,6 +218,16 @@ func TestARoostDoesNotMakeAnotherSite(t *testing.T) {
 	if of(savedSite(t, file, "ac", 9)) != one || of(savedSite(t, file, "other", 18)) != one {
 		t.Error("another roost makes it another site")
 	}
+	other := savedSite(t, file, "ac", 18)
+	for name, k := range other.Kinds {
+		if k.Left.Feed {
+			k.SetExternal([]string{"feed-a", "feed-b"})
+			other.Kinds[name] = k
+		}
+	}
+	if of(other) != one {
+		t.Error("a roost that gives a machine two feeds makes it another site")
+	}
 	b, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)

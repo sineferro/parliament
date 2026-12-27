@@ -980,6 +980,13 @@ func shake(r *rand.Rand, s *site.Site) {
 		from := some(slices.Concat(sorted(s.Feeds), sorted(s.Buses)))
 		s.Enclosures[name] = site.Enclosure{Kind: s.Enclosures[name].Kind, In: s.Enclosures[name].In, From: from,
 			Need: 1 + r.IntN(len(from))}
+		if e := s.Enclosures[name]; r.IntN(3) == 0 {
+			e.Need, e.By = 1, map[string]string{"twin": from[0]}
+			for i, source := range from {
+				e.By["psu-"+strconv.Itoa(i)] = source
+			}
+			s.Enclosures[name] = e
+		}
 	}
 	for _, name := range sorted(s.Buses) {
 		from := some(slices.Clone(enclosures))
@@ -1010,7 +1017,7 @@ func random(r *rand.Rand, s *site.Site) (string, any) {
 		return "loop", loopAct("cdu", pick(LoopOK, LoopLost, LoopIsolated))
 	case 3:
 		if len(s.Links) > 0 {
-			path := pathOf(s.Links[r.IntN(len(s.Links))])
+			path := PathOf(s.Links[r.IntN(len(s.Links))])
 			return "path " + path, pathAct(path, is)
 		}
 		fallthrough

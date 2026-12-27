@@ -14,6 +14,7 @@ import (
 
 	"github.com/sineferro/roost/format/roostdir"
 	"github.com/sineferro/roost/platform"
+	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/site"
 )
@@ -40,6 +41,30 @@ func Check(dir string) error {
 		return fmt.Errorf("%s: %w: %w", dir, ErrRoost, err)
 	}
 	return r.Close()
+}
+
+// gpu is the kind of a GPU in hardware.yaml. Parts that a platform calls otherwise are not counted.
+const gpu = "gpu"
+
+// GPUs counts the GPUs of a platform in the roost of a directory, and those of some ports that it has. It counts none where
+// the platform is not there or cannot be read, as a site with it is refused by Of, which says why.
+func GPUs(dir, name string, ports []string) (gpus, has int) {
+	r := &roost{dir: dir, read: map[string]*found{}}
+	p, err := r.platform(name, "")
+	if err != nil {
+		return 0, 0
+	}
+	for _, c := range p.Hardware.Components {
+		if c.Kind == gpu {
+			gpus++
+		}
+	}
+	for _, port := range ports {
+		if hasPort(&p.Hardware, port) {
+			has++
+		}
+	}
+	return gpus, has
 }
 
 type roost struct {
@@ -75,6 +100,7 @@ func (r *roost) complete(s *site.Site) error {
 		started[e.Kind] = started[e.Kind] || e.Attach == ""
 	}
 	var wrong []error
+	checks := map[string]check{} // by kind
 	for _, name := range sorted(s.Kinds) {
 		k, where := s.Kinds[name], "kinds."+name
 		if !slices.Contains(names, k.Platform) {
@@ -94,8 +120,22 @@ func (r *roost) complete(s *site.Site) error {
 			c.wrong = append(c.wrong, fmt.Errorf("%s.bundle: %w", where, p.bundle))
 		}
 		c.kind(&k)
-		s.Kinds[name] = k
+		s.Kinds[name], checks[name] = k, c
+		for _, enclosure := range sorted(s.Enclosures) {
+			if e := s.Enclosures[enclosure]; e.Kind == name && e.By != nil && len(k.External()) == 0 {
+				c.add("feed", "it has none, and %s names what feeds each", enclosure)
+				break
+			}
+		}
 		wrong = append(wrong, c.wrong...)
+	}
+	for _, name := range sorted(s.Enclosures) {
+		e := s.Enclosures[name]
+		kind := s.Enclosures[e.In].Kind
+		if c, is := checks[kind]; e.Part != "" && is && !c.shown(statekey.Serial(e.Part)) {
+			wrong = append(wrong, fmt.Errorf("enclosures.%s.part: %w: %s shows no serial number of %q, and it does of %s", name,
+				ErrOther, s.Kinds[kind].Platform, e.Part, some(c.numbered())))
+		}
 	}
 	return errors.Join(wrong...)
 }

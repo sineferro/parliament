@@ -114,6 +114,22 @@ func (s *server) calls() []operator.Call {
 			Do: operator.Gives(s.layout),
 		},
 		{
+			Method: "POST", Path: graphqlPath, ID: "graphql", Group: groupSite, Summary: "Ask what hangs on what",
+			Text: "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the " +
+				"site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\n" +
+				"All of an answer is of one moment, whose number is in `extensions`, but for the BMCs, which are those of now. " +
+				"As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the " +
+				"whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type " +
+				"`application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+			Example: `{"query": "{feed(name: \"whip-1\") {on powers {name}}}"}`,
+			Refuses: refuses(map[int][]string{
+				http.StatusBadRequest:         {"bad-body", badQuestion, tooDeep, tooMuch},
+				http.StatusNotFound:           {graphqlOff},
+				http.StatusServiceUnavailable: {"stopping"},
+			}, nil),
+			Do: operator.Gives(s.graphql),
+		},
+		{
 			Method: "GET", Path: "/v0/clock", ID: "clock", Group: groupSite, Summary: "The site's time",
 			Text: "Gives the site's time and its scale.",
 			Do:   operator.Gives(func(context.Context, *struct{}) (Clock, error) { return s.clock(), nil }),
@@ -243,7 +259,8 @@ func (s *server) calls() []operator.Call {
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
 				"site-holds": "The site does that itself, and no node was told. `enclosures` has the call to use.",
-				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power. " +
+				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power, or a card holds it " +
+					"at what it sits in, and changes it by the act on itself. " +
 					"`heldBy` has which holds it.",
 			}),
 			Do: operator.Act(s.operate, s.operateLater),
@@ -332,7 +349,8 @@ func (s *server) calls() []operator.Call {
 				"no-act": "There is no such act, it is none that can wait, or the tyto of the nodes of `enclosures` does not " +
 					"have it.",
 				"site-holds": "The site does that itself. `enclosures` has the call to use.",
-				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power. " +
+				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power, or a card holds it " +
+					"at what it sits in, and changes it by the act on itself. " +
 					"`heldBy` has which holds it.",
 			}),
 			Do: operator.Schedules(s.Timing.Now),

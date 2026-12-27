@@ -13,6 +13,7 @@ import (
 // Want is what an enclosure's node should be made to hold, whole and never a difference.
 type Want struct {
 	AC         bool
+	Feeds      map[string]bool   // whether each external feed of its hardware has power, nil where all go by AC
 	Ports      map[string]Port   // each component that can end a link
 	Conditions map[string]string // the health of each leak detector
 	Perst      string            // what it is told of PERST, by the one that it sits in, "" for nothing

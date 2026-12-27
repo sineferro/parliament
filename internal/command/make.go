@@ -21,6 +21,8 @@ import (
 	"github.com/sineferro/parliament/site"
 )
 
+const fatTree = "fat-tree"
+
 func makeCommand() *cobra.Command {
 	var n network.New
 	var roost, from, blocking string
@@ -31,7 +33,11 @@ them. The network is made too, with the fewest switches that carry what is asked
 The file goes to sites/NAME.yaml of a roost, or to stdout without one. In a roost it leaves to the platforms what they say of
 themselves, as how wide a port is, and without one it says that itself. It is for people to read and to change, and has all of its
 network itself: what is changed in the file of the network later is not taken up. A file that is there is never written over.
-stderr has what the network is worth.`,
+stderr has what the network is worth.
+
+A tray in a roost has a rail for each of its GPUs, which are the components of kind "gpu" in the hardware.yaml of its platform, or
+for each adapter that its --tray-ports are enough for, if that is fewer. stderr says so. --rails and --adapters override it, and
+a dragonfly has no rails.`,
 		Args: cobra.ExactArgs(1)}
 	fl := cmd.Flags()
 	fl.StringVar(&roost, "roost", "", "the roost to write to, which has the platforms and --network")
@@ -45,9 +51,11 @@ stderr has what the network is worth.`,
 		`the ports of a tray that are of the network, in their order (default "card{1..N}")`)
 	fl.StringVar(&n.SwitchPorts, "switch-ports", "p{1..64}", "the ports of a switch, in their order. They give the radix")
 	fl.StringVar(&from, "network", "", "a network of the roost, by its name in networks/, instead of one by the options below")
-	fl.IntVar(&n.Ask.Rails, "rails", 0, "the adapters of a tray, each on a rail of its own")
-	fl.IntVar(&n.Ask.Adapters, "adapters", 0, "the adapters of a tray, where they have no rails (default 1)")
-	fl.StringVar(&n.Ask.Shape, "shape", "fat-tree", "fat-tree, dragonfly, or dragonfly+ with leaves and spines in its groups")
+	fl.IntVar(&n.Ask.Rails, "rails", 0,
+		"the adapters of a tray, each on a rail of its own (default in a fat-tree one for each GPU of the tray in --roost)")
+	fl.IntVar(&n.Ask.Adapters, "adapters", 0,
+		"the adapters of a tray, where they have no rails (default 1, where the GPUs do not give --rails)")
+	fl.StringVar(&n.Ask.Shape, "shape", fatTree, "fat-tree, dragonfly, or dragonfly+ with leaves and spines in its groups")
 	fl.StringVar(&blocking, "blocking", "", "the blocking factor at most, as 2:1 (default 1:1, or a balanced dragonfly)")
 	fl.IntVar(&n.Ask.Planes, "planes", 1, "how many planes, each with switches of its own and a port of every adapter")
 	fl.IntVar(&n.Ask.OnLeaf, "rails-on-leaf", 1, "how many rails share a leaf")
@@ -102,6 +110,12 @@ stderr has what the network is worth.`,
 		} else if n.Trays == 0 && !fl.Changed("trays") {
 			n.Trays = 4
 		}
+		// A dragonfly has no rails, and a file of a network says its own.
+		if roost != "" && from == "" && n.Ask.Shape == fatTree && !fl.Changed("rails") && !fl.Changed("adapters") {
+			if err := railsOfGPUs(cmd.ErrOrStderr(), roost, &n); err != nil {
+				return program.Usage.Of(err)
+			}
+		}
 		text, err := network.Make(n)
 		if err != nil && from != "" {
 			err = yamlfile.At(filepath.Join(roost, "networks", from+".yaml"), err)
@@ -130,6 +144,43 @@ stderr has what the network is worth.`,
 		return r.Write(cmd.ErrOrStderr())
 	}
 	return cmd
+}
+
+// railsOfGPUs asks for a rail for each GPU of a tray, as servers pair a GPU with a network card, and says so. Where the platform
+// has none of the ports it asks for them all the same: the site is then refused with the names of the ports that there are.
+func railsOfGPUs(stderr io.Writer, roost string, n *network.New) error {
+	ports, err := n.TrayPortNames()
+	if err != nil {
+		return err
+	}
+	platform, _, _ := strings.Cut(n.Tray, "/")
+	gpus, has := platforms.GPUs(roost, platform, ports)
+	if gpus == 0 {
+		if has == 0 { // the site is refused, for the platform or its ports
+			return nil
+		}
+		_, err := fmt.Fprintf(stderr, "rails: none, as the platform %s has no part of the kind gpu\n", platform)
+		return err
+	}
+	planes := max(n.Ask.Planes, 1)
+	rails, why := gpus, "one for each GPU of the platform "+platform
+	if fit := has / planes; fit > 0 && fit < gpus {
+		rails = fit
+		why = fmt.Sprintf("and not one for each of the %d GPUs of the platform %s: ports of the network %d, planes %d", gpus,
+			platform, has, planes)
+	}
+	if rails > network.MaxRails {
+		return fmt.Errorf("the platform %s has %d GPUs, and a tray has at most %d rails: give them by --rails", platform, gpus,
+			network.MaxRails)
+	}
+	said := fmt.Sprint(rails)
+	if rails > 1 {
+		n.Ask.Rails = rails
+	} else if said = "none"; gpus == 1 {
+		why = fmt.Sprintf("as the platform %s has 1 GPU, and one adapter makes none", platform)
+	}
+	_, err = fmt.Fprintf(stderr, "rails: %s, %s\n", said, why)
+	return err
 }
 
 // writeNew writes a file of a roost that is not there yet.
