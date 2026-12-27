@@ -489,6 +489,8 @@ networks: networks.yaml
   without a certificate.
 - **`ADDRESS:`** stands for the container's own address, as in `data: {listen: "ADDRESS:8432", ports: [r1-tray-01/hca0]}`.
   [What `ports` takes](operator.md#cards-that-send-data) is with the other keys.
+- **`limits`** beside `ports` gives [the cables a speed](operator.md#limits-of-cables), to compare two runs in one lab. Measure
+  what the computer holds while the machines are on and busy: `flightpath measure-limit` in the container of the lab.
 - **InfiniBand needs ibsim and OpenSM, which the image does not have.** Without them the lab ends at its start and says which
   program is not there. Make an image from the lab's that has them, and name it in what you lay over this lab.
 - **No port of a network is open to others.** Lay a Service, or a port of compose, and a policy over the lab for NMX-C or for

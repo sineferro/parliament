@@ -36,6 +36,7 @@ var reasonTexts = map[string]string{
 	"no-answer": "The node did not answer.",
 
 	reconcile.NetworkDown: "The network is not up.",
+	noLimit:               "No cable of the network has a limit.",
 	reconcile.NoFault:     "The network has no fault of the kind.",
 	reconcile.NoManager:   "The network's subnet manager does not run.",
 	reconcile.NoPartition: "The network has no partition of the P_Key in `of`.",

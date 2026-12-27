@@ -230,8 +230,8 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		wg.Go(func() {
 			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, Keeper: s.keeper, Timing: s.timing,
 				Log: s.log, Site: s.snapshots, Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks, Start: s.asked,
-				Clock: cfg.Fleet.Clock, Errors: &handshakes{log: cfg.Log}, Networks: s.shown, StartNetwork: s.startNetwork,
-				GraphQL: cfg.GraphQL})
+				Clock: cfg.Fleet.Clock, Errors: &handshakes{log: cfg.Log}, Networks: s.shown,
+				StartNetwork: s.startNetwork, Period: s.period, GraphQL: cfg.GraphQL})
 		})
 		all, err := s.dial(slices.Collect(maps.Keys(s.turns))...)
 		if err != nil {
@@ -365,6 +365,13 @@ func (s *running) startNetwork(ctx context.Context, name string) error {
 		return reconcile.ErrUnknown
 	}
 	return s.networks.Restart(ctx, name)
+}
+
+func (s *running) period(ctx context.Context, name string) (fabrics.Period, error) {
+	if s.networks == nil {
+		return fabrics.Period{}, reconcile.ErrUnknown
+	}
+	return s.networks.Period(ctx, name)
 }
 
 // bmc is where an enclosure's BMC is, as the inventory has it.

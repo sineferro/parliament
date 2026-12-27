@@ -95,6 +95,7 @@ var words = map[string][]string{
 	"Network.reason":         fabrics.Reasons,
 	"Network.phase":          {fabrics.Down, fabrics.Starting, fabrics.Up, fabrics.Failed},
 	"Fault.kind":             fabrics.Faults,
+	"Period.verdict":         fabrics.Verdicts,
 	"MAC.role":               {"host", "bmc"},
 	"Port.joins":             {string(site.JoinsHosts), string(site.JoinsSwitches), string(site.JoinsAny)},
 	"SiteNetwork.shape":      {string(site.FatTree), string(site.RailOnly), string(site.Dragonfly)},

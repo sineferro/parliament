@@ -306,6 +306,52 @@
         ],
         "type": "object"
       },
+      "Carried": {
+        "properties": {
+          "bytes": {
+            "description": "What it carried, InfiniBand's headers among that.",
+            "type": "integer"
+          },
+          "from": {
+            "description": "The end that it came from, as `enclosure/port`.",
+            "type": "string"
+          },
+          "limit": {
+            "description": "What the cable may carry this way, in bytes a second.",
+            "type": "integer"
+          },
+          "lost": {
+            "description": "Packets that found no room, or were given up as they waited in a circle.",
+            "type": "integer"
+          },
+          "packets": {
+            "description": "In how many packets.",
+            "type": "integer"
+          },
+          "share": {
+            "description": "How much of the limit was used, where 1 is a cable that was always full.",
+            "type": "number"
+          },
+          "to": {
+            "description": "The end that it went to.",
+            "type": "string"
+          },
+          "waited": {
+            "description": "How much of the time packets stood still, as the far end had no room for them, 0 to 1.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "limit",
+          "bytes",
+          "packets",
+          "share",
+          "waited"
+        ],
+        "type": "object"
+      },
       "Cause": {
         "properties": {
           "cause": {
@@ -1665,6 +1711,55 @@
         },
         "required": [
           "out"
+        ],
+        "type": "object"
+      },
+      "Period": {
+        "properties": {
+          "because": {
+            "description": "What speaks against `kept`, for people. The texts may change.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cables": {
+            "description": "What went over the cables, each direction by itself. An idle one is left out.",
+            "items": {
+              "$ref": "#/components/schemas/Carried"
+            },
+            "type": "array"
+          },
+          "cannotWait": {
+            "description": "The ports of cards that lost packets because they know no credits.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "seconds": {
+            "description": "Its length in real time, whatever the site's scale is.",
+            "type": "number"
+          },
+          "spoiled": {
+            "description": "How much of it was too slow by the computer's fault or flightpath's, 0 to 1.",
+            "type": "number"
+          },
+          "verdict": {
+            "description": "Whether it counts. Two periods can be compared if both are `kept`.",
+            "enum": [
+              "cannot-tell",
+              "kept",
+              "not-kept"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "seconds",
+          "verdict",
+          "spoiled",
+          "cables"
         ],
         "type": "object"
       },
@@ -3967,6 +4062,122 @@
           }
         },
         "summary": "Have a network fail in part, or mend it",
+        "tags": [
+          "Networks"
+        ],
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/v0/networks/period": {
+      "post": {
+        "description": "Gives what the cables of an InfiniBand with [limits](../guides/operator.md#limits-of-cables) carried since the last such call, or since the network came up, and whether that counts. From then on it is measured anew. So ask when a job begins, pass over the answer, and ask again when it ends.\n\nA network has one period, whoever asks. It is no act: it changes nothing in the site, and cannot be scheduled.",
+        "operationId": "networks-period",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "network": "compute"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/NetworkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Period"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "invalid"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `invalid`: No network of that name runs inside."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "network-down",
+                        "no-limit"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `network-down`: The network is not up.\n- `no-limit`: No cable of the network has a limit."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The site is being stopped."
+          }
+        },
+        "summary": "Measure anew where cables have limits",
         "tags": [
           "Networks"
         ],

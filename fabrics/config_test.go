@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/network/ether"
 	"github.com/sineferro/flightpath/network/ib"
 	"github.com/sineferro/flightpath/network/nvlink"
@@ -52,6 +53,11 @@ func TestReadConfig(t *testing.T) {
 		c.restart != defaultRestart {
 		t.Errorf("it is %+v", i)
 	}
+	c = read(limited("30MB/s, leaf-1/p1=10MB/s]", "listen: ':1', ports: [host-1/hca0], "))
+	limits := ib.Limits{Each: 30_000_000, Of: map[fabric.End]int64{{Enclosure: "leaf-1", Port: "p1"}: 10_000_000}}
+	if got := c.networks["ib"].infiniband.Data.Limits; !reflect.DeepEqual(got, limits) {
+		t.Errorf("the limits are %+v", got)
+	}
 	c = read("restart: 0s\nnetworks:\n" +
 		"  lan: {ethernet: {taps: [a-%n/e=t%n], remote: [b/e], remoteListen: ':1', uplink: s/swp1=up0, seed: 3}}\n" +
 		"  nvl: {nvlink: {primary: s, nmxc: {listen: '127.0.0.1:7'}, multicastGroups: 4}}")
@@ -82,6 +88,11 @@ func TestSocketsAreOfTheFilesDirectory(t *testing.T) {
 	}
 }
 
+// limited is ibConfig with limits of cables, which end its list, and with what else data and the network have.
+func limited(limits, data string, more ...string) string {
+	return strings.Replace(ibConfig, "ufm:", strings.Join(more, "")+"data: {"+data+"limits: ["+limits+"}, ufm:", 1)
+}
+
 func TestABrokenConfigSaysWhere(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "token"), []byte("a-token\n"), 0o600)
@@ -103,6 +114,11 @@ func TestABrokenConfigSaysWhere(t *testing.T) {
 		{strings.Replace(ibConfig, "tokenFile: token", "cert: c", 1), "networks.ib.infiniband.ufm.cert: "},
 		{strings.Replace(ibConfig, "tokenFile: token", "", 1), "networks.ib.infiniband.ufm.tokenFile: "},
 		{"networks: {n: {nvlink: {primary: s, nmxc: {clientCA: c}}}}", "networks.n.nvlink.nmxc.clientCA: "},
+		{limited("30MB/s]", ""), "networks.ib.infiniband.data.limits: "},
+		{limited("30MB/s]", "listen: ':1', ports: [host-1/card0], ", "qos: true, "), "networks.ib.infiniband.data.limits: "},
+		{limited("30]", "listen: ':1', ports: [host-1/card0], "), "networks.ib.infiniband.data.limits: "},
+		{limited("leaf-1/p1=30MB/s]", "listen: ':1', ports: [host-1/card0], "), "networks.ib.infiniband.data.limits: "},
+		{ether + "limits: [30MB/s]}}}", ""},
 	} {
 		_, err := parse(strings.NewReader(head+c.body), dir)
 		if !errors.Is(err, ErrConfig) || !strings.HasPrefix(err.Error(), c.where) {
@@ -180,7 +196,7 @@ func TestOneSetOfSettingsWithFlightpath(t *testing.T) {
 		here, onlyFor []string          // the keys, and the options, that the other has not
 	}{
 		{"ethernet", ether.Settings{}, map[string]string{"taps": "tap"}, nil, nil},
-		{"infiniband", ib.Settings{}, map[string]string{"data.ports": "data-port"}, nil, nil},
+		{"infiniband", ib.Settings{}, map[string]string{"data.ports": "data-port", "data.limits": "cable-limit"}, nil, nil},
 		// The BMCs are the site's.
 		{"nvlink", nvlink.Settings{}, nil, []string{"gpuPort", "gpuProcessor"}, []string{"bmcs"}},
 	} {
@@ -229,7 +245,7 @@ func TestCheckForLab(t *testing.T) {
 	}
 	const good = `networks:
   compute: {infiniband: {ibsim: /usr/bin/ibsim, umad2sim: /lib/umad2sim.so, opensm: opensm,
-    data: {listen: "ADDRESS:8432", ports: [host-1/card0]},
+    data: {listen: "ADDRESS:8432", ports: [host-1/card0], limits: [30MB/s, leaf-1/a/1=10MB/s]},
     ufm: {listen: "ADDRESS:9443", tokenFile: /token, cert: /tls.crt, key: /tls.key}}}
   nvl: {nvlink: {nmxc: {listen: "ADDRESS:9370", cert: /tls.crt, key: /tls.key, clientCA: /ca.crt}}}
   lan: {ethernet: {remote: [host-1/eth9], sockets: ["host-%n/eth0=/run/%n"], remoteListen: "ADDRESS:8433"}}`
@@ -241,6 +257,8 @@ func TestCheckForLab(t *testing.T) {
 		{"/lib/umad2sim.so", "umad2sim.so", "networks.compute.infiniband.umad2sim: "},
 		{"[host-1/card0]", "[host-1/eth9]", "networks.compute.infiniband.data.ports: "},
 		{"[host-1/card0]", "[host-1/card0=02:00:00:00:00:00:00:00:01]", "networks.compute.infiniband.data.ports: "},
+		{"limits: [30MB/s", "limits: [30", "networks.compute.infiniband.data.limits: "},
+		{"leaf-1/a/1=", "leaf-1/b/1=", "networks.compute.infiniband.data.limits: "},
 		{"tokenFile: /token, ", "", "networks.compute.infiniband.ufm.tokenFile: "},
 		{"tokenFile: /token", "tokenFile: token", "networks.compute.infiniband.ufm.tokenFile: "},
 		{"clientCA: /ca.crt", "clientCA: ca.crt", "networks.nvl.nvlink.nmxc.clientCA: "},

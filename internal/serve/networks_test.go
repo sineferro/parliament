@@ -84,6 +84,9 @@ func TestNetworksInside(t *testing.T) {
 	if code := d.call("POST", "networks/start", `{"network": "wan"}`, &not); code != 400 || not.Reason != "invalid" {
 		t.Errorf("a restart of none answered %d %s", code, not.Reason)
 	}
+	if code := d.call("POST", "networks/period", `{"network": "net"}`, &not); code != 409 || not.Reason != "no-limit" {
+		t.Errorf("a period of one without limits answered %d %s", code, not.Reason)
+	}
 	if d.act("networks/fault", apiDown+"true}"); len(d.networks().Networks["net"].Faults) != 1 {
 		t.Error("the fault is not there")
 	}
@@ -123,6 +126,9 @@ func TestNetworksInside(t *testing.T) {
 	}
 	if code := d.call("POST", "networks/start", `{"network": "net"}`, &not); code != 400 {
 		t.Errorf("a restart without networks answered %d", code)
+	}
+	if code := d.call("POST", "networks/period", `{"network": "net"}`, &not); code != 400 || not.Reason != "invalid" {
+		t.Errorf("a period without networks answered %d %s", code, not.Reason)
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Fleet.Dir, "networks")); err != nil {
 		t.Errorf("what the networks had was not kept: %v", err)

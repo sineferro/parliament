@@ -733,7 +733,7 @@ more of each kind.
 | Kind | Needed | May be there |
 |---|---|---|
 | `ethernet` | Nothing: each host's port then has a pair of sockets, `networks/NAME/sockets/HOST-PORT.sw` and `.vm` in `--dir` | `taps`, `sockets`, `udp` and `remote`, each a list. `remote` goes with `remoteListen`, a UDP address. `uplink`, `seed` |
-| `infiniband` | `ibsim`, `umad2sim` and `opensm` | `manager`, the port that OpenSM runs at, which is else the first adapter's with a cable, `routingEngine`, `qos`, `routes`, `saquery`, `data` for [cards that send data](#cards-that-send-data) with `listen` and `ports`, and `ufm` with `tokenFile`, `listen`, `cert`, `key` and `version` |
+| `infiniband` | `ibsim`, `umad2sim` and `opensm` | `manager`, the port that OpenSM runs at, which is else the first adapter's with a cable, `routingEngine`, `qos`, `routes`, `saquery`, `data` for [cards that send data](#cards-that-send-data) with `listen`, `ports` and [`limits`](#limits-of-cables), and `ufm` with `tokenFile`, `listen`, `cert`, `key` and `version` |
 | `nvlink` | Nothing | `primary`, the switch that the NMX controller is on, which is else the first that a GPU has a cable to, `nmxc` with `listen`, `cert`, `key` and `clientCA`, `gpuPort`, `gpuProcessor`, `multicastGroups` |
 
 `restart`, beside `networks`, is how much site time passes before a network that failed starts again. It is 5 s, and `0s` is for
@@ -801,6 +801,51 @@ the GUID of that port, if the card has one already. Without it the GUID is made 
 status has it. **Two ports whose GUIDs follow each other are refused**, as `...:71:11` and `...:71:12`: the adapter has the GUID
 before that of its port, so leave out every second number. [flightpath's
 guide](https://github.com/sineferro/flightpath/blob/main/docs/guides/infiniband.md#the-guid-of-a-card) has the rest.
+
+#### Limits of cables
+
+A cable carries what the cards send as fast as the computer can, unless you give it a limit. With one you can compare two runs of
+a job on one computer, such as with a cable and without it:
+
+```yaml
+data: {listen: "192.0.2.1:8432", ports: [host-3/hca0, host-4/hca0], limits: [30MB/s, leaf-1/p3=10MB/s]}
+```
+
+The first is for every cable of the network, and has to be there. The others are for single cables, by the port at either end. A
+limit is a whole number of `MB/s` or `GB/s`, from 1MB/s to 100GB/s, and holds for each direction by itself. It is for the data of
+cards alone, so it needs `ports`, and `qos` is refused beside it, as such a cable has one lane.
+
+**The result is a ratio, and no forecast for real hardware.** A job that takes twice as long without a cable says something of
+the job and the routes. How many bytes a second it had says nothing of a real network.
+
+1. Find a limit that the computer holds while it does what it will do in the run: `flightpath measure-limit` prints one. Its
+   program is in [the lab's image](lab.md#get-the-images) too.
+2. When the job begins, call `networks/period`, and pass over the answer. When it ends, call it again. That answer is of the job:
+
+   ```
+   curl -H "Authorization: Bearer $token" $api/v0/networks/period -d '{"network": "ib"}'
+   ```
+3. Change what you want to compare, as by `facts/path`, let OpenSM set the routes, and do 2 again.
+4. If the `verdict` of both is `kept`, compare them.
+
+| `verdict` | What it says |
+|---|---|
+| `kept` | As far as flightpath can see, the cables were as fast as their limits |
+| `not-kept` | They were not, so the run does not count. `because` says why: lost packets, or a computer that was too slow |
+| `cannot-tell` | Nothing was sent, or it was less than a second, or the computer does not say how busy it is |
+
+`cables` has each direction of a cable that carried something. One whose `share` is near 1 is what the job waits for.
+
+- **Cards have to know credits**, as those of cuckoo v0.2.0 and later do. Any other loses packets at a full cable, is named in
+  `cannotWait`, and the period is `not-kept`.
+- **`seconds` is real time.** Limits and cards go by the computer's clock, whatever the scale of the site is, also in a pause.
+- **The verdict is not that of the site.** `valid` and `why` in the status say nothing of limits, and `not-kept` there is
+  [something else](#when-a-run-is-valid). stderr has a warning as soon as a limit is not kept.
+- A network has one period, whoever asks for it. It begins anew if the network does. A network without limits refuses the call as
+  `no-limit`, and one that is not up as `network-down`.
+
+[flightpath's guide](https://github.com/sineferro/flightpath/blob/main/docs/guides/infiniband.md#limit-the-cables) says how
+packets wait, what the verdict cannot see and how often it is wrong.
 
 ### Faults of a network
 

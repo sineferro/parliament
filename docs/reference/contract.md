@@ -126,7 +126,7 @@ A name that tyto has a list of has a word of its own there, as `no-controller`. 
 | `exists`, `no-file` | tyto gives a snapshot as an answer, and writes and reads no file. `no-file` is 404: none can be read at that path, or made |
 | `other-run`, `site-holds`, `held-by-another`, `not-joined`, `not-exited`, `no-snapshot`, `not-restored`, `act-scheduled`, `half-restored`, `site-stands` | They are of a run that is accepted, and of what lies between a site and its nodes |
 | `scale-refused` | tyto says why its own clock cannot be moved, as `host-vm-clock`. A site has that word for each node that refuses, in `enclosures` |
-| `network-down`, `not-ended`, `no-fault`, `no-manager`, `no-partition`, `no-switch`, `no-api` | They say what a network is or has, and tyto has none |
+| `network-down`, `not-ended`, `no-fault`, `no-manager`, `no-partition`, `no-switch`, `no-api`, `no-limit` | They say what a network is or has, and tyto has none |
 | `graphql-off`, `bad-question`, `too-deep`, `too-much` | They are of a question in GraphQL, which tyto takes none of. `graphql-off` is 404 |
 | `no-route`, `no-method`, `too-large`, `not-written`, `no-answer`, `not-started`, `too-big`, `stopping`, `internal-error`, `broken-answer` | tyto answers those statuses without a body. `internal-error` is a fault of the program, and `broken-answer` one after the act was done. `too-large` is what was sent, and `too-big` what a node answered |
 
@@ -135,7 +135,8 @@ in cuckoo, for a body that takes too long to come, which parliament and flightpa
 
 **A repeat** is safe where the act says what shall be so: a feed that is off, a cable that is out, a network or a node that has
 started. `networks/start` and `enclosures/start` do nothing to one that is up, and none starts anew what runs. It is not where the
-act adds or toggles, as a button does. After an unknown end read first.
+act adds or toggles, as a button does, nor for `networks/period`, which begins to measure anew each time. After an unknown end
+read first.
 
 **A later act** has a number from the answer of `schedule/add`. By that number the driver finds out how the act ended, or takes
 it back before, by `schedule/clear`. An act with a wrong name or body is refused when it is added. To take back an act that was

@@ -132,6 +132,7 @@ func TestANetworkIsAsTheSiteHasIt(t *testing.T) {
 
 func TestANetworkThatTheSiteHasOtherwise(t *testing.T) {
 	ib := " {infiniband: {" + programs
+	const limits = ", data: {listen: ':1', ports: [host-1/card0], limits: [30MB/s, "
 	for _, c := range []struct{ networks, want string }{
 		{"  wan: {ethernet: {}}",
 			"networks.wan: planned.yaml has no such network"},
@@ -159,6 +160,14 @@ func TestANetworkThatTheSiteHasOtherwise(t *testing.T) {
 			"networks.compute.infiniband.manager: planned.yaml has no adapter's port host-1/card1"},
 		{"  compute:" + ib + ", manager: leaf-1/a/1}}",
 			"networks.compute.infiniband.manager: planned.yaml has no adapter's port leaf-1/a/1"},
+		{"  compute:" + ib + limits + "leaf-1/b/1=1MB/s]}}}",
+			"networks.compute.infiniband.data.limits: planned.yaml has no cable at leaf-1/b/1 in the network"},
+		{"  compute:" + ib + limits + "leaf-1/a/3=1MB/s]}}}",
+			"networks.compute.infiniband.data.limits: planned.yaml has no cable at leaf-1/a/3 in the network"},
+		{"  compute:" + ib + limits + "host-2/card0=1MB/s, leaf-1/a/2=2MB/s]}}}",
+			"networks.compute.infiniband.data.limits: planned.yaml has host-2/card0 and leaf-1/a/2 as the ends of one cable"},
+		{"  compute:" + ib + limits + "host-2/card0=1MB/s, leaf-1/a/1=2MB/s]}}}",
+			""},
 		{"  lan: {ethernet: {uplink: host-1/up=up0}}",
 			"networks.lan.ethernet.uplink: planned.yaml has no switch host-1 in the network"},
 	} {

@@ -23,6 +23,10 @@ guess would make a wrong machine that looks right. One source is no guess: it fe
 network is an act at an instant like any other, and a snapshot has machines and networks of one instant. The price is that a
 flood of frames takes processors from the process that keeps the site's time.
 
+**A period of a network with limits is no part of a run's verdict.** It says whether two runs of a job can be compared, and a site
+is as sound with a limit that was not kept as with one that was. Whoever compares asks for it, and the call is flightpath's own.
+It takes no instant of site time, as cards send by the computer's clock.
+
 **Each enclosure that parliament starts is a process of its own.** One that crashes is one enclosure's, and each can have its own
 platform, a virtual machine or firmware under emulation. The price is memory: nodes that share a process, as by
 `tyto serve --count`, take much less each.
