@@ -281,8 +281,9 @@ finds another `run` than before has missed events, whatever the numbers say, and
 
 The newest events are kept, enough for all power in the site to go off and on four times. The site file gives how many: 12 for
 each feed, bus and enclosure, 12 for the AC of each enclosure's node and for each machine key that its kind names in `powered`,
-`load`, `delivers` and `share`, and 36 for each link. It is never fewer than 100000 nor more than 2000000. A kept event takes
-about 200 bytes, so a full log holds between 20 MB and 400 MB, and the process may take three times that while the log fills.
+`load`, `delivers` and `share`, 12 for each feed of a machine whose feeds have sources of their own, and 36 for each link. It is
+never fewer than 100000 nor more than 2000000. A kept event takes about 200 bytes, so a full log holds between 20 MB and 400 MB,
+and the process may take three times that while the log fills.
 
 **A `change` event is only of a key that the site goes by**: one that the kind of the enclosure names in `powered`, `load`,
 `delivers` or `share`, or that of its feed, of a port with a link or of a leak detector. Who waits for another, as one for the
@@ -348,6 +349,8 @@ event, so whoever wants them reads them again:
 
 Some things to know:
 
+- An enclosure whose machine has [several feeds](../reference/site-file.md#a-machine-with-several-feeds), each with a source of
+  its own, has these as `by` in its `feeds`, and which of them have power as `feeds` in its facts. In GraphQL that is `inlets`.
 - What nobody told is left out, and is not zero: a feed without `capacity` has none that is stated, and an enclosure without
   `feeds` always has AC.
 - The ports are those of the `kinds`, as all enclosures of a kind have the same. The platform and the bundle are there too, the
@@ -544,7 +547,7 @@ at every enclosure as `site-holds`, and `enclosures` has the call to use:
 
 | Act | In its place |
 |---|---|
-| `machine-ac-loss` and `machine-ac-restore` of the feed that the kind names, and `machine-ac-cycle` there | `facts/enclosure`. `facts/feed` and `facts/bus` for more than one |
+| `machine-ac-loss` and `machine-ac-restore` of a feed that the kind has, and `machine-ac-cycle` there | `facts/enclosure`. `facts/feed` and `facts/bus` for more than one enclosure, or for one feed of a machine with several |
 | `machine-link`, `machine-links` and `machine-cable` of a port with a cable | `facts/path` |
 | The same of a port of the kind without a cable | `facts/link`, which moves one there |
 | `machine-condition` of a leak detector of the site | `facts/leak` |
@@ -981,6 +984,29 @@ by `machine-input` is put right.
 
 A node that refuses its share, as one whose tyto does not have the act or whose signal takes no input, is `refused`, once, and
 `differs` from then on. It is not asked again until it is another run or life.
+
+### The feeds of a machine
+
+A machine may have [several feeds](../reference/site-file.md#a-machine-with-several-feeds), as a server with a power supply on
+feed A and one on feed B. This is `server-1` of [examples/air-cooled](../../examples/air-cooled/rack.yaml):
+
+| What happens | The facts of `server-1` | Its node |
+|---|---|---|
+| `rack-a` goes | `ac/feed-a` is `off`. `ac` stays `on` | Loses `feed-a`: that power supply shows `LossOfInput`. The host runs on, and its BMC answers |
+| `rack-b` goes too | `ac/feed-b` and `ac` are `off` | Is dark: `node.power` is `ac-off`, and its BMC does not answer |
+| `rack-a` is back | `ac/feed-a` and `ac` are `on` | Is in standby with that power supply alone |
+| `rack-b` is back | `ac/feed-b` is `on` | Has both power supplies. Its host stays off until somebody turns it on |
+
+What it draws is divided equally among its feeds that have power, so `rack-b` has all of it while `rack-a` is away. With a
+`capacity` in the site file the status then says `over` where that is too much. A bus or a feed that hangs on another is followed
+for each feed as it is for a machine with one. An enclosure that is pulled out loses all of them.
+
+If one feed goes at the instant at which another comes back, the machine is told of the return first, and stays up.
+
+A node [does not show](../stand-ins.md) which of its feeds is lost. Parliament keeps what the node answered, and tells it all of
+them again when it begins anew. So if somebody else takes one feed of a node, past parliament, nothing shows it until the node
+goes dark or begins again. The calls of parliament refuse that, as above. The status and the events have such a feed as
+`node.power/feed-a`.
 
 ### What one enclosure does to another, and when
 

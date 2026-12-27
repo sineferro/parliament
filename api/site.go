@@ -74,6 +74,11 @@ type Power struct {
 	Need int      `json:"need" doc:"How many of these it takes."`
 }
 
+type fed struct {
+	Power
+	By map[string]string `json:"by,omitempty" doc:"What powers each external feed of its machine, if the site tells them apart."`
+}
+
 type loop struct {
 	Position
 	Serves []string `json:"serves,omitempty" doc:"The enclosures on it."`
@@ -84,7 +89,7 @@ type placed struct {
 	Place    string `json:"place,omitempty" doc:"The place that it is at, but for one with 'in'."`
 	Unit     int    `json:"unit,omitempty" doc:"The unit of that place."`
 	In       string `json:"in,omitempty" doc:"The enclosure that it sits in, whose place is its own."`
-	Feeds    *Power `json:"feeds,omitempty" doc:"What powers it. One without always has AC."`
+	Feeds    *fed   `json:"feeds,omitempty" doc:"What powers it. One without always has AC."`
 	Level    int    `json:"level,omitempty" doc:"Of a switch: 1 for a leaf, and more towards the core."`
 	Group    string `json:"group,omitempty" doc:"The hosts whose rails share leaves, or the group of a switch in a dragonfly."`
 	Attached bool   `json:"attached,omitempty" doc:"Whether somebody else started its node."`
@@ -158,7 +163,7 @@ func placedAs(e site.Enclosure) placed {
 		is.Place, is.Unit = e.At.Place, e.At.Unit
 	}
 	if len(e.From) > 0 {
-		is.Feeds = &Power{e.From, e.Need}
+		is.Feeds = &fed{Power{e.From, e.Need}, e.By}
 	}
 	return is
 }

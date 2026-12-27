@@ -504,3 +504,11 @@ func TestRestoreBehindARequest(t *testing.T) {
 	n := fake.New(d, tray())
 	nodetest.RestoresBehindARequest(t, nodetest.Rig{Node: n, Pass: d.Advance, Feed: "feed-a", Link: "nv0"}, n.Occupy)
 }
+
+func TestFeeds(t *testing.T) {
+	cfg := tray()
+	cfg.Feeds = []string{"feed-b"}
+	d := clock.NewDriven(epoch)
+	nodetest.TakesFeeds(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"},
+		map[string]string{"feed-a": fake.Supply("feed-a"), "feed-b": fake.Supply("feed-b")})
+}

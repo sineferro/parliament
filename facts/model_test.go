@@ -980,6 +980,13 @@ func shake(r *rand.Rand, s *site.Site) {
 		from := some(slices.Concat(sorted(s.Feeds), sorted(s.Buses)))
 		s.Enclosures[name] = site.Enclosure{Kind: s.Enclosures[name].Kind, In: s.Enclosures[name].In, From: from,
 			Need: 1 + r.IntN(len(from))}
+		if e := s.Enclosures[name]; r.IntN(3) == 0 {
+			e.Need, e.By = 1, map[string]string{"twin": from[0]}
+			for i, source := range from {
+				e.By["psu-"+strconv.Itoa(i)] = source
+			}
+			s.Enclosures[name] = e
+		}
 	}
 	for _, name := range sorted(s.Buses) {
 		from := some(slices.Clone(enclosures))

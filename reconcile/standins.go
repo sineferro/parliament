@@ -11,6 +11,7 @@ import (
 // What a kind does not show or take, and what is assumed in its place.
 const (
 	NoFeed       = "ac-is-not-told"              // it names no feed
+	OneFeed      = "feed-is-not-shown"           // it has several feeds, and does not show which of them it lost
 	NoDetectors  = "leak-is-not-told"            // it names no leak detector
 	NoFlows      = "loop-is-not-told"            // a loop serves it, and it names nothing that shows whether coolant flows
 	NoLoad       = "load-is-not-read"            // it names no key for it
@@ -43,7 +44,8 @@ func standIns(s *site.Site, inside Networks) map[string][]string {
 		k := s.Kinds[e.Kind]
 		add(e.Kind, NoPosition, true)
 		add(e.Kind, OwnID, true)
-		add(e.Kind, NoFeed, k.Feed == "")
+		add(e.Kind, NoFeed, len(k.External()) == 0)
+		add(e.Kind, OneFeed, len(k.External()) > 1 && e.By != nil)
 		add(e.Kind, NoDetectors, len(k.Leaks) == 0)
 		add(e.Kind, NoLoad, k.Load == "")
 		add(e.Kind, NoPerst, (e.In != "" || k.Perst != "") && !s.TellsPerst(name))

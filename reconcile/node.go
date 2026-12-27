@@ -34,6 +34,7 @@ type node struct {
 	asked       bool            // Newcomer's
 	follows     map[string]bool // the machine keys that are of interest
 	silent      map[string]bool // those of them whose changes are not told of
+	acKeys      []string        // the keys of its targets for AC, one for each of its feeds
 
 	// Its goroutine.
 	ctx    context.Context // ends as it leaves or is replaced
@@ -70,6 +71,8 @@ type node struct {
 
 	// What it is told.
 	errands   map[string]*errand // by key
+	fed       map[string]string  // what it said last of each feed, where it has several, since it began. It shows none of it
+	begins    int                // how often that was forgotten
 	alone     map[string]bool    // the keys that it refused in this run and life. Each is an act of its own, as one fails for all
 	contested bool               // somebody else has other targets for it
 	slots     map[string]*slot   // by part, those of its cards
@@ -184,13 +187,17 @@ func (k *Keeper) enroll(c Newcomer) *node {
 		silent: map[string]bool{},
 		ended:  make(chan struct{}), joined: make(chan struct{}), wake: make(chan struct{}, 1),
 		state: map[string]nodeapi.Value{}, answeredAt: k.base.Now(),
-		errands: map[string]*errand{}, alone: map[string]bool{}}
+		errands: map[string]*errand{}, fed: map[string]string{}, alone: map[string]bool{}}
 	n.ctx, n.end = context.WithCancel(context.Background())
 	for _, key := range k.keys[c.Enclosure] {
 		n.follows[key] = true
 	}
 	for key, t := range k.wants[c.Enclosure] {
 		n.follows[key] = true
+		if t.of == ofAC {
+			n.acKeys = append(n.acKeys, key)
+			n.follows[keyPower] = true
+		}
 		for _, other := range t.beside() {
 			n.follows[other] = true
 			n.silent[other] = true

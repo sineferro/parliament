@@ -258,12 +258,16 @@ func (e *enclosure) Need() *int32 {
 	return whole(e.is().Need)
 }
 func (e *enclosure) FedBy() []*source {
-	return list(e.q, e.is().From, func(name string) *source {
-		if _, is := e.q.site.Feeds[name]; is {
-			return &source{feed: e.q.feed(name)}
-		}
-		return &source{bus: e.q.bus(name)}
-	})
+	return list(e.q, e.is().From, e.q.source)
+}
+func (q *question) source(name string) *source {
+	if _, is := q.site.Feeds[name]; is {
+		return &source{feed: q.feed(name)}
+	}
+	return &source{bus: q.bus(name)}
+}
+func (e *enclosure) Inlets() []*inlet {
+	return list(e.q, sorted(e.is().By), func(feed string) *inlet { return &inlet{e, feed} })
 }
 func (e *enclosure) Delivers() []*bus  { return list(e.q, e.q.facts.Gives[e.name], e.q.bus) }
 func (e *enclosure) CooledBy() []*loop { return list(e.q, e.q.facts.Cools[e.name], e.q.loop) }
@@ -295,6 +299,15 @@ func (e *enclosure) Vm() bool       { return e.is().VM != "" }
 func (e *enclosure) Bmcs() []*bmc {
 	return list(e.q, e.q.bmcs()[e.name], func(b fleet.BMC) *bmc { return &bmc{e.q, b} })
 }
+
+type inlet struct {
+	of   *enclosure
+	name string
+}
+
+func (i *inlet) Name() string  { return i.name }
+func (i *inlet) On() bool      { return i.of.q.facts.Enclosures[i.of.name].Feeds[i.name] }
+func (i *inlet) From() *source { return i.of.q.source(i.of.is().By[i.name]) }
 
 type bmc struct {
 	q  *question

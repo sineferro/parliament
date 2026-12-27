@@ -657,6 +657,13 @@
             "description": "Whether it has AC.",
             "type": "boolean"
           },
+          "feeds": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Whether each external feed of its machine has power, where the site feeds them apart.",
+            "type": "object"
+          },
           "out": {
             "description": "Whether it is out of its position, or what it sits in is.",
             "type": "boolean"
@@ -940,6 +947,33 @@
           "network",
           "on",
           "kind"
+        ],
+        "type": "object"
+      },
+      "Fed": {
+        "properties": {
+          "by": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What powers each external feed of its machine, if the site tells them apart.",
+            "type": "object"
+          },
+          "from": {
+            "description": "What gives it power: of a bus the enclosures, and of an enclosure the feeds and the buses.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "need": {
+            "description": "How many of these it takes.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "need"
         ],
         "type": "object"
       },
@@ -1695,26 +1729,6 @@
         ],
         "type": "object"
       },
-      "Power": {
-        "properties": {
-          "from": {
-            "description": "What gives it power: of a bus the enclosures, and of an enclosure the feeds and the buses.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "need": {
-            "description": "How many of these it takes.",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "from",
-          "need"
-        ],
-        "type": "object"
-      },
       "QuestionBody": {
         "additionalProperties": false,
         "properties": {
@@ -1938,7 +1952,7 @@
             "type": "boolean"
           },
           "feeds": {
-            "$ref": "#/components/schemas/Power",
+            "$ref": "#/components/schemas/Fed",
             "description": "What powers it. One without always has AC."
           },
           "group": {

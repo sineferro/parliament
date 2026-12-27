@@ -1,0 +1,57 @@
+# Feed A goes: one power supply of each server is without input, and the servers run on by the other. Feed B goes too, and they are
+# dark. A comes back, then B, and the hosts are turned on.
+apiVersion: parliament/v0
+kind: Scenario
+steps:
+  - {name: faster, clock-scale: {scale: 10}}
+  - name: feed-a-goes
+    facts-feed: {feed: rack-a, on: false}
+  - name: supply-1-has-no-input
+    wait:
+      limit: 1m
+      request:
+        enclosure: "server-{1..4}"
+        path: /redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/1
+        expect: {at: {/LineInputStatus: LossOfInput}}
+  - name: supply-2-has
+    request:
+      enclosure: "server-{1..4}"
+      path: /redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/2
+      expect: {at: {/LineInputStatus: Normal}}
+  - name: servers-run
+    request: {enclosure: "server-{1..4}", path: /redfish/v1/Systems/1, expect: {at: {/PowerState: "On"}}}
+  - name: all-on-feed-b
+    wait: {limit: 1m, status: {/facts/feeds/rack-a/drawn: 0, /facts/feeds/rack-b/drawn: 3200, /facts/enclosures/server-1/ac: true}}
+  - name: feed-b-goes
+    facts-feed: {feed: rack-b, on: false}
+  - name: servers-lose-ac
+    wait: {limit: 1m, machine: {enclosure: "server-{1..4}", keys: {node.power: ac-off}}}
+  - name: bmcs-dark
+    no-answer: {enclosure: "server-{1..4}"}
+  - name: feed-a-returns
+    facts-feed: {feed: rack-a, on: true}
+  - name: bmcs-back
+    wait:
+      limit: 5m
+      request:
+        enclosure: "server-{1..4}"
+        path: /redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/2
+        expect: {at: {/LineInputStatus: LossOfInput}}
+  - name: supply-1-has-input-again
+    request:
+      enclosure: "server-{1..4}"
+      path: /redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/1
+      expect: {at: {/LineInputStatus: Normal}}
+  - name: feed-b-returns
+    facts-feed: {feed: rack-b, on: true}
+  - name: supply-2-has-input-again
+    wait:
+      limit: 1m
+      request:
+        enclosure: "server-{1..4}"
+        path: /redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/2
+        expect: {at: {/LineInputStatus: Normal}}
+  - name: hosts-on
+    operator: {enclosure: "server-{1..4}", act: machine-button, body: {computer: host}}
+  - name: hosts-run
+    wait: {limit: 5m, machine: {enclosure: "server-{1..4}", keys: {host.power: "on"}}}

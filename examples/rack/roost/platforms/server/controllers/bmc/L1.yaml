@@ -1,0 +1,12 @@
+apiVersion: roost/v1
+kind: ControllerSet
+captures: [{machine: server}]
+capabilities:
+  reset: {}
+stated:
+  - {at: "/redfish/v1/Systems/1#/PowerState", source: host.power}
+  - {at: "/redfish/v1/Chassis/1/EnvironmentMetrics#/PowerWatts/Reading", source: "q:chassis.power"}
+  - {at: "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/1#/LineInputStatus", source: psu1.power,
+     words: {"on": Normal, "off": LossOfInput}}
+  - {at: "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/2#/LineInputStatus", source: psu2.power,
+     words: {"on": Normal, "off": LossOfInput}}

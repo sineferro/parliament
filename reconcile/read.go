@@ -196,6 +196,11 @@ func (k *Keeper) take(n *node, r reading) []order {
 			key = widthKey(of.Owner)
 		}
 		n.errand(key).changed()
+		if key == keyPower {
+			for _, feed := range n.acKeys {
+				n.errand(feed).changed()
+			}
+		}
 		if !first && !n.silent[c.Key] {
 			source.Seq = c.Seq
 			k.log.Append(events.Event{At: c.at, Within: duration.Duration(c.within), Kind: events.Change,
@@ -267,6 +272,7 @@ func (k *Keeper) returned(n *node, r reading, now time.Time) {
 			_, wanted := k.wants[n.enclosure][key]
 			e.begun(wanted)
 		}
+		n.forgetFeeds()
 		clear(n.alone)
 	case r.whole:
 		for _, e := range n.errands {

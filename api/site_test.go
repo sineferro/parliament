@@ -46,6 +46,7 @@ kinds:
       hca2: {of: ib, rail: none}
   switch: {platform: switch, ports: {"p{1..2}": 4}, network: {p1: {of: ib, joins: hosts, number: "1"}}, passes: false}
   inner: {platform: inner}
+  twin: {platform: twin}
 feeds: {whip: {at: r1/40, capacity: 6000.5}, spare: {at: hall}}
 buses: {bar: {at: r1, from: ["shelf-{1..2}"], need: 2, capacity: 5000}}
 loops: {cool: {at: hall, serves: [h-1]}, unused: {at: r1}}
@@ -56,6 +57,7 @@ enclosures:
   h-2: {kind: host, at: hall, vm: settings-of-a-vm.yaml}
   card: {kind: inner, in: h-1}
   sw: {kind: switch, at: r1/4, level: 1}
+  tw: {kind: twin, at: r1/5, feeds: {from: {feed-a: whip, feed-b: bar}}}
 links:
   - {a: h-1/hca0, b: sw/p1, path: loom, width: 2}
   - {a: h-1/nv0, b: h-2/nv0}
@@ -114,7 +116,11 @@ func written(t *testing.T, answer map[string]any) string {
 		"buses":  parts("buses", func(b any) map[string]any { return at(b, "from", "need", "capacity") }),
 		"loops":  parts("loops", func(l any) map[string]any { return at(l, "serves") }),
 		"enclosures": parts("enclosures", func(e any) map[string]any {
-			return at(e, "kind", "in", "feeds", "level", "group")
+			row := at(e, "kind", "in", "feeds", "level", "group")
+			if by := child(e, "feeds", "by"); by != nil {
+				row["feeds"] = map[string]any{"from": by}
+			}
+			return row
 		}),
 		"networks": parts("networks", func(n any) map[string]any { return n.(map[string]any) }),
 		"kinds": parts("kinds", func(k any) map[string]any {

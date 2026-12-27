@@ -71,7 +71,7 @@ in its [platform](#what-comes-from-the-roost), in the roost. A kind says what a 
 |---|---|---|
 | `platform` | The platform that the nodes serve | Refused |
 | `bundle` | The bundle of that platform | None is named |
-| `feed` | The external feed of the hardware that AC is taken from | The one that its platform has. Without a roost: none is named |
+| `feed` | The external feed of the hardware that AC is taken from, or a list of all of them where there are [several](#a-machine-with-several-feeds) | Those that its platform has. Without a roost: none is named |
 | `powered` | The [state](#states) in which a port is ready for a link, as it is once there is power. It stands for each port that has none of its own | Not shown |
 | `load` | The machine key of what it draws, in watts | Not shown |
 | `delivers` | The [state](#states) in which it delivers to a bus | It delivers whenever it has AC |
@@ -131,7 +131,7 @@ there what the kinds leave out, and compares what they say:
 | Of a kind | Its platform has it in | Left out | Written |
 |---|---|---|---|
 | `platform`, `bundle` | The directories and the `bundles/` of the roost | `bundle` may be, where there is one | Has to be there |
-| The `feed` | `power.sources`, those with `external: true` | It is the one there is | Has to be one of them |
+| The `feed` | `power.sources`, those with `external: true` | It is all of them | Has to be all of them |
 | The `ports` | `links`, with the `width` of each | A list has the widths of the links | A width has to be that of the link |
 | A network card, as `host.cable.Eth0` | `computers` alone: no platform says how many lanes a card has | In a list it has a width of 1 | The computer has to be there |
 | `powered`, `delivers`, `releasesPerst`, `load` | `signals`, `components`, `computers` and their regions | They are not shown | The machine has to be able to hold the key, and the word where a key has a few |
@@ -150,7 +150,7 @@ All that differs is told at once, and no node is started. `serve` and `run` have
 it for all but cards, and one that gives every width, as a drawing or a cluster that is real, needs none.
 
 A kind whose nodes all have `attach` may have a platform that the roost does not have. It has to give the widths itself, and its
-`feed`: without one its nodes are not told of their AC.
+`feed`, all of them where there are several: without one its nodes are not told of their AC.
 
 ## `feeds`
 
@@ -186,8 +186,8 @@ A bus cannot feed an enclosure that it is fed by, directly or through others.
 | `in` | The [enclosure that it sits in](#an-enclosure-in-another), in place of `at` | It is in none |
 | `part` | Of one with `in`: the [component of that one](#the-card-in-a-slot) that it is | That one does not learn its serial number |
 | `feeds` | What powers it | It always has AC |
-| `feeds.from` | A list of feeds and buses | It always has AC |
-| `feeds.need` | How many of them must deliver for it to have AC | 1 |
+| `feeds.from` | A list of feeds and buses, or [what powers each feed of the machine](#a-machine-with-several-feeds) | It always has AC |
+| `feeds.need` | How many of a list must deliver for it to have AC | 1 |
 | `level` | Of a switch: 1 for a leaf, 2 for what is above the leaves, and so on up to 16. Cables cannot tell an empty leaf from a spine | Not told |
 | `group` | Of a host: the hosts whose rails are to share leaves. Of a switch in a dragonfly: its group | Not told |
 | `attach` | The operator address of a node that runs already, `host:port` or `unix:/path`, one for each. Never a token | A node is started |
@@ -195,6 +195,29 @@ A bus cannot feed an enclosure that it is fed by, directly or through others.
 | `bmc.redfish` | `host:port`, where the host may be a name | Refused, where `bmc` is there |
 | `bmc.ipmi` | The same for IPMI | It is not known |
 | `vm` | The file of settings, tyto's `--vm`, by which the node runs its host as a [virtual machine](../guides/operator.md#hosts-that-are-virtual-machines). A relative path starts at the site file's directory. Each has a file of its own, and none is for a node that is attached | The host is simulated |
+
+### A machine with several feeds
+
+A server with two power supplies has two external feeds in its `hardware.yaml`, and runs on either. `from` is then a map from
+these to the feeds and buses of the site, by the names that the hardware has for them:
+
+```yaml
+kinds:
+  server: {platform: server} # its hardware has the external feeds feed-a and feed-b
+feeds:
+  rack-a: {at: r1}
+  rack-b: {at: r1}
+enclosures:
+  "server-{1..4}": {kind: server, at: "r1/{1..4}", feeds: {from: {feed-a: rack-a, feed-b: rack-b}}}
+```
+
+Without `rack-a` each server loses `feed-a` alone: that supply is without input, and the server has AC as long as one of its feeds
+has power. The map names every external feed of the machine, and one source for each, which may be the same for two. There is no
+`need` beside it. The whole of it is in [examples/air-cooled](../../examples/air-cooled/rack.yaml).
+
+A list with one source feeds all of them, so they are lost and come back together. A list with more is refused for such a machine,
+as it does not say which source feeds what. A machine with one feed may have a list of any length: there `need` says how many of
+them it takes.
 
 ### An enclosure in another
 

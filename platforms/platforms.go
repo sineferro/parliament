@@ -121,6 +121,12 @@ func (r *roost) complete(s *site.Site) error {
 		}
 		c.kind(&k)
 		s.Kinds[name], checks[name] = k, c
+		for _, enclosure := range sorted(s.Enclosures) {
+			if e := s.Enclosures[enclosure]; e.Kind == name && e.By != nil && len(k.External()) == 0 {
+				c.add("feed", "it has none, and %s names what feeds each", enclosure)
+				break
+			}
+		}
 		wrong = append(wrong, c.wrong...)
 	}
 	for _, name := range sorted(s.Enclosures) {

@@ -20,6 +20,7 @@ feeds: {"f{1..2}": {at: r1}}
 enclosures:
   far: {kind: leaf, at: r1/3, feeds: {from: [f1, f2], need: 2}, attach: "[::1]:1", bmc: {redfish: "h:2", ipmi: "h:3"},
     level: 2, group: "1"}
+  apart: {kind: tray, at: r1, feeds: {from: {feed-a: f1, feed-b: f2}}}
 repeat:
   - for: {n: ["{1..2}"]}
     enclosures:

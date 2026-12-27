@@ -64,7 +64,10 @@ func (e *Enclosure) row() fileEnclosure {
 		r.Level = &e.Level
 	}
 	if len(e.From) > 0 {
-		r.Feeds = fileSource{From: e.From, Need: &e.Need}
+		r.Feeds = fileSource{From: fileFrom{all: e.From}, Need: &e.Need}
+	}
+	if e.By != nil {
+		r.Feeds = fileSource{From: fileFrom{by: e.By}}
 	}
 	return r
 }

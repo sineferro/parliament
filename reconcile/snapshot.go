@@ -182,6 +182,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 		n.calm = 0
 		clear(n.errands) // none is on its way, as the keeper is held
 		clear(n.alone)
+		n.forgetFeeds()
 		for _, key := range s.Refused[name] {
 			n.alone[key] = true
 			n.errand(key).refused()

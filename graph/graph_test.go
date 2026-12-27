@@ -43,6 +43,7 @@ kinds:
   switch: {platform: switch, ports: {"p{1..2}": 4, q1: 2}, network: {"p{1..2}": {of: ib, joins: hosts, number: "{1..2}"}},
     passes: false}
   inner: {platform: inner, perst: slot.perst}
+  twin: {platform: twin}
 feeds: {whip: {at: r1/40, capacity: 6000.5}, spare: {at: hall}}
 buses: {bar: {at: r1/39, from: ["shelf-{1..2}"], need: 2, capacity: 5000}}
 loops: {cool: {at: hall, serves: [h-1]}, unused: {at: r1/38}}
@@ -53,6 +54,7 @@ enclosures:
   h-2: {kind: host, at: hall, vm: settings-of-a-vm.yaml}
   card: {kind: inner, in: h-1}
   sw: {kind: switch, at: r1/4, level: 1}
+  tw: {kind: twin, at: r1/5, feeds: {from: {feed-b: bar, feed-a: whip}}}
 links:
   - {a: h-1/hca0, b: sw/p1, path: loom, width: 2}
   - {a: h-2/hca0, b: sw/p2, path: loom}
@@ -292,6 +294,18 @@ func TestEveryEdgeLeadsBack(t *testing.T) {
 	}
 }
 
+func TestInlets(t *testing.T) {
+	h := hold(t, ofText(t, all))
+	h.act(facts.Act{Feed: &facts.FeedAct{Feed: "whip"}})
+	h.act(facts.Act{Feed: &facts.FeedAct{Feed: "whip", On: true}}, facts.Act{Bus: &facts.BusAct{Bus: "bar", Broken: true}})
+	if got := h.ask(`{tw: enclosure(name: "tw") {ac inlets {name on from {... on Feed {name on} ... on Bus {name up}}}}
+		one: enclosure(name: "h-1") {inlets {name}}}`); !reflect.DeepEqual(got, jsonOf(t, `{"tw": {"ac": true, "inlets": [
+		{"name": "feed-a", "on": true, "from": {"name": "whip", "on": true}},
+		{"name": "feed-b", "on": false, "from": {"name": "bar", "up": false}}]}, "one": {"inlets": []}}`)) {
+		t.Errorf("it is %v", got)
+	}
+}
+
 func TestALinkIsOfTheNetworkOfItsAEnd(t *testing.T) {
 	h := hold(t, ofText(t, all)) // q1 is of none
 	if got := h.ask(`{link(a: "h-2/hca1") {network {name}}}`); !reflect.DeepEqual(got, jsonOf(t,
@@ -302,7 +316,7 @@ func TestALinkIsOfTheNetworkOfItsAEnd(t *testing.T) {
 
 // aside is what has no way back: a list by names, a choice of another edge, and what is a detail of one part.
 var aside = []string{"Enclosure.links", "Enclosure.bmcs", "BMC.macs", "Bus.shares", "Share.enclosure", "Link.why",
-	"Network.tolerance"}
+	"Enclosure.inlets", "Inlet.from", "Network.tolerance"}
 
 func TestEveryFieldOfAPartIsAnEdgeThatIsTried(t *testing.T) {
 	h := hold(t, ofText(t, all))

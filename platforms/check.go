@@ -3,7 +3,6 @@
 package platforms
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -75,18 +74,29 @@ func (c *check) perst(k *site.Kind) {
 	}
 }
 
-// feed goes by the one external source that a platform may have, by roost's rule.
+// feed requires every external feed of the hardware, or none, as one that the site never takes would keep the machine on.
 func (c *check) feed(k *site.Kind) {
-	external := ""
-	for name, s := range c.hw.Power.Sources {
-		if s.External {
-			external = name
+	var external []string
+	for _, name := range sorted(c.hw.Power.Sources) {
+		if c.hw.Power.Sources[name].External {
+			external = append(external, name)
 		}
 	}
-	if k.Feed == "" {
-		k.Feed = external
-	} else if k.Feed != external {
-		c.add("feed", "%q is no external feed of it, and it has %s", k.Feed, cmp.Or(external, "none"))
+	written := k.External()
+	if len(written) == 0 {
+		k.SetExternal(external)
+		return
+	}
+	known := true
+	for _, name := range written {
+		if !slices.Contains(external, name) {
+			c.add("feed", "%q is no external feed of it, and it has %s", name, some(slices.Clone(external)))
+			known = false
+		}
+	}
+	left := slices.DeleteFunc(external, func(name string) bool { return slices.Contains(written, name) })
+	if known && len(left) > 0 {
+		c.add("feed", "it leaves out %s, without which the machine may run on", some(left))
 	}
 }
 

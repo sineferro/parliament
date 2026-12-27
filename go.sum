@@ -44,7 +44,7 @@ github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57Hu
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 github.com/sineferro/flightpath v0.1.1 h1:YHUN5GPrxCii/hU3aomQ3FcRQuOGZ4+6rP943UhNtr8=
 github.com/sineferro/flightpath v0.1.1/go.mod h1:sSWYRcCljEuQ0VTDqeOSsqoyK9dtFWI7oGw3eU8wZM0=
-github.com/sineferro/roost v0.7.0 h1:3nqGwtFPvwSA6dAQpZM2gr6ofyD5lzmQ5aaJr0Rlbxs=
+github.com/sineferro/roost v0.7.0 h1:XxA7ZyveQUZnyoj3CS/zcCpELsn/eqaST80/1hO3xNY=
 github.com/sineferro/roost v0.7.0/go.mod h1:s2JAo64FSR5PWJB9GgVWbzwDwLQlkH+sdMF+LvQ8ZuI=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=

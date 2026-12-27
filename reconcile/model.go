@@ -88,6 +88,9 @@ func (k *Keeper) needs(c facts.Change) []string {
 		}
 		return all
 	}
+	if feed, is := strings.CutPrefix(c.Key, facts.KeyACBy); is {
+		return k.sources[facts.KeyBus+k.site.Enclosures[c.Enclosure].By[feed]]
+	}
 	switch c.Key {
 	case facts.KeyAC:
 		return k.sources[c.Enclosure]
@@ -180,8 +183,10 @@ func (k *Keeper) learn(n *node, when instant) {
 // tookAC says whether what was read of a node last is of after it took the AC that it was told of. One whose kind names no feed
 // is told of none, and goes on whatever that does.
 func (k *Keeper) tookAC(n *node) bool {
-	t, told := k.wants[n.enclosure][keyPower]
-	return !told || !n.unseen(keyPower) && n.holds(keyPower, t)
+	return !slices.ContainsFunc(n.acKeys, func(key string) bool {
+		t, told := k.wants[n.enclosure][key]
+		return told && (n.unseen(key) || !n.holds(key, t))
+	})
 }
 
 // readingOf is what the model is to know of a node.

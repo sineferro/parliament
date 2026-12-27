@@ -1,0 +1,15 @@
+# An air-cooled rack with two power feeds, A and B. Each server has a power supply on either, and one is enough to run it. The
+# platform is of the invented roost of examples/rack.
+apiVersion: parliament/v0
+kind: Site
+places:
+  r1: {kind: rack}
+kinds:
+  server:
+    platform: server
+    load: "q:chassis.power"
+feeds:
+  rack-a: {at: r1, capacity: 5000}
+  rack-b: {at: r1, capacity: 5000}
+enclosures:
+  "server-{1..4}": {kind: server, at: "r1/{1..4}", feeds: {from: {feed-a: rack-a, feed-b: rack-b}}}

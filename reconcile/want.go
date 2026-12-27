@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/sineferro/roost/platform/statekey"
 
@@ -18,6 +19,12 @@ import (
 
 // keyPower is the machine key of a node's AC.
 const keyPower = string(statekey.UnitPower)
+
+// feedKey is the key that stands for one external feed of a node that has several. No machine has it: a node shows only
+// whether all of them are lost.
+func feedKey(feed string) string { return keyPower + "/" + feed }
+
+func isAC(key string) bool { return key == keyPower || strings.HasPrefix(key, keyPower+"/") }
 
 // The values that events and a Difference give for a node's AC. With AC, node.power may be anything but ACOff.
 const (
@@ -80,7 +87,7 @@ const (
 )
 
 // target is what a machine key should hold, and the act that makes it so, of which a nodeapi.MachineLinks has the one link for a
-// body. part is the component or the port that it is of, "" for AC. Targets are compared with ==.
+// body. part is the component, port or feed that it is of, "" for the AC of a node with one feed. Targets are compared with ==.
 type target struct {
 	of   what
 	part string
@@ -91,12 +98,16 @@ type target struct {
 // targets is what the acts of a kind can make of a Want, by machine key.
 func targets(k site.Kind, w facts.Want) map[string]target {
 	t := map[string]target{}
-	if k.Feed != "" {
-		is := target{ofAC, "", ACOn, nodeapi.Act{Name: "machine-ac-restore", Body: feedBody{k.Feed}}}
-		if !w.AC {
+	feeds := k.External()
+	for _, feed := range feeds {
+		key, is := keyPower, target{ofAC, "", ACOn, nodeapi.Act{Name: "machine-ac-restore", Body: feedBody{feed}}}
+		if len(feeds) > 1 {
+			key, is.part = feedKey(feed), feed
+		}
+		if on, apart := w.Feeds[feed]; apart && !on || !w.AC {
 			is.text, is.act.Name = ACOff, "machine-ac-loss"
 		}
-		t[keyPower] = is
+		t[key] = is
 	}
 	if w.Perst != "" {
 		key := k.PerstKey()
@@ -158,6 +169,8 @@ func (n *node) holds(key string, t target) bool {
 		}
 	}
 	switch {
+	case t.of == ofAC && t.part != "":
+		return n.holdsFeed(key, t)
 	case v.Validity != "":
 		return true
 	case t.of == ofAC:
@@ -168,6 +181,30 @@ func (n *node) holds(key string, t target) bool {
 		return t.text == linkText(there)
 	}
 	return there && v.Text == t.text
+}
+
+// holdsFeed is holds for one feed of several. By the power that the node shows all of them are lost or not all, and for the rest
+// it is as the node said last.
+func (n *node) holdsFeed(key string, t target) bool {
+	switch power := n.state[keyPower]; {
+	case power.Validity != "":
+	case power.Text == ACOff:
+		return t.text == ACOff
+	case !slices.ContainsFunc(n.acKeys, func(key string) bool { return n.fed[key] != ACOff }):
+		return false // one is back, and nothing says which
+	}
+	return n.fed[key] == t.text
+}
+
+// heardFeed notes what the node made of an act on one feed of several. One without an answer may have been done.
+func (n *node) heardFeed(o order, err error) {
+	switch {
+	case o.of != ofAC || o.part == "" || isRefusal(err):
+	case err != nil:
+		delete(n.fed, o.key)
+	default:
+		n.fed[o.key] = o.text
+	}
 }
 
 func cableText(out bool) string {
@@ -186,7 +223,19 @@ func linkText(down bool) string {
 
 // groups parts orders into those that are one act each, in their order. Links go together, as many as an act takes, but for those
 // that are alone.
+// A feed comes back before another goes, or a node whose feeds change places would lose its AC between the two.
 func groups(orders []order, alone map[string]bool) [][]order {
+	goes := func(o order) int {
+		if o.of == ofAC && o.text == ACOff {
+			return 1
+		}
+		return 0
+	}
+	ac := slices.IndexFunc(orders, func(o order) bool { return o.of != ofAC })
+	if ac < 0 {
+		ac = len(orders)
+	}
+	slices.SortStableFunc(orders[:ac], func(a, b order) int { return cmp.Compare(goes(a), goes(b)) })
 	var all [][]order
 	links, bytes := -1, 0 // the last group of links, and what they take
 	for _, o := range orders {
@@ -219,6 +268,12 @@ func one(group []order) nodeapi.Act {
 // textOf is what events and a Difference give for a key as the node holds it.
 func (n *node) textOf(key string) string {
 	v, there := n.state[key]
+	if isAC(key) && key != keyPower {
+		if n.state[keyPower].Text == ACOff {
+			return ACOff
+		}
+		return n.fed[key]
+	}
 	switch statekey.Key(key).Class() {
 	case statekey.CableKey:
 		return cableText(there)
@@ -231,15 +286,12 @@ func (n *node) textOf(key string) string {
 // inOrder is the keys in the order in which a node is told them: AC first, since its return may reset the others.
 func inOrder[T any](m map[string]T) []string {
 	return slices.SortedFunc(maps.Keys(m), func(a, b string) int {
-		if a == keyPower || b == keyPower {
-			return cmp.Compare(rank(a), rank(b))
-		}
-		return cmp.Compare(a, b)
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a, b))
 	})
 }
 
 func rank(key string) int {
-	if key == keyPower {
+	if isAC(key) {
 		return 0
 	}
 	return 1

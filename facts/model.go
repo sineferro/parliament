@@ -88,6 +88,7 @@ const (
 	KeyLeak     = "leak"        // a size, at an enclosure
 	KeyPosition = "position"    // in, out
 	KeyAC       = "ac"          // on, off
+	KeyACBy     = "ac/"         // on, off, at one external feed of an enclosure's hardware, by its name
 	KeyPerst    = "perst"       // asserted, released, unknown, of an enclosure that is told of it
 )
 
@@ -273,7 +274,7 @@ func (m *Model) Touched() []string {
 
 // Want is what an enclosure's node should be made to hold. Touched says when it may be another.
 func (m *Model) Want(enclosure string) Want {
-	w := Want{AC: m.ac[enclosure], Ports: map[string]Port{}, Conditions: map[string]string{}}
+	w := Want{AC: m.ac[enclosure], Feeds: m.feeds(enclosure), Ports: map[string]Port{}, Conditions: map[string]string{}}
 	for _, detector := range m.kind(enclosure).Leaks {
 		w.Conditions[detector] = health(m.leak(enclosure))
 	}
@@ -588,6 +589,10 @@ func (m *Model) list() []Change {
 	}
 	for _, name := range enclosures {
 		all = append(all, Change{Enclosure: name, Key: KeyAC, Value: word(m.ac[name], "on", "off")})
+		by := m.feeds(name)
+		for _, feed := range sorted(by) {
+			all = append(all, Change{Enclosure: name, Key: KeyACBy + feed, Value: word(by[feed], "on", "off")})
+		}
 		if m.site.TellsPerst(name) {
 			all = append(all, Change{Enclosure: name, Key: KeyPerst, Value: m.perstAt(name)})
 		}
@@ -624,6 +629,19 @@ func (m *Model) supplies(name string) bool {
 		return !m.off[name]
 	}
 	return m.up[name]
+}
+
+// feeds says of each external feed of an enclosure's hardware whether it has power, nil where the site does not tell them apart.
+func (m *Model) feeds(name string) map[string]bool {
+	by := m.site.Enclosures[name].By
+	if by == nil {
+		return nil
+	}
+	has := make(map[string]bool, len(by))
+	for feed, source := range by {
+		has[feed] = m.ac[name] && m.supplies(source)
+	}
+	return has
 }
 
 // delivers says whether an enclosure gives power to a bus.

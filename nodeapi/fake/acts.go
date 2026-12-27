@@ -184,8 +184,13 @@ func shaped[B any](a nodeapi.Act, ok func(B) bool, do func(B) answer) (func() an
 }
 
 func (n *Node) feed(name string, on bool) answer {
-	if name != n.cfg.Feed {
+	if name != n.cfg.Feed && !slices.Contains(n.cfg.Feeds, name) {
 		return invalid
+	}
+	if len(n.cfg.Feeds) > 0 {
+		n.put(Supply(name), nodeapi.Value{Text: map[bool]string{true: "on", false: "off"}[on]})
+		on = slices.ContainsFunc(append([]string{n.cfg.Feed}, n.cfg.Feeds...),
+			func(feed string) bool { return n.state[Supply(feed)].Text == "on" })
 	}
 	switch {
 	case on && n.state[NodePower].Text == "ac-off":

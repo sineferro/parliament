@@ -2,7 +2,10 @@
 
 package reconcile
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // errand is all that the keeper has under way for one key of one node. The zero errand is of a key that holds what it should.
 type errand struct {
@@ -113,7 +116,17 @@ func (n *node) errand(key string) *errand {
 
 // unseen says whether the last read may not show yet what the keeper did to a key, or to the AC that all else goes by.
 func (n *node) unseen(key string) bool {
-	return n.errand(key).unseen(n.shownBy) || key != keyPower && n.errand(keyPower).unseen(n.shownBy)
+	return n.errand(key).unseen(n.shownBy) || n.unseenAC()
+}
+
+func (n *node) unseenAC() bool {
+	return slices.ContainsFunc(n.acKeys, func(key string) bool { return n.errand(key).unseen(n.shownBy) })
+}
+
+// forgetFeeds has the node be told of each of its feeds anew.
+func (n *node) forgetFeeds() {
+	clear(n.fed)
+	n.begins++
 }
 
 // errandsOf is the keys of the node's errands that are so, in the order in which it is told them.

@@ -32,7 +32,7 @@ kinds:
     ports: {"up{0..1}": {width: 4, powered: {unit.power: "on"}}}
   host:
     platform: host
-    feed: ac
+    feed: [feed-a, feed-b]
     ports: {ib0: 4, ib1: 4}
     network:
       ib0: {of: fabric, rail: "1", plane: "1", number: "1", device: mlx5_0}
@@ -57,7 +57,7 @@ enclosures:
   host-1:
     kind: host
     at: rack/4
-    feeds: {from: [whip], need: 1}
+    feeds: {from: {feed-a: whip, feed-b: bar}}
     group: g1
     attach: "192.0.2.1:9000"
     bmc: {redfish: "192.0.2.1:443", ipmi: "192.0.2.1:623"}

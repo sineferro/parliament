@@ -128,6 +128,7 @@ func (k *Keeper) heard(n *node, o order, at time.Time, err error) {
 	if k.nodes[n.enclosure] != n {
 		return
 	}
+	n.heardFeed(o, err)
 	ev := events.Event{At: at, Kind: events.Reasserted, Enclosure: n.enclosure, Key: o.key, Value: o.text}
 	if isOut(err) {
 		return

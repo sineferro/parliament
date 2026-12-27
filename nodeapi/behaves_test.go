@@ -133,3 +133,13 @@ func TestRestoreBehindARequest(t *testing.T) {
 		t.Errorf("the request that it waited for: %v", err)
 	}
 }
+
+func TestFeeds(t *testing.T) {
+	realnode.Need(t)
+	t.Setenv(realnode.Roost, "../examples/rack/roost")
+	c, err := nodeapi.Dial(nodeapi.ServeNode(t, nodetest.FeedPlatform), nodeapi.NodeToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodetest.TakesFeeds(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.FeedSupplies)
+}

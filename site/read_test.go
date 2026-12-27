@@ -592,6 +592,7 @@ enclosures: {t: {kind: k, at: r1}, "c{1..2}": {kind: k, in: t, part: "s{1..2}"}}
 	f.Add([]byte(head + `kinds: {k: {platform: demo, ports: [p0, "host.cable.{1..2}"]}}`))
 	f.Add([]byte(wired))
 	f.Add([]byte(hall + racks))
+	f.Add([]byte(fed(two, "from: {feed-a: whip-1, feed-b: whip-2}")))
 	f.Add([]byte(hall + `repeat: [{for: {a: ["{1,3}"], b: [x, y]}, enclosures: {"e{a}-{{a}..4}": {kind: tray, at: "row1"}}}]`))
 	f.Fuzz(func(t *testing.T, text []byte) {
 		s, err := Read(strings.NewReader(string(text)))

@@ -161,6 +161,8 @@ type Enclosure {
   fedBy: [Source!]!
   "How many of these it takes, null where there are none."
   need: Int
+  "The external feeds of its machine, where the site tells them apart. It has AC while one of them has power."
+  inlets: [Inlet!]!
   "The buses that it feeds."
   delivers: [Bus!]!
   "The loops that serve it."
@@ -179,6 +181,16 @@ type Enclosure {
   vm: Boolean!
   "Its BMCs. They are those of now, which may be later than the rest of an answer."
   bmcs: [BMC!]!
+}
+
+"One external feed of a machine that has several, as each of its power supplies."
+type Inlet {
+  "The name that the machine's hardware has for it."
+  name: String!
+  "Whether it has power."
+  on: Boolean!
+  "What it takes that from."
+  from: Source!
 }
 
 "A BMC and how to reach it. Its password is in the inventory alone."

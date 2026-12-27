@@ -307,7 +307,7 @@ func logSize(s *site.Site) int {
 	things := len(s.Feeds) + len(s.Buses) + 3*len(s.Links)
 	for name, e := range s.Enclosures {
 		k := s.Kinds[e.Kind]
-		things += 2 + len(k.Keys())
+		things += 2 + len(k.Keys()) + len(e.By)
 		if k.Share != "" {
 			things++
 		}

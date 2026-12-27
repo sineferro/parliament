@@ -15,6 +15,10 @@ to be come from one library, so a network's file gets the same report from `flig
 **Parliament and flightpath by itself have one operator API.** Both hold cables, power and faults and let somebody drive them.
 With the same names, bodies and words a driver works with both. [The contract](reference/contract.md) has where they differ.
 
+**Which source is on which feed of a machine is written, never guessed.** A list of two sources says how many of them it takes,
+and not which power supply is on which. For a machine with several feeds such a list is refused with the map to write, as either
+guess would make a wrong machine that looks right. One source is no guess: it feeds all of them.
+
 **The networks run inside parliament**, and not in a flightpath beside it. So there is one API to drive a site, a fault of a
 network is an act at an instant like any other, and a snapshot has machines and networks of one instant. The price is that a
 flood of frames takes processors from the process that keeps the site's time.

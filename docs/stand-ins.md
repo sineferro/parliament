@@ -13,6 +13,7 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
 | `delivers-while-it-has-ac` | It feeds a bus and does not show whether it delivers |
 | `card-is-dark-without-power` | It has a link at a network card, which has no carrier while `powered` does not hold. A real one may keep it on standby power |
 | `deployment-id-is-its-own` | Each node has a deployment id of its own. Whether the enclosures of a real rack share one is not known |
+| `feed-is-not-shown` | It has several feeds, each with a source of its own, and its node does not show which of them is lost. Parliament goes by what the node answered when it was told |
 | `leak-is-not-told` | It has no leak detector, so its node is not told of a leak |
 | `loop-is-not-told` | A loop of coolant serves it, and it names no `flows`, so its node is not told what the loop does |
 | `link-returns-with-power` | A link comes up by itself once both ends have power |

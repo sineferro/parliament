@@ -230,7 +230,7 @@ turns them on, as by `sriov_numvfs`. The slots of one machine have at most 128 f
   machine.
 - tyto takes no snapshot of a machine that is on.
 
-[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.12.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
+[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.13.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
 
 ## In a cluster
 
