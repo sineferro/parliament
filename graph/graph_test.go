@@ -570,6 +570,7 @@ func TestVisitsAreCounted(t *testing.T) {
 		{"one more", `{enclosures {` + strings.Repeat("a:name ", 16) + `}}`, 24},
 		{"a name as long as is free", `{enclosures {` + strings.Repeat("a", 20+63) + `:name}}`, 12},
 		{"a longer one", `{enclosures {` + strings.Repeat("a", 20+64) + `:name}}`, 24},
+		{"one in other letters", `{enclosures {` + strings.Repeat("\u00e9", (20+64)/2) + `:name}}`, 24},
 	} {
 		if got := visits(c.question); got != c.want {
 			t.Errorf("%s counts %d visits, want %d", c.name, got, c.want)
