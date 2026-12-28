@@ -43,7 +43,7 @@ In answers a word has one meaning wherever it is:
 |---|---|
 | What is true now | `status`, `clock`. The state of tyto's machine is `machine` |
 | What it is made of | `site`, in parliament alone: what hangs on what, with the facts and the number of one moment |
-| What hangs on what, along any way through it | `graphql`, in parliament alone: a question in GraphQL, which only reads. The number of its moment is in `extensions` |
+| What hangs on what, along any way through it | `graphql`: a question in GraphQL, which only reads. tyto answers for its one machine, parliament for the site. The number of its moment is in `extensions` |
 | What the BMCs' clocks show | `controller/clocks`. tyto gives a list. parliament gives `clocks`, each with its `enclosure` and how far it is `ahead`, beside its `now` |
 | Can this be trusted | `status`: `runValidity` in tyto, and else `valid`, `why` and `standIns`, with `accept` |
 | What changed since | `changes?after=`, answered with `changes`, `seq` and `whole`. In tyto it is `machine/changes` |
@@ -128,7 +128,7 @@ A name that tyto has a list of has a word of its own there, as `no-controller`. 
 | `scale-refused` | tyto says why its own clock cannot be moved, as `host-vm-clock`. A site has that word for each node that refuses, in `enclosures` |
 | `network-down`, `not-ended`, `no-fault`, `no-manager`, `no-partition`, `no-switch`, `no-api`, `no-limit` | They say what a network is or has, and tyto has none |
 | `no-read-token`, `read-token-refused` | They say why parliament has nothing from a node for a token that may only read |
-| `graphql-off`, `bad-question`, `too-deep`, `too-much` | They are of a question in GraphQL, which tyto takes none of. `graphql-off` is 404 |
+| `graphql-off`, `bad-question`, `too-deep`, `too-much` | They are of a question in GraphQL, in tyto as in parliament. `graphql-off` is 404 |
 | `no-route`, `no-method`, `too-large`, `not-written`, `no-answer`, `not-started`, `too-big`, `stopping`, `internal-error`, `broken-answer` | tyto answers those statuses without a body. `internal-error` is a fault of the program, and `broken-answer` one after the act was done. `too-large` is what was sent, and `too-big` what a node answered |
 
 One word is another mistake in each: `too-late` is 400 in tyto, for an act over 720 hours ahead, which parliament takes, and 408
