@@ -373,6 +373,9 @@ func TestTheNumbersAtAnOldServer(t *testing.T) {
 		r.want("its serial number", r.at(slotSerial), "A-1")
 		r.want("what differs", r.k.State().Enclosures["a"].Differs, []Difference{{slotSerial, "A-1", "B-1", true, false}})
 		r.want("told", r.told(), []string(nil))
+		r.join("a", r.a, 2)
+		r.passes(5)
+		r.want("told as it joins", r.told(), []string{"refused a " + slotSerial + "=B-1"})
 	})
 }
 
