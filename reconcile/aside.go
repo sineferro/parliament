@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sineferro/roost/platform/statekey"
+
 	"github.com/sineferro/parliament/events"
 )
 
@@ -29,7 +31,8 @@ func (k *Keeper) asides(n *node) []aside {
 func (k *Keeper) stands(enclosure string, o order) bool {
 	return k.wants[enclosure][o.key] == o.target || o.key == k.shareKey(enclosure) ||
 		slices.ContainsFunc(k.cards[enclosure], func(c occupant) bool {
-			return c.shows.serial == o.key || c.shows.model == o.key
+			part, _, _ := statekey.Key(o.key).Identity()
+			return c.part == part
 		})
 }
 

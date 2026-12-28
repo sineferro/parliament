@@ -5,9 +5,11 @@ package snapshot
 import (
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/nodeapi/fake"
+	"github.com/sineferro/parliament/reconcile"
 )
 
 // A card and the slot that it is in are of one instant in a snapshot, and after its restore.
@@ -49,5 +51,15 @@ func TestACardInASnapshot(t *testing.T) {
 		r.pass()
 		equal(t, "the slot after the restore", shown(), was)
 		equal(t, "acts on nodes", r.told(), map[string][]string{})
+
+		r.nodes["a"].Set("f:card.misseat", nodeapi.Value{})
+		_, _, err := r.Keeper.Operate(t.Context(), time.Time{}, reconcile.Operator{Act: "machine-identity",
+			Enclosures: []string{"b"}, Body: []byte(`{"parts": {"board": {"serial": "B-4"}}}`)})
+		r.must(err)
+		r.pass()
+		equal(t, "the slot with another number", shown()[0], "B-4")
+		if _, faulty := r.holds("a")["f:card.misseat"]; !faulty {
+			t.Error("the card of the snapshot was taken for another one")
+		}
 	})
 }

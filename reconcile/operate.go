@@ -57,7 +57,8 @@ type HeldError struct{ Calls map[string]string }
 func (*HeldError) Error() string { return "reconcile: the site holds that itself" }
 
 // HeldByAnotherError is an act that would change what another enclosure holds: PERST, which the one does that it sits in, or the
-// part that one is which sits in it. By enclosure it has the one that holds it, and what is done to that one changes it.
+// part that one is which sits in it, or a number of that. By enclosure it has the one that holds it, and what is done to that one
+// changes it.
 type HeldByAnotherError struct{ By map[string]string }
 
 func (*HeldByAnotherError) Error() string { return "reconcile: another enclosure holds that" }
@@ -211,6 +212,9 @@ func (k *Keeper) Operate(ctx context.Context, at time.Time, o Operator) (Waiting
 	if len(lack) > 0 {
 		return Waiting{}, nil, &LackError{lack}
 	}
+	if by := k.heldAtPlaces(ctx, o); len(by) > 0 {
+		return Waiting{}, nil, &HeldByAnotherError{by}
+	}
 	w, waits, err := k.admit(ctx, at, Waiting{Operator: &o}, func(w *Waiting) { w.At = k.gate.next(w.At) })
 	if err != nil || waits {
 		return w, nil, err
@@ -273,7 +277,7 @@ func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, direct
 	o := *w.Operator
 	act := nodeapi.Act{Name: o.Act, Body: o.Body}
 	nodes := k.joinedOf(o.Enclosures)
-	under := k.begin(nodes, o.Act)
+	under := k.begin(nodes, o)
 	var all map[string]Outcome
 	var results []timing.Result
 	if directly {
@@ -341,7 +345,7 @@ func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, direct
 }
 
 // begin counts an act among those under way at nodes, and gives these by enclosure.
-func (k *Keeper) begin(nodes map[string]nodeapi.Node, act string) map[string]*node {
+func (k *Keeper) begin(nodes map[string]nodeapi.Node, o Operator) map[string]*node {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	under := map[string]*node{}
@@ -349,11 +353,12 @@ func (k *Keeper) begin(nodes map[string]nodeapi.Node, act string) map[string]*no
 		if n := k.nodes[name]; n != nil {
 			under[name] = n
 			n.acts++
-			if act == actLevel {
+			if o.Act == actLevel {
 				n.levels++
 			}
 		}
 	}
+	k.giving(under, o)
 	return under
 }
 
@@ -366,6 +371,7 @@ func (k *Keeper) endActs(under map[string]*node, results []timing.Result) {
 	}
 	for _, n := range under {
 		n.acts--
+		n.gave = n.reads
 	}
 }
 

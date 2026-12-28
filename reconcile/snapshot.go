@@ -77,7 +77,7 @@ func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, networks func())
 	k.gate.acts++
 	turn := k.lineUpAll()
 	k.mu.Unlock()
-	under := k.begin(shot.Nodes, act.Name)
+	under := k.begin(shot.Nodes, Operator{Act: act.Name})
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		defer turn.end()
@@ -168,6 +168,8 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 			k.log.Append(events.Event{At: now, Kind: events.Change, Enclosure: name, Source: source, Key: c.Key,
 				Value: n.textOf(c.Key)})
 		}
+		n.given = nil
+		k.identify(n)
 		n.seq, n.last, n.lastRead, n.lost, n.tries, n.answeredAt = m.Seq, time.Time{}, now, false, 0, base
 		n.failure, n.contested = nil, false
 		n.modelled = k.readingOf(n)
