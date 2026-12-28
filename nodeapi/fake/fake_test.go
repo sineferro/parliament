@@ -47,6 +47,11 @@ func TestInput(t *testing.T) {
 	nodetest.TakesInput(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, cfg.Input)
 }
 
+func TestAReaderIsToldLess(t *testing.T) {
+	d := clock.NewDriven(epoch)
+	nodetest.TellsAReaderLess(t, nodetest.Rig{Node: fake.New(d, tray()), Pass: d.Advance, Feed: "feed-a"})
+}
+
 func TestChoice(t *testing.T) {
 	cfg := tray()
 	cfg.Choice = "slot.perst"

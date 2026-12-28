@@ -314,7 +314,7 @@ func TestReferenceIsServed(t *testing.T) {
 
 func TestEveryCallIsDescribed(t *testing.T) {
 	ids, used := map[string]bool{}, map[string]bool{}
-	for _, c := range new(server).calls() {
+	for _, c := range gated(new(server).calls()) {
 		if c.ID == "" || c.Summary == "" || c.Text == "" || ids[c.ID] {
 			t.Errorf("%s has the id %q, the summary %q and the text %q", c.Path, c.ID, c.Summary, c.Text)
 		}

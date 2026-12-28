@@ -481,7 +481,9 @@
             "enum": [
               "not-joined",
               "no-answer",
-              "no-clock"
+              "no-clock",
+              "no-read-token",
+              "read-token-refused"
             ],
             "type": "string"
           }
@@ -515,7 +517,7 @@
       "Difference": {
         "properties": {
           "has": {
-            "description": "What the node holds.",
+            "description": "What the node holds. Empty for a token that may only read where it may be a secret.",
             "type": "string"
           },
           "key": {
@@ -531,7 +533,7 @@
             "type": "boolean"
           },
           "wants": {
-            "description": "What it should hold.",
+            "description": "What it should hold. Empty in the same way.",
             "type": "string"
           }
         },
@@ -801,7 +803,7 @@
             "type": "string"
           },
           "error": {
-            "description": "What went wrong, for people. It is no fixed text.",
+            "description": "What went wrong, for people. It is no fixed text. Left out for a token that may only read.",
             "type": "string"
           },
           "key": {
@@ -857,7 +859,7 @@
             "type": "string"
           },
           "value": {
-            "description": "What that has become, or what the kind says.",
+            "description": "What that has become, or what the kind says. Left out for a token that may only read where it may be a secret.",
             "type": "string"
           },
           "within": {
@@ -1438,7 +1440,7 @@
             "type": "object"
           },
           "error": {
-            "description": "The same for people. It is no fixed text.",
+            "description": "The same for people. It is no fixed text. Left out for a token that may only read.",
             "type": "string"
           },
           "failures": {
@@ -1500,7 +1502,7 @@
             "type": "string"
           },
           "trouble": {
-            "description": "What went wrong by itself and is tried again, for people.",
+            "description": "What went wrong by itself and is tried again, for people. Left out for a token that may only read.",
             "type": "string"
           },
           "ufm": {
@@ -1567,7 +1569,7 @@
             "type": "boolean"
           },
           "seed": {
-            "description": "What tells one run of the node from another.",
+            "description": "What tells one run of the node from another. Left out for a token that may only read.",
             "type": "string"
           },
           "share": {
@@ -2411,14 +2413,14 @@
     },
     "securitySchemes": {
       "bearer": {
-        "description": "The token of the file that `serve` names as `tokenFile`.",
+        "description": "The token of the file that `serve` names as `tokenFile`, or one of `--read-token-file` for the calls whose `x-read-only-token` is true.",
         "scheme": "bearer",
         "type": "http"
       }
     }
   },
   "info": {
-    "description": "The operator API of a site that [parliament runs](../guides/operator.md). Every instant is site time, in RFC 3339 and UTC, but for what a BMC's clock shows. A length of time is a text such as `20ms`, `30s` or `1m30s`. A member of a body that is null counts as left out. An answer may have members that this document does not, and a later release may give words beside those that it lists, as a `reason` or the `kind` of a change. A client has to take both.\n\nA refusal has a `reason`, in fixed words. Beside those of each call, a path that the API does not have is answered with 404 `no-route`, and a method that a path does not take with 405 `no-method`, where `Allow` has those that it does. A fault of parliament itself is 500 `internal-error`, and `broken-answer` where the call was done and its answer cannot be written.",
+    "description": "The operator API of a site that [parliament runs](../guides/operator.md). Every instant is site time, in RFC 3339 and UTC, but for what a BMC's clock shows. A length of time is a text such as `20ms`, `30s` or `1m30s`. A member of a body that is null counts as left out. An answer may have members that this document does not, and a later release may give words beside those that it lists, as a `reason` or the `kind` of a change. A client has to take both.\n\nA token may be one that [may only read](../guides/operator.md#tokens-that-may-only-read). It is for the calls that have `x-read-only-token` true, and for the act `graphql` of `operator/{id}`. Any other is answered with 403 `read-only` before its body is read. No answer to it has what may be a secret.\n\nA refusal has a `reason`, in fixed words. Beside those of each call, a path that the API does not have is answered with 404 `no-route`, and a method that a path does not take with 405 `no-method`, where `Allow` has those that it does. A fault of parliament itself is 500 `internal-error`, and `broken-answer` where the call was done and its answer cannot be written.",
     "title": "parliament operator API",
     "version": "v0"
   },
@@ -2480,6 +2482,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -2519,7 +2538,8 @@
         "tags": [
           "Site"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/changes": {
@@ -2602,7 +2622,8 @@
         "summary": "What changed since",
         "tags": [
           "Site"
-        ]
+        ],
+        "x-read-only-token": true
       }
     },
     "/v0/clock": {
@@ -2634,7 +2655,8 @@
         "summary": "The site's time",
         "tags": [
           "Site"
-        ]
+        ],
+        "x-read-only-token": true
       }
     },
     "/v0/clock/scale": {
@@ -2691,6 +2713,23 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
           "409": {
             "content": {
@@ -2749,7 +2788,8 @@
         "tags": [
           "Site"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/controller/clocks": {
@@ -2781,7 +2821,8 @@
         "summary": "What the BMCs' clocks show",
         "tags": [
           "Site"
-        ]
+        ],
+        "x-read-only-token": true
       }
     },
     "/v0/enclosures": {
@@ -2813,7 +2854,8 @@
         "summary": "Where the BMCs are",
         "tags": [
           "Site"
-        ]
+        ],
+        "x-read-only-token": true
       }
     },
     "/v0/enclosures/start": {
@@ -2864,6 +2906,23 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
           "409": {
             "content": {
@@ -2938,7 +2997,8 @@
         "tags": [
           "Site"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/facts/bus": {
@@ -2998,6 +3058,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3054,7 +3131,8 @@
         "tags": [
           "Shared facts"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/facts/enclosure": {
@@ -3114,6 +3192,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3170,7 +3265,8 @@
         "tags": [
           "Shared facts"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/facts/feed": {
@@ -3230,6 +3326,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3286,7 +3399,8 @@
         "tags": [
           "Shared facts"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/facts/leak": {
@@ -3346,6 +3460,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3402,7 +3533,8 @@
         "tags": [
           "Shared facts"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/facts/link": {
@@ -3462,6 +3594,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3519,7 +3668,8 @@
         "tags": [
           "Shared facts"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/facts/loop": {
@@ -3579,6 +3729,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3635,7 +3802,8 @@
         "tags": [
           "Shared facts"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/facts/path": {
@@ -3695,6 +3863,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3751,7 +3936,8 @@
         "tags": [
           "Shared facts"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/graphql": {
@@ -3924,7 +4110,8 @@
         "tags": [
           "Site"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": true
       }
     },
     "/v0/networks/fault": {
@@ -3985,6 +4172,23 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
           "409": {
             "content": {
@@ -4065,7 +4269,8 @@
         "tags": [
           "Networks"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/networks/period": {
@@ -4124,6 +4329,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4181,7 +4403,8 @@
         "tags": [
           "Networks"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/networks/start": {
@@ -4232,6 +4455,23 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
           "409": {
             "content": {
@@ -4306,7 +4546,8 @@
         "tags": [
           "Networks"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/openapi.json": {
@@ -4339,12 +4580,13 @@
         "summary": "This document",
         "tags": [
           "Site"
-        ]
+        ],
+        "x-read-only-token": true
       }
     },
     "/v0/operator/{id}": {
       "get": {
-        "description": "Hands a read of tyto's operator API on to the node of an enclosure, and gives its answer as it is, up to 16 MiB. [Tyto's document](https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json) has the reads. What a read takes in its query goes in the query here too, beside `enclosure`. Its instants are the node's.",
+        "description": "Hands a read of tyto's operator API on to the node of an enclosure, and gives its answer as it is, up to 16 MiB. [Tyto's document](https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json) has the reads. What a read takes in its query goes in the query here too, beside `enclosure`. Its instants are the node's.\n\nFor a token that may only read the node is asked by [one of its own](../guides/operator.md#tokens-that-may-only-read) that may do no more, so it is the node that leaves its secrets out, and refuses what is not for such a token.",
         "operationId": "operator-read",
         "parameters": [
           {
@@ -4413,7 +4655,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `site-holds`: The node's snapshot has its secrets. `snapshot` takes one of the site."
+            "description": "Conflict, with one of these reasons:\n\n- `no-read-token`: There is no token of the node's that may only read, and it was not asked: the file of the attached nodes' tokens names none.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `site-holds`: The node's snapshot has its secrets. `snapshot` takes one of the site."
           },
           "502": {
             "content": {
@@ -4423,7 +4665,7 @@
                 }
               }
             },
-            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: The node did not answer.\n- `too-big`: The answer is over 16 MiB."
+            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: The node did not answer.\n- `read-token-refused`: The node does not take its token that may only read, as one that has ended.\n- `too-big`: The answer is over 16 MiB."
           },
           "default": {
             "content": {
@@ -4439,10 +4681,11 @@
         "summary": "Read from a node",
         "tags": [
           "Acts of the nodes"
-        ]
+        ],
+        "x-read-only-token": true
       },
       "post": {
-        "description": "Hands an act of tyto's operator API on to the nodes of enclosures, and gives what became of it at each. [Tyto's document](https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json) has the acts and their bodies; whatever act the site's tyto has can be given.\n\nAll enclosures do it at one instant. An act that answers with a body is done directly instead, on all side by side. What the site holds itself is refused: see [what the site does itself](../guides/operator.md#what-the-site-does-itself).\n\nThe path ends in the operation id of the act, as the act of tyto's is the verb here. It names nothing of the site: the enclosures are in the body, as all names are. So the rule for the name of an act holds here too, and in a schedule it is `operator-machine-button` for `operator/machine-button`. Its answer is lost there.",
+        "description": "Hands an act of tyto's operator API on to the nodes of enclosures, and gives what became of it at each. [Tyto's document](https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json) has the acts and their bodies; whatever act the site's tyto has can be given.\n\nAll enclosures do it at one instant. An act that answers with a body is done directly instead, on all side by side. What the site holds itself is refused: see [what the site does itself](../guides/operator.md#what-the-site-does-itself).\n\nThe path ends in the operation id of the act, as the act of tyto's is the verb here. It names nothing of the site: the enclosures are in the body, as all names are. So the rule for the name of an act holds here too, and in a schedule it is `operator-machine-button` for `operator/machine-button`. Its answer is lost there.\n\nOne act is for a token that may only read too, as it changes nothing: `graphql`, a question. For such a token each node is asked by [one of its own](../guides/operator.md#tokens-that-may-only-read) that may do no more, so it is the node that leaves its secrets out, and no event is left.",
         "operationId": "operator-act",
         "parameters": [
           {
@@ -4513,6 +4756,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4571,7 +4831,8 @@
         "tags": [
           "Acts of the nodes"
         ],
-        "x-max-body-bytes": 1048576
+        "x-max-body-bytes": 1048576,
+        "x-read-only-token": false
       }
     },
     "/v0/restore": {
@@ -4630,6 +4891,23 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
           "404": {
             "content": {
@@ -4714,7 +4992,8 @@
         "tags": [
           "Snapshots"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/schedule": {
@@ -4741,12 +5020,30 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           }
         },
         "summary": "What is under way or waits",
         "tags": [
           "Schedule"
-        ]
+        ],
+        "x-read-only-token": false
       }
     },
     "/v0/schedule/add": {
@@ -4812,6 +5109,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4871,7 +5185,8 @@
         "tags": [
           "Schedule"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/schedule/clear": {
@@ -4923,6 +5238,23 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4962,7 +5294,8 @@
         "tags": [
           "Schedule"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/site": {
@@ -4994,7 +5327,8 @@
         "summary": "What the site is made of",
         "tags": [
           "Site"
-        ]
+        ],
+        "x-read-only-token": true
       }
     },
     "/v0/snapshot": {
@@ -5051,6 +5385,23 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "read-only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
           "404": {
             "content": {
@@ -5147,7 +5498,8 @@
         "tags": [
           "Snapshots"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 65536,
+        "x-read-only-token": false
       }
     },
     "/v0/status": {
@@ -5179,7 +5531,8 @@
         "summary": "The whole site as it is",
         "tags": [
           "Site"
-        ]
+        ],
+        "x-read-only-token": true
       }
     }
   },

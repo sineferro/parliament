@@ -105,6 +105,9 @@ func (n *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				paths["/admin/v1/"+path] = object{"post": object{"operationId": act}}
 			}
 		}
+		for _, read := range []string{"status", "schedule"} {
+			paths["/admin/v1/"+read] = object{"get": object{"operationId": read}}
+		}
 		out = object{"paths": paths}
 	case "schedule/clear":
 		var a struct{ ID int }

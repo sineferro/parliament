@@ -51,6 +51,8 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 		"a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)")
 	fl.StringVar(&cfg.Listen, "listen", "127.0.0.1:0", "the operator API's address: host:port of loopback, or unix:/path")
 	fl.StringVar(&cfg.TokenFile, "token-file", "", "the file of the API's token, mode 0600, made if missing (default DIR/token)")
+	fl.StringVar(&cfg.ReadTokenFile, "read-token-file", "",
+		"a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request")
 	fl.BoolVar(&cfg.GraphQL, "graphql", true, "have the operator API answer questions in GraphQL, which takes some memory")
 	insecureFiles(cmd, &cfg.InsecureFiles)
 	return func(file string) error {

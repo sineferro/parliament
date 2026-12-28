@@ -72,10 +72,14 @@ func (s *server) attached(ctx context.Context, enclosure string) (all []shown) {
 	ctx, cancel := timeout.With(ctx, s.Clock, clockLimit)
 	defer cancel()
 	asked := s.Timing.Now()
-	clocks, err := s.BMCClocks(ctx, enclosure)
+	clocks, err := s.BMCClocks(ctx, enclosure, !mayDoEverything(ctx))
 	now := asked.Add(s.Timing.Now().Sub(asked) / 2)
 	var refusal *nodeapi.Refusal
 	switch {
+	case errors.Is(err, nodeapi.ErrNoReadToken):
+		return []shown{{Enclosure: enclosure, Reason: reconcile.NoReadToken}}
+	case !mayDoEverything(ctx) && errors.Is(err, nodeapi.ErrToken):
+		return []shown{{Enclosure: enclosure, Reason: reconcile.ReadTokenRefused}}
 	case err != nil && !errors.As(err, &refusal):
 		return []shown{{Enclosure: enclosure, Reason: noAnswer}}
 	case len(clocks) == 0:

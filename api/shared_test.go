@@ -206,7 +206,11 @@ func (c *compared) calls(ours, theirs map[string]any) {
 	}
 	a, b := reasons(c.ours, mine), reasons(c.theirs, other)
 	differs := slices.Sorted(slices.Values(slices.Concat(less(a, b), less(b, a))))
-	if want := slices.Sorted(slices.Values(refusals[c.op])); !slices.Equal(differs, want) {
+	want := slices.Clone(refusals[c.op])
+	if ours[forReaders] == false { // flightpath by itself has no tokens that may only read
+		want = append(want, "403 "+readOnly)
+	}
+	if slices.Sort(want); !slices.Equal(differs, want) {
 		c.Errorf("%s: one of the two alone refuses with %q, and that may be %q", c.op, differs, want)
 	}
 }

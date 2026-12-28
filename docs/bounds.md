@@ -29,8 +29,8 @@ its line here. Times are of the real clock, whatever the scale of the site, but 
 
 The platforms of a roost are read by roost, whose own limits hold. The other files of `parliament routes` and the network of
 `parliament make` are read by flightpath, whose [own page](https://github.com/sineferro/flightpath/blob/main/docs/bounds.md) has
-their limits. These files of the user's are read whole and have no limit: the accounts, the tokens, the certificates and the
-status that `parliament report --status` takes.
+their limits. These files of the user's are read whole and have no limit: the accounts, the API's token, those of attached
+nodes, the certificates and the status that `parliament report --status` takes.
 
 ## Files that parliament writes
 
@@ -100,6 +100,7 @@ status that `parliament report --status` takes.
 | The mistakes of a question that are told | 10 | `graph.maxTold` | The others are left out |
 | Requests under way when the site ends | 2 s | `api.grace` | They are cut off |
 | A token | At least 16 characters | `serve.minToken` | Refused at the start |
+| The tokens that may only read, and their file | 64, and 64 KiB | `serve.maxReadTokens`, `serve.maxReadFile` | Refused at the start. Later the last good ones stay |
 | The delay of a cable | 3600 s | `facts.MaxDelay` | Refused |
 
 On a site of 1200 enclosures and 2800 links the dearest questions known that are answered took a tenth of a second and some 20

@@ -665,3 +665,38 @@ func contextEnds(r *rig) {
 		r.Errorf("past its deadline: %v", err)
 	}
 }
+
+// TellsAReaderLess is of a node with a token that may only read, which the rig's Node has.
+func TellsAReaderLess(t *testing.T, of Rig) {
+	r := &rig{t, of}
+	seed := need(r, r.Node.Status).Seed
+	read := func(as func(context.Context, string, string) (json.RawMessage, error), id string) (json.RawMessage, error) {
+		return as(r.Context(), id, "")
+	}
+	if got, err := read(r.Node.Read, "status"); err != nil || seed == "" || !bytes.Contains(got, []byte(seed)) {
+		r.Errorf("the admin reads the seed %q in %.300s, %v", seed, got, err)
+	}
+	if got, err := read(r.Node.ReadAsReader, "status"); err != nil || bytes.Contains(got, []byte(seed)) {
+		r.Errorf("a reader reads the seed %q in %.300s, %v", seed, got, err)
+	}
+	if _, err := read(r.Node.Read, "schedule"); err != nil {
+		r.Errorf("the admin reads the schedule: %v", err)
+	}
+	got, err := read(r.Node.ReadAsReader, "schedule")
+	no := new(nodeapi.Refusal)
+	if !errors.As(err, &no) || *no != (nodeapi.Refusal{Status: 403, Reason: "read-only"}) {
+		r.Errorf("a reader reads the schedule %.300s, %v", got, err)
+	}
+	if _, err := read(r.Node.ReadAsReader, "no-such-read"); !errors.Is(err, nodeapi.ErrNoAct) {
+		r.Errorf("a read that is none: %v", err)
+	}
+	const question = `{"query": "{machine {state {key value}}}"}`
+	if got, err := r.Node.QuestionAsReader(r.Context(), json.RawMessage(question)); err != nil ||
+		!bytes.Contains(got, []byte(`"data"`)) || bytes.Contains(got, []byte(seed)) {
+		r.Errorf("a reader is answered %.300s, %v", got, err)
+	}
+	got, err = r.Node.QuestionAsReader(r.Context(), json.RawMessage(`{"query": ""}`))
+	if !errors.As(err, &no) || no.Status != 400 {
+		r.Errorf("a question that is none is answered %.300s, %v", got, err)
+	}
+}

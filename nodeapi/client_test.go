@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -201,6 +202,54 @@ func TestClientLacksAct(t *testing.T) {
 	for _, name := range []string{"machine-ac-loss", "clock"} {
 		if err := c.Do(t.Context(), Act{Name: name}); err != ErrNoAct {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// What is read for a reader is never asked by the token that may do everything, but for what the node's API has.
+func TestClientReadsAsReader(t *testing.T) {
+	const document = `{"paths":{"/admin/v1/updates":{"get":{"operationId":"updates","responses":{"200":{}}}},
+		"/admin/v1/graphql":{"post":{"operationId":"graphql","responses":{"200":{}}}},
+		"/admin/v1/controller/clocks":{"get":{"operationId":"controller-clocks","responses":{"200":{}}}}}}`
+	var by []string
+	var asked string
+	status, body := 200, `[]`
+	c := startNode(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == getDocument.path {
+			io.WriteString(w, document)
+			return
+		}
+		by = append(by, r.Header.Get("Authorization"))
+		b, _ := io.ReadAll(r.Body)
+		asked = r.Method + " " + r.URL.Path + " " + string(b)
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	})
+	read := func() error { _, err := c.ReadAsReader(t.Context(), "updates", ""); return err }
+	clocks := func() error { _, err := c.ControllerClocksAsReader(t.Context()); return err }
+	question := func() error { _, err := c.QuestionAsReader(t.Context(), []byte(`{"query":"x"}`)); return err }
+	for i, ask := range []func() error{read, clocks, question} {
+		for name, reader := range map[string]func() string{"nothing": nil, "no token": func() string { return "" }} {
+			if c.Reader = reader; ask() != ErrNoReadToken || by != nil {
+				t.Errorf("with %s it gave %v and asked by %q", name, ask(), by)
+			}
+		}
+		c.Reader = func() string { return "a-reader" }
+		for _, tc := range []struct {
+			status int
+			body   string
+			want   error
+		}{
+			{200, `[]`, nil}, {401, ``, ErrToken}, {403, `{"reason":"read-only"}`, &Refusal{403, "read-only"}},
+			{404, `{"reason":"no-x"}`, &Refusal{404, "no-x"}}, {500, ``, errNotAPI}, {200, `{`, errNotAPI},
+		} {
+			status, body, by = tc.status, tc.body, nil
+			if err := ask(); !reflect.DeepEqual(err, tc.want) || !slices.Equal(by, []string{"Bearer a-reader"}) {
+				t.Errorf("%d %s gave %v by %q, want %v", tc.status, tc.body, err, by, tc.want)
+			}
+		}
+		if by = nil; i == 2 && asked != `POST /admin/v1/graphql {"query":"x"}` {
+			t.Errorf("the question came as %s", asked)
 		}
 	}
 }

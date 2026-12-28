@@ -91,7 +91,8 @@ func TestCommand(t *testing.T) {
 		if !slices.Equal(p.Args, want[name]) {
 			t.Errorf("%s ran as\n%q, want\n%q", name, p.Args, want[name])
 		}
-		if len(n.Token) < 16 || !slices.Equal(p.Env, []string{"TYTO_ADMIN_TOKEN=" + n.Token}) {
+		if len(n.Token) < 16 || !slices.Equal(p.Env, []string{"TYTO_ADMIN_TOKEN=" + n.Token,
+			"TYTO_ADMIN_READ_TOKEN=" + n.ReadToken}) {
 			t.Errorf("%s has the variables %q, want its token alone", name, p.Env)
 		}
 		if p.Group != p.PID {
@@ -106,6 +107,25 @@ func TestCommand(t *testing.T) {
 	}
 	if fi, err := os.Stat(run); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("the run directory is %v (%v), want 0700", fi.Mode(), err)
+	}
+}
+
+// Each node has a token of its own that may only read, and keeps it.
+func TestReadToken(t *testing.T) {
+	r := newRig(t, "a", "b")
+	f, ps := r.up()
+	first := f.Node("a").ReadToken
+	if len(first) < 16 || first == f.Node("a").Token || first == f.Node("b").ReadToken {
+		t.Errorf("a has %+v and b has %+v", f.Node("a"), f.Node("b"))
+	}
+	ps["a"].conn.Write([]byte("exit 3\n"))
+	nextExit(t, f)
+	var again *peer
+	if err := r.restart(t.Context(), f, "a", func(p *peer) { again = p; p.order("announce") }); err != nil {
+		t.Fatal(err)
+	}
+	if f.Node("a").ReadToken != first || !slices.Contains(again.Env, "TYTO_ADMIN_READ_TOKEN="+first) {
+		t.Errorf("started again it has %q", again.Env)
 	}
 }
 

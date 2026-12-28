@@ -105,6 +105,12 @@ func serveNode(t *testing.T, platform ...string) string {
 // of its Redfish.
 func serveBoth(t *testing.T, platform ...string) (admin, redfish string) {
 	t.Helper()
+	return serveWith(t, nil, platform...)
+}
+
+// serveWith is serveBoth with more variables of the environment.
+func serveWith(t *testing.T, environ []string, platform ...string) (admin, redfish string) {
+	t.Helper()
 	binary, roost := realnode.Need(t)
 	accounts := filepath.Join(t.TempDir(), "accounts")
 	if err := os.WriteFile(accounts, []byte("admin:0123456789abcdef:Administrator\n"), 0o600); err != nil {
@@ -115,6 +121,7 @@ func serveBoth(t *testing.T, platform ...string) (admin, redfish string) {
 	cmd.Args = append(cmd.Args, "--accounts", accounts, "--addr", "127.0.0.1:0", "--admin-addr", "127.0.0.1:0")
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "TYTO_") }),
 		"TYTO_ADMIN_TOKEN="+testToken)
+	cmd.Env = append(cmd.Env, environ...)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {

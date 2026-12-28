@@ -5,6 +5,7 @@ package nodeapi
 var (
 	ServeNode = serveNode
 	ServeBoth = serveBoth
+	ServeWith = serveWith
 )
 
 func NodeToken() string { return testToken }

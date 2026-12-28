@@ -380,21 +380,21 @@ func TestAWidthIsSetRightBehindABadSeat(t *testing.T) {
 
 func TestReadOfANode(t *testing.T) {
 	run(t, nil, func(r *rig) {
-		got, out, err := r.k.Read(r.Context(), "a", "updates", "after=7")
+		got, out, err := r.k.Read(r.Context(), "a", "updates", "after=7", false)
 		r.want("a read", []any{string(got), out, err}, []any{`{"query":"after=7","read":"updates"}`, Outcome{Done: true}, nil})
-		_, out, err = r.k.Read(r.Context(), "a", "none", "")
+		_, out, err = r.k.Read(r.Context(), "a", "none", "", false)
 		r.want("a read that is not there", []any{out, err}, []any{Outcome{Reason: NoAct}, nil})
 		for _, id := range []string{"snapshot", "snapshot-taken"} {
 			held := new(HeldError)
-			if _, _, err := r.k.Read(r.Context(), "a", id, ""); !errors.As(err, &held) || held.Calls["a"] != "snapshot" {
+			if _, _, err := r.k.Read(r.Context(), "a", id, "", false); !errors.As(err, &held) || held.Calls["a"] != "snapshot" {
 				r.Errorf("%s = %v", id, err)
 			}
 		}
-		if _, _, err := r.k.Read(r.Context(), "c", "updates", ""); !errors.Is(err, ErrUnknown) {
+		if _, _, err := r.k.Read(r.Context(), "c", "updates", "", false); !errors.Is(err, ErrUnknown) {
 			r.Errorf("of no enclosure = %v", err)
 		}
 		r.k.Leave("a")
-		_, out, err = r.k.Read(r.Context(), "a", "updates", "")
+		_, out, err = r.k.Read(r.Context(), "a", "updates", "", false)
 		r.want("a read of none", []any{out, err}, []any{Outcome{Reason: NotJoined}, nil})
 	})
 }

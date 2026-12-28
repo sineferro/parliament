@@ -44,14 +44,17 @@ const (
 // Config is the running site that the API is of.
 type Config struct {
 	Name, Token string
-	Keeper      *reconcile.Keeper
-	Timing      *timing.Timing
-	Log         *events.Log
-	Site        *snapshot.Site
-	Plan        *site.Site // what the site's file says, which no act changes
-	Records     func() []fleet.Record
-	// BMCClocks asks the node of an enclosure for its controllers' clocks. It is for one that is attached.
-	BMCClocks func(ctx context.Context, enclosure string) ([]nodeapi.ControllerClock, error)
+	// ReadTokens is those that may only read, as they are now, nil for none.
+	ReadTokens func() []string
+	Keeper     *reconcile.Keeper
+	Timing     *timing.Timing
+	Log        *events.Log
+	Site       *snapshot.Site
+	Plan       *site.Site // what the site's file says, which no act changes
+	Records    func() []fleet.Record
+	// BMCClocks asks the node of an enclosure for its controllers' clocks, for a reader as ReadAsReader does. It is for one
+	// that is attached.
+	BMCClocks func(ctx context.Context, enclosure string, reader bool) ([]nodeapi.ControllerClock, error)
 	// Start has the node of an enclosure of the site run, and does nothing to one that does. Its errors are fleet's.
 	Start func(ctx context.Context, enclosure string) error
 	Clock clock.Clock // the wall's, of the API's own limits
@@ -206,9 +209,12 @@ type Trust struct {
 	Why   []string `json:"why" doc:"Why the run is [not valid](../guides/operator.md#when-a-run-is-valid), in fixed words."`
 }
 
-func (s *server) status(context.Context, *struct{}) (status, error) {
+func (s *server) status(ctx context.Context, _ *struct{}) (status, error) {
 	state, networks, why := s.trusted()
 	now := s.clock()
+	if !mayDoEverything(ctx) {
+		state, networks = stateForReaders(state), networksForReaders(networks)
+	}
 	return status{s.Name, s.run, now, duration.Measured(s.Keeper.Lead()), state, networks, Trust{len(why) == 0, why}}, nil
 }
 
@@ -366,7 +372,11 @@ func (s *server) changes(client context.Context, in *ofChanges) (happened, error
 			evs, seq, whole = s.Log.After(in.After, in.Max)
 		}
 	}
-	return happened{s.run, append([]events.Event{}, evs...), seq, whole}, nil
+	evs = append([]events.Event{}, evs...)
+	if !mayDoEverything(client) {
+		forReader(evs)
+	}
+	return happened{s.run, evs, seq, whole}, nil
 }
 
 type schedule struct {

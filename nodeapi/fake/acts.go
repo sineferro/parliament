@@ -51,6 +51,9 @@ type (
 	feedBody struct {
 		Feed string `json:"feed"`
 	}
+	questionBody struct {
+		Query string `json:"query"`
+	}
 	computerBody struct {
 		Computer string `json:"computer"`
 	}
@@ -152,6 +155,13 @@ func (n *Node) act(a nodeapi.Act) (func() answer, answer) {
 			return nil, noSuchAct
 		}
 		return shaped(a, func(b takeBody) bool { return b.Name != "" && len(b.Name) <= 64 }, n.take)
+	case nodeapi.Question:
+		if n.cfg.Old {
+			return nil, noSuchAct
+		}
+		return shaped(a, func(b questionBody) bool { return b.Query != "" }, func(questionBody) answer {
+			return answer{status: 200, body: fmt.Sprintf(`{"data":{"seed":%q}}`, n.seed)}
+		})
 	case "machine-cable":
 		return shaped(a, func(b cableBody) bool { return b.Computer != "" && b.Port != "" && b.Out != nil }, n.cable)
 	case "machine-condition":

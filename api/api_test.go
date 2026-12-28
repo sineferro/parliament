@@ -99,10 +99,12 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 	k := reconcile.New(s, facts.New(s), tm, log, clock.Real(), reconcile.Pace{Every: 5 * time.Millisecond, Limit: time.Second})
 	r.cfg = Config{Name: "demo", Token: testToken, Keeper: k, Timing: tm, Log: log, Clock: r.clock, Errors: io.Discard,
 		Plan: s, GraphQL: true,
-		Records:   func() []fleet.Record { return r.records },
-		BMCClocks: func(context.Context, string) ([]nodeapi.ControllerClock, error) { return nil, nodeapi.ErrNoAnswer },
-		Start:     func(context.Context, string) error { return errors.New("nobody asked for this") },
-		Networks:  func() map[string]fabrics.Status { return map[string]fabrics.Status{} }}
+		Records: func() []fleet.Record { return r.records },
+		BMCClocks: func(context.Context, string, bool) ([]nodeapi.ControllerClock, error) {
+			return nil, nodeapi.ErrNoAnswer
+		},
+		Start:    func(context.Context, string) error { return errors.New("nobody asked for this") },
+		Networks: func() map[string]fabrics.Status { return map[string]fabrics.Status{} }}
 	r.cfg.Site = snapshot.New(snapshot.Config{Of: snapshot.Of{Name: "demo"}, Plan: s, Keeper: k, Timing: tm, Log: log,
 		Clock: clock.Real(), End: func(_ []string, restore func() bool) { restore() }})
 	for _, f := range change {
@@ -448,7 +450,7 @@ func TestActOutlivesItsClient(t *testing.T) {
 	leave()
 	s := &server{Config: r.cfg, site: r.ctx}
 	w := httptest.NewRecorder()
-	s.api().Handler(testToken).ServeHTTP(w, r.request(gone, "POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`))
+	s.handler().ServeHTTP(w, r.request(gone, "POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`))
 	if w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -944,7 +946,7 @@ func TestClocks(t *testing.T) {
 			},
 			"/redfish/v1/Managers/fans": func() string { return `{"Name": "fans"}` },
 		}), {Redfish: "127.0.0.1:1"}}
-		r.cfg.BMCClocks = func(_ context.Context, enclosure string) ([]nodeapi.ControllerClock, error) {
+		r.cfg.BMCClocks = func(_ context.Context, enclosure string, _ bool) ([]nodeapi.ControllerClock, error) {
 			now := r.cfg.Timing.Now()
 			return []nodeapi.ControllerClock{{Controller: enclosure + "-bmc", Now: now.Add(time.Hour).In(zone)},
 				{Controller: "fans", Now: now.Add(-time.Hour).In(zone)}}, nil
@@ -1042,7 +1044,9 @@ func TestClocksOfAttached(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t, func(r *rig) {
 				r.records[0].Attached = true // and where its BMC is is known
-				r.cfg.BMCClocks = func(context.Context, string) ([]nodeapi.ControllerClock, error) { return c.clocks, c.err }
+				r.cfg.BMCClocks = func(context.Context, string, bool) ([]nodeapi.ControllerClock, error) {
+					return c.clocks, c.err
+				}
 			})
 			_, got := r.call("GET", "/v0/controller/clocks", "")
 			want := jsonOf(t, `{"enclosure": "a", "reason": "`+c.want+`"}`)
@@ -1055,7 +1059,7 @@ func TestClocksOfAttached(t *testing.T) {
 		asked := make(chan struct{}, 2)
 		r := newRig(t, func(r *rig) {
 			r.records[0].Attached = true // and where its BMC is is known
-			r.cfg.BMCClocks = func(ctx context.Context, _ string) ([]nodeapi.ControllerClock, error) {
+			r.cfg.BMCClocks = func(ctx context.Context, _ string, _ bool) ([]nodeapi.ControllerClock, error) {
 				asked <- struct{}{}
 				<-ctx.Done()
 				return nil, ctx.Err()

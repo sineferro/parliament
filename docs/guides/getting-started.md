@@ -66,6 +66,9 @@ true
 {"shelf-1":true,"shelf-2":true,"tray-1":true,"tray-2":true,"tray-3":true,"tray-4":true}
 ```
 
+That token may do everything. For somebody who is only to look, `serve` takes [tokens that may only
+read](operator.md#tokens-that-may-only-read).
+
 The run is valid, the busbar is up, and every enclosure has AC. The first line is `false` where `serve` ran in this directory
 before, as the site [goes on](operator.md#after-parliament-ended) with nodes that are new: add `--fresh` to begin anew.
 

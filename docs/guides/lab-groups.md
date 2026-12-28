@@ -29,8 +29,9 @@ The default is `site` where groups are not possible: if machines have no `ethern
 
 ## What changes
 
-- **You need `secrets/node-token`**, and in Kubernetes the key `node-token`. All groups and parliament share this token. The token
-  of parliament's API stays with parliament.
+- **You need `secrets/node-token` and `secrets/node-read-token`**, and in Kubernetes the keys of these names. All groups and
+  parliament share them. By the second, parliament reads for [whoever may only read](operator.md#tokens-that-may-only-read). The
+  token of parliament's API stays with parliament.
 - **The BMCs in Kubernetes** have the same Services as before. In compose they are at the ports of their group, such as
   `lab-r2:10001`, and `compose.yaml` lists them.
 - **Machines need `ethernet: true`**, because groups have no bridge in common. The switches run with parliament, and each group

@@ -64,6 +64,9 @@ var (
 
 // Client is a Node over HTTP. A call whose context has no deadline gets one of ten seconds.
 type Client struct {
+	// Reader is the token of ReadAsReader, "" for none, asked for as Dial's is. It is set before the first request, or stays nil.
+	Reader func() string
+
 	host      string
 	token     func() string
 	transport http.RoundTripper
@@ -269,11 +272,29 @@ func (c *Client) ControllerClocks(ctx context.Context) ([]ControllerClock, error
 	if err := c.call(ctx, getControllerClocks, "", nil, &w); err != nil {
 		return nil, err
 	}
-	var out []ControllerClock
+	return clocksOf(w), nil
+}
+
+// ControllerClocksAsReader is ControllerClocks as ReadAsReader reads them.
+func (c *Client) ControllerClocksAsReader(ctx context.Context) ([]ControllerClock, error) {
+	token, err := c.readToken()
+	if err != nil {
+		return nil, err
+	}
+	var w []controllerClockWire
+	if err := c.within(ctx, func(ctx context.Context) error {
+		return c.askAsReader(ctx, token, getControllerClocks, "", nil, &w)
+	}); err != nil {
+		return nil, err
+	}
+	return clocksOf(w), nil
+}
+
+func clocksOf(w []controllerClockWire) (out []ControllerClock) {
 	for _, v := range w {
 		out = append(out, ControllerClock{Controller: *v.Controller, Now: *v.Now})
 	}
-	return out, nil
+	return out
 }
 
 // Do has the node do an act now. One that the node's API does not have is ErrNoAct.
@@ -323,7 +344,61 @@ func (c *Client) Answers(ctx context.Context, act string) (answers bool, err err
 }
 
 // Read is the answer to a read by its operation id, as the node wrote it. One that the node's API does not have is ErrNoAct.
-func (c *Client) Read(ctx context.Context, id, query string) (answer json.RawMessage, err error) {
+func (c *Client) Read(ctx context.Context, id, query string) (json.RawMessage, error) {
+	return c.read(ctx, id, func(ctx context.Context, op operation, out any) error {
+		return c.send(ctx, op, query, nil, out)
+	})
+}
+
+// ReadAsReader is Read by the token of Reader. A node that does not take that is ErrToken.
+func (c *Client) ReadAsReader(ctx context.Context, id, query string) (json.RawMessage, error) {
+	token, err := c.readToken()
+	if err != nil {
+		return nil, err
+	}
+	return c.read(ctx, id, func(ctx context.Context, op operation, out any) error {
+		return c.askAsReader(ctx, token, op, query, nil, out)
+	})
+}
+
+// QuestionAsReader asks by the token of Reader, as ReadAsReader does.
+func (c *Client) QuestionAsReader(ctx context.Context, body json.RawMessage) (answer json.RawMessage, err error) {
+	token, err := c.readToken()
+	if err != nil {
+		return nil, err
+	}
+	err = c.within(ctx, func(ctx context.Context) error {
+		op, err := c.operation(ctx, Question)
+		if err != nil {
+			return err
+		}
+		return c.askAsReader(ctx, token, op.operation, "", body, &answer)
+	})
+	return answer, err
+}
+
+func (c *Client) readToken() (string, error) {
+	if c.Reader != nil {
+		if token := c.Reader(); token != "" {
+			return token, nil
+		}
+	}
+	return "", ErrNoReadToken
+}
+
+func (c *Client) askAsReader(ctx context.Context, token string, op operation, query string, body []byte, out any) error {
+	status, got, err := c.ask(ctx, token, op, query, body)
+	switch {
+	case err != nil:
+		return err
+	case status == http.StatusForbidden:
+		return refusal(status, got)
+	}
+	return answer(status, got, out)
+}
+
+func (c *Client) read(ctx context.Context, id string, send func(context.Context, operation, any) error) (
+	answer json.RawMessage, err error) {
 	err = c.within(ctx, func(ctx context.Context) error {
 		op, err := c.operation(ctx, id)
 		if err != nil {
@@ -332,7 +407,7 @@ func (c *Client) Read(ctx context.Context, id, query string) (answer json.RawMes
 		if op.method != http.MethodGet {
 			return ErrNoAct
 		}
-		return c.send(ctx, op.operation, query, nil, &answer)
+		return send(ctx, op.operation, &answer)
 	})
 	return answer, err
 }
@@ -498,29 +573,38 @@ func (c *Client) within(caller context.Context, f func(context.Context) error) e
 }
 
 func (c *Client) send(ctx context.Context, op operation, query string, body []byte, out any) error {
+	status, got, err := c.ask(ctx, c.token(), op, query, body)
+	if err != nil {
+		return err
+	}
+	return answer(status, got, out)
+}
+
+// ask gives the status and the body of what the node answers to a token.
+func (c *Client) ask(ctx context.Context, token string, op operation, query string, body []byte) (int, []byte, error) {
 	u := url.URL{Scheme: "http", Host: c.host, Path: op.path, RawQuery: query}
 	req, err := http.NewRequestWithContext(ctx, op.method, u.String(), bytes.NewReader(body))
 	if err != nil { // the method is of the node's document
-		return errNotAPI
+		return 0, nil, errNotAPI
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token())
+	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	// The transport and no http.Client: a redirect is no answer of this API.
 	resp, err := c.transport.RoundTrip(req)
 	if err != nil {
-		return unanswered(ctx, err)
+		return 0, nil, unanswered(ctx, err)
 	}
 	defer resp.Body.Close()
 	got, err := io.ReadAll(io.LimitReader(resp.Body, MaxAnswer+1))
 	if err != nil {
-		return unanswered(ctx, err)
+		return 0, nil, unanswered(ctx, err)
 	}
 	if len(got) > MaxAnswer {
-		return ErrTooBig
+		return 0, nil, ErrTooBig
 	}
-	return answer(resp.StatusCode, got, out)
+	return resp.StatusCode, got, nil
 }
 
 // unanswered is why a request got no answer, without the text of err, which may have the node's own words.
@@ -546,13 +630,17 @@ func answer(status int, body []byte, out any) error {
 	case status == http.StatusUnauthorized, status == http.StatusForbidden:
 		return ErrToken
 	case status >= 400:
-		var w reasonWire
-		_ = json.Unmarshal(body, &w)
-		if reason := word(w.Reason); reason != "" || status < 500 {
-			return &Refusal{Status: status, Reason: reason}
+		if no := refusal(status, body); no.Reason != "" || status < 500 {
+			return no
 		}
 	}
 	return errNotAPI
+}
+
+func refusal(status int, body []byte) *Refusal {
+	var w reasonWire
+	_ = json.Unmarshal(body, &w)
+	return &Refusal{Status: status, Reason: word(w.Reason)}
 }
 
 var reasonWord = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)

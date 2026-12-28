@@ -100,9 +100,9 @@ type Status struct {
 	Kind     string            `json:"kind" doc:"What it is."`
 	Phase    string            `json:"phase" doc:"Where it is in its life."`
 	Reason   string            `json:"reason,omitempty" doc:"Why it failed, in one that is 'failed': a fixed word."`
-	Error    string            `json:"error,omitempty" doc:"The same for people. It is no fixed text."`
+	Error    string            `json:"error,omitempty" doc:"The same for people. It is no fixed text. Left out for a token that may only read."` //nolint:lll // a tag is one line
 	Failures int               `json:"failures" doc:"How often it failed in this run. One more for the same reason is no event."`
-	Trouble  string            `json:"trouble,omitempty" doc:"What went wrong by itself and is tried again, for people."`
+	Trouble  string            `json:"trouble,omitempty" doc:"What went wrong by itself and is tried again, for people. Left out for a token that may only read."` //nolint:lll // a tag is one line
 	Faults   []reconcile.Fault `json:"faults" doc:"The faults that somebody made and that are there."`
 
 	NMXC        string            `json:"nmxc,omitempty" doc:"The address of NMX-C, host:port."`

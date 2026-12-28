@@ -84,7 +84,7 @@ func (f *Fleet) begin(name string, p *process) (int, error) {
 			p.cmd.Env = append(p.cmd.Env, e)
 		}
 	}
-	p.cmd.Env = append(p.cmd.Env, "TYTO_ADMIN_TOKEN="+n.Token)
+	p.cmd.Env = append(p.cmd.Env, "TYTO_ADMIN_TOKEN="+n.Token, "TYTO_ADMIN_READ_TOKEN="+n.ReadToken)
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // the nodes are stopped in order, and not by a terminal's signals
 	p.cmd.WaitDelay = outputGrace
 	log, err := openLog(LogFile(f.cfg.Dir, name))

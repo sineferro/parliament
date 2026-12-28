@@ -62,6 +62,7 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 | `--cert`, `--key` | The certificate of the operator API and its key, for [TLS](#with-tls) | The API is plain HTTP |
 | `--client-ca` | The CA that signs the clients' certificates | A client needs none |
 | `--token-file` | The file of the API's token | `token` in the run directory |
+| `--read-token-file` | The file of the tokens that [may only read](#tokens-that-may-only-read). `run` takes it too | The API takes none |
 | `--from` | A [snapshot](#snapshots) of the site, for it to begin as that | It begins with every fact in order |
 | `--graphql=false` | The API answers no [question in GraphQL](#questions-in-graphql), and holds nothing in memory for them. `run` takes it too | It answers them |
 | `--networks` | The [networks](#networks-inside) that run inside, as a YAML file. `run` takes it too | None runs |
@@ -71,7 +72,7 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 An option that is given and empty, as by a variable that is not set, is refused with code 2, in every command.
 
 A token is never an argument. Its file must be closed to the group and others, unless `--insecure-files` is given, and hold at
-least 16 characters. The API's is made, with a new token, where it is not there.
+least 16 characters. The API's is made, with a new token, where it is not there. That of `--read-token-file` is not.
 
 **One parliament at a time has a run directory**, and takes it before it reads or writes anything there. One that finds nodes of
 an earlier run in it waits up to 5 s for them to end, and is refused with code 2 where one still answers at its `ENCLOSURE.sock`:
@@ -157,6 +158,14 @@ enclosure is named twice, and names that the site does not have are passed over.
 the `user` and `password` of the BMCs, which are for the inventory and scenarios; another member is refused. Without them a
 scenario asks a BMC with no login.
 
+A map may have a `readToken` too, which is one of the node's that may only read, as its `TYTO_ADMIN_READ_TOKEN`. By that one
+parliament reads from the node for [whoever may only read](#tokens-that-may-only-read). It is refused if it is a `token` in the
+file as well.
+
+```yaml
+r2-shelf: {token: a-token-for-this, readToken: a-token-that-may-only-read}
+```
+
 The file has the mode 0600, or is root's and its group may read it. Kubernetes mounts a Secret like that for a pod with an
 `fsGroup`, where its `defaultMode` is 0440. So parliament reads it where it is mounted, and sees it change, without being root.
 
@@ -166,7 +175,7 @@ White space at the end of a token is dropped, as many a Secret has a newline the
 event. stderr names it too. It is told of after three readings, where one that does not answer is [`lost`](#when-a-run-is-valid)
 after 5 s. While there is such a node the file is read again each second, tokens and logins, and the node joins once its token is
 right. A file that is wrong by then changes nothing, and stderr says so. At other times the file is not read, so a login that
-changes alone is for the next `serve`.
+changes alone is for the next `serve`. Only a `readToken` is looked up in it each time that it is used.
 
 **A node may come back with another tyto.** Parliament reads what its API has as it joins, after it was `lost`, and as its
 `new-run` is seen. So the acts of a newer one are there at once, and one without the acts that every site needs is `lost`.
@@ -301,7 +310,56 @@ itself, as a bus that falls with its shelf, has the instant of that. The other n
 read.
 
 A refusal is `{"reason": "WORD"}`, with `enclosure` where one is the cause, and `enclosures` where more may be, by name
-and with a word for each. The reference has what each word says. Without the token every answer is 401, with no body.
+and with a word for each. The reference has what each word says. Without a token every answer is 401, with no body.
+
+### Tokens that may only read
+
+For a dashboard, a script that watches, or a person who is to see the site and change nothing, give tokens of their own in the
+file of `--read-token-file`, one a line and 64 at most:
+
+```
+(umask 077; { echo "# the wall in the lab"; openssl rand -hex 24; } > readers)
+parliament serve site.yaml --read-token-file readers ...
+```
+
+Blank lines and those that begin with `#` are passed over. None may be the API's own token, or be there twice. Parliament reads
+the file at each request. So a line that is added counts at once, and one that is taken out ends that token and no other. Write
+the new file beside the old one, closed to the group and others too, and move it there with `mv`:
+
+```
+(umask 077; grep -v TOKEN readers > readers.new); mv readers.new readers
+```
+
+If the file is wrong, open to others or gone, the last good tokens stay, and stderr says why, once. So after you take one out see
+that it gets 401. To end every such token leave the file empty.
+
+Such a token takes the calls that only tell something: `openapi.json`, `status`, `site`, `graphql`, `clock`,
+`controller/clocks`, `enclosures`, `changes`, `GET operator/READ` and, of the acts, `operator/graphql`, which asks the nodes [a
+question](#acts-of-the-nodes). Every other one is refused with 403 `read-only` before its body is read. So are `schedule`, as an
+act that waits may have a password in its body, and `networks/period`, which begins to measure anew. In the reference each call
+says by `x-read-only-token` whether it is for them.
+
+What may be a secret is left out of an answer to such a token:
+
+- the `seed` of a node, by which the tokens of its Redfish sessions can be worked out;
+- the value of a machine key that is a setting, a staged setting or the address of an image, in `changes` and in `differs` of the
+  status, where a kind of the site file goes by such a key;
+- the `value` of the event `dropped`, which has the body of an act;
+- the texts for people, which are `error` of an event and `error` and `trouble` of a network, as they may name the file of a key.
+  The `reason` stays.
+
+**From a node** such a token reads what the node itself tells one, as parliament asks it by a token of the node's that may only
+read, and so are its questions by `operator/graphql`. Each node that parliament starts gets one, beside its other token and in
+its environment. An attached one has it in [`--attach-tokens`](#nodes-that-run-already). Parliament never asks for a reader by
+the token that may do everything:
+
+| Answer | |
+|---|---|
+| 403 `read-only` | The node does not tell that by such a token, as its `schedule` |
+| 409 `no-read-token` | There is none for the node. It is attached, and the file names no `readToken` |
+| 502 `read-token-refused` | The node does not take it, as one that has ended |
+
+In `controller/clocks` the last two are the `reason` of an attached node, and in `operator/graphql` that of any enclosure.
 
 ### The structure of the site
 
@@ -512,8 +570,13 @@ by themselves, and after it, or after another baseline, the act is refused as `b
 curl -H "Authorization: Bearer $token" $api/v0/operator/machine-baseline -d '{"enclosures": ["tray-1", "tray-2"]}'
 ```
 
-An older tyto has neither act. It is then `no-act`, with the enclosures whose nodes lack it, and no node does it. The read is
-`no-route`.
+**A question to the nodes** in tyto's GraphQL, about what a machine is made of, its state and how it is shown. It is not the
+[question about the site](#questions-in-graphql), which no node is asked. For a token that may only read it leaves no event:
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/operator/graphql \
+  -d '{"enclosures": ["tray-1", "tray-2"], "body": {"query": "{machine {computers {computer state {key value}}}}"}}'
+```
 
 **A BMC that is out**, by `machine-remove` with the component that is the BMC, answers nobody. Its node is there all the same: it
 stays `joined`, its computers run on, and the acts and reads of this section work, as they do not go by the BMC. Among
@@ -556,7 +619,8 @@ The answer has what became of it at each enclosure. One may refuse what another 
 - **What was done stays done.** A tray that was turned off by its button stays off, and what hangs on it follows. A part that was
   taken out, or sits badly, stays so. Its link is told what the site has for it once it is back.
 - **A read** has the node's answer as it is, up to 16 MiB. A refusal is the node's, with its status, or 409 `not-joined`, 404
-  `no-route` where its tyto has no such read, or 502 with `no-answer` or `too-big`. Its instants are the node's.
+  `no-route` where its tyto has no such read, or 502 with `no-answer` or `too-big`. Its instants are the node's. One for a token
+  that [may only read](#tokens-that-may-only-read) can be refused in two more ways.
 - **`level`** moves a node to another bundle, and begins another life of it, with its sessions gone. tyto has it only for a node
   without a deployment id. So it works for one that is [attached](#nodes-that-run-already) and was started without
   `--deployment-id`, and is `no-act` for each that parliament starts, as these have one. The run stays valid, and `bundle` in the

@@ -37,6 +37,24 @@ func TestInput(t *testing.T) {
 	nodetest.TakesInput(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Input)
 }
 
+func TestAReaderIsToldLess(t *testing.T) {
+	const token = "a-token-that-may-only-read"
+	admin, _ := nodeapi.ServeWith(t, []string{"TYTO_ADMIN_READ_TOKEN=" + token}, "levels", "--bundle", "b1")
+	c, err := nodeapi.Dial(admin, nodeapi.NodeToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Reader = func() string { return token }
+	nodetest.TellsAReaderLess(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"})
+	if clocks, err := c.ControllerClocksAsReader(t.Context()); err != nil || len(clocks) == 0 {
+		t.Errorf("a reader gets the clocks %v, %v", clocks, err)
+	}
+	c.Reader = func() string { return "another-token-than-that" }
+	if _, err := c.ReadAsReader(t.Context(), "status", ""); err != nodeapi.ErrToken {
+		t.Errorf("with another token it is %v", err)
+	}
+}
+
 func TestChoice(t *testing.T) {
 	tyto, roost := realnode.Need(t)
 	t.Setenv(realnode.Roost, nodetest.ChoiceRoost(t, tyto, roost))

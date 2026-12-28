@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sineferro/roost/platform/statekey"
+
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
 )
@@ -42,7 +44,7 @@ type Enclosure struct {
 	State       string       `json:"state" doc:"The state that its node is in."`
 	Incarnation int          `json:"incarnation,omitempty" doc:"How often parliament has started or joined a node for it."`
 	Life        int          `json:"life" doc:"The machine's life in the run of the node."`
-	Seed        string       `json:"seed,omitempty" doc:"What tells one run of the node from another."`
+	Seed        string       `json:"seed,omitempty" doc:"What tells one run of the node from another. Left out for a token that may only read."` //nolint:lll // a tag is one line
 	LastRead    time.Time    `json:"lastRead,omitzero" doc:"When it was last read, in site time."`
 	Share       *float64     `json:"share,omitempty" doc:"The watts that it was told it gives to its buses."`
 	Differs     []Difference `json:"differs,omitempty" doc:"What is not as it should be."`
@@ -55,10 +57,20 @@ type Enclosure struct {
 // and Long where it has differed for longer than Pace's Limit, whatever the reason.
 type Difference struct {
 	Key     string `json:"key" doc:"The key of the machine."`
-	Has     string `json:"has" doc:"What the node holds."`
-	Wants   string `json:"wants" doc:"What it should hold."`
+	Has     string `json:"has" doc:"What the node holds. Empty for a token that may only read where it may be a secret."`
+	Wants   string `json:"wants" doc:"What it should hold. Empty in the same way."`
 	Refused bool   `json:"refused" doc:"Whether the node will not be told again as things are."`
 	Long    bool   `json:"long" doc:"Whether it has differed for more than 5 s of real time."`
+}
+
+// Secretive says whether the value of a machine's key may be a secret: a setting can be a password, and the address of an image
+// can have one in it. A site file may name such a key as one that the site goes by.
+func Secretive(key string) bool {
+	switch statekey.Key(key).Class() {
+	case statekey.StagedKey, statekey.SettingKey, statekey.MediaKey:
+		return true
+	}
+	return false
 }
 
 // State is the keeper's state now.

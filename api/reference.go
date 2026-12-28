@@ -29,6 +29,9 @@ const aboutAPI = "The operator API of a site that [parliament runs](../guides/op
 	"`1m30s`. A member of a body that is null counts as left out. An answer may have members that this document does " +
 	"not, and a later release may give words beside those that it lists, as a `reason` or the `kind` of a change. A client " +
 	"has to take both.\n\n" +
+	"A token may be one that [may only read](../guides/operator.md#tokens-that-may-only-read). It is for the calls that have " +
+	"`" + forReaders + "` true, and for the act `graphql` of `operator/{id}`. Any other is answered with 403 `read-only` " +
+	"before its body is read. No answer to it has what may be a secret.\n\n" +
 	"A refusal has a `reason`, in fixed words. Beside those of each call, a path that the API does not have is answered with " +
 	"404 `no-route`, and a method that a path does not take with 405 `no-method`, where `Allow` has those that it does. " +
 	"A fault of parliament itself is 500 `internal-error`, and `broken-answer` where the call was done and its answer " +
@@ -41,14 +44,20 @@ type object = map[string]any
 func reference() object { return new(server).api().Document().(object) }
 
 func (s *server) api() *operator.API {
+	calls := s.calls()
 	a := operator.New(operator.Config{
-		Info:   huma.Info{Title: "parliament operator API", Version: "v0", Description: aboutAPI},
-		Token:  "The token of the file that `serve` names as `tokenFile`.",
-		Groups: groups, Calls: s.calls(), Names: names, As: lengths, Words: words, Mend: mend(),
+		Info: huma.Info{Title: "parliament operator API", Version: "v0", Description: aboutAPI},
+		Token: "The token of the file that `serve` names as `tokenFile`, or one of `--read-token-file` for the calls whose " +
+			"`" + forReaders + "` is true.",
+		Groups: groups, Calls: gated(calls), Names: names, As: lengths, Words: words, Mend: mend(),
 		Refusal: refusal{}, Refuse: s.refuse,
 		Write: func(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) },
 	})
-	question := a.Document().(object)["paths"].(object)[graphqlPath].(object)["post"].(object)
+	paths := a.Document().(object)["paths"].(object)
+	for _, c := range calls {
+		paths[c.Path].(object)[strings.ToLower(c.Method)].(object)[forReaders] = c.Readers
+	}
+	question := paths[graphqlPath].(object)["post"].(object)
 	for _, response := range question["responses"].(object) {
 		if content, is := response.(object)["content"].(object); is {
 			content[graphqlType] = content[jsonType]
@@ -105,7 +114,7 @@ var words = map[string][]string{
 	"Snapshotted.doubts":     whys,
 	"Status.whyBefore":       whys,
 	"Enclosure.unknown":      {"bmcs", "ipmi", "login", "macs"},
-	"ControllerClock.reason": {notJoined, noAnswer, noClock},
+	"ControllerClock.reason": {notJoined, noAnswer, noClock, reconcile.NoReadToken, reconcile.ReadTokenRefused},
 	"Reason.cause": {"address-in-use", "address-not-here", "not-permitted", "cannot-listen", "cannot-run", "exited",
 		"not-ready", "no-record"},
 }
