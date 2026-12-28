@@ -8,6 +8,25 @@ import (
 	"github.com/sineferro/parliament/nodeapi"
 )
 
+// TakesBMC runs how a node has its BMC taken out and put back in.
+func TakesBMC(t *testing.T, start Rig) {
+	r := &rig{t, start}
+	is := func(what string, out bool) {
+		t.Helper()
+		if _, is := need(r, r.Node.Machine).State["f:"+nodeapi.BMC+".absent"]; is != out {
+			r.Errorf("%s it is out: %v", what, is)
+		}
+	}
+	seat := func(how string) nodeapi.Act {
+		return nodeapi.Act{Name: "machine-" + how, Body: map[string]string{"component": nodeapi.BMC}}
+	}
+	is("at the start", false)
+	r.do(seat("remove"))
+	is("once it is taken out", true)
+	r.do(seat("reseat"))
+	is("back in", false)
+}
+
 // TakesPart runs how a node has the part of its link taken out and seated again, on a rig that has it in.
 func TakesPart(t *testing.T, start Rig) {
 	r := &rig{t, start}

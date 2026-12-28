@@ -87,9 +87,9 @@ No other package imports it.
 names each piece of its state. Parliament and tyto are each built with a release of roost, which may be two. A platform that has a
 key newer than tyto's passes `parliament check`, and the node that is to serve it does not start.
 
-- `platforms` takes its readers, `format/roostdir` for what a roost is and `platform`. So a roost is read here by the same rules
-  as by the nodes that serve from it, where their tyto has the same release of roost: parliament says where not. No other
-  package reads one: whoever reads a site file is given a function.
+- `platforms` takes its readers, `format/roostdir` for what a roost is and `platform`, with the name of the BMC. So a roost is
+  read here by the same rules as by the nodes that serve from it, where their tyto has the same release of roost: parliament
+  says where not. No other package reads one: whoever reads a site file is given a function.
 - `site`, `lab`, `platforms`, `reconcile` and `nodeapi/fake` take the form of the keys, `platform/statekey`, and spell none
   themselves: a key has one definition, and that is roost's.
 - Whatever goes by time takes `clock`, whose driven clock has the tests advance it.

@@ -297,3 +297,43 @@ func TestAPlatformWithoutAFeed(t *testing.T) {
 		}
 	}
 }
+
+// The part that is a machine's BMC is the one that tyto takes for it.
+func TestBMC(t *testing.T) {
+	wired := map[string]platform.Wiring{"bmc": {Flash: []string{"ctl*", "bios"}}}
+	rules := map[string]platform.FirmwareRule{"mcu.image": {RealisedBy: "controller-reset"},
+		"rom.image": {RealisedBy: "dc-cycle"}}
+	image := []string{"image"}
+	for name, c := range map[string]struct {
+		parts map[string]platform.Component
+		want  string
+	}{
+		"by its name": {map[string]platform.Component{"bmc": {Kind: "x"}, "b0": {Kind: "bmc"}}, "bmc"},
+		"by its kind": {map[string]platform.Component{"b0": {Kind: "bmc"}, "ctl0": {Kind: "mcu", Firmware: image}}, "b0"},
+		"by the image it holds": {map[string]platform.Component{"ctl0": {Kind: "mcu", Firmware: image},
+			"bios": {Kind: "rom", Firmware: image}}, "ctl0"},
+		"two of its kind": {map[string]platform.Component{"b0": {Kind: "bmc"}, "b1": {Kind: "bmc"}}, ""},
+		"another's image": {map[string]platform.Component{"far0": {Kind: "mcu", Firmware: image}}, ""},
+		"none":            {map[string]platform.Component{"bios": {Kind: "rom", Firmware: image}}, ""},
+	} {
+		if got := bmcOf(&platform.Hardware{Components: c.parts, Wiring: wired, FirmwareRules: rules}); got != c.want {
+			t.Errorf("%s it is %q, want %q", name, got, c.want)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(rackRoost)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "platforms", "tray", "hardware.yaml")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := strings.Replace(string(b), "\ncomponents:\n", "\ncomponents:\n  b0: {kind: bmc}\n", 1)
+	if err := os.WriteFile(file, []byte(with), 0o600); err != nil || with == string(b) {
+		t.Fatal(err, "or the platform has no components")
+	}
+	if s, err := read(dir, sited("k: {platform: tray}", aTray)); err != nil || s.Kinds["k"].BMC != "b0" {
+		t.Errorf("a kind has %+v, %v", s, err)
+	}
+}

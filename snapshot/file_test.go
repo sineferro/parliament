@@ -220,6 +220,13 @@ func TestARoostDoesNotMakeAnotherSite(t *testing.T) {
 	}
 	other := savedSite(t, file, "ac", 18)
 	for name, k := range other.Kinds {
+		k.BMC = "controller0"
+		other.Kinds[name] = k
+	}
+	if of(other) != one {
+		t.Error("a roost that names a machine's BMC makes it another site")
+	}
+	for name, k := range other.Kinds {
 		if k.Left.Feed {
 			k.SetExternal([]string{"feed-a", "feed-b"})
 			other.Kinds[name] = k

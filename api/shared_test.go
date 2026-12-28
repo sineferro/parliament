@@ -25,7 +25,8 @@ var (
 		"status: facts.feeds.*.drawn", "status: facts.feeds.*.capacity", "status: facts.feeds.*.over",
 		"status: facts.feeds.*.unread", "status: enclosures.*.state", "status: enclosures.*.incarnation",
 		"status: enclosures.*.seed", "status: enclosures.*.lastRead", "status: enclosures.*.share",
-		"status: enclosures.*.differs", "status: enclosures.*.newRun", "status: enclosures.*.failed", "status: halfRestored",
+		"status: enclosures.*.differs", "status: enclosures.*.newRun", "status: enclosures.*.failed",
+		"status: enclosures.*.bmcOut", "status: halfRestored",
 		"changes: changes.*.enclosure", "changes: changes.*.source", "*: enclosure", "*: enclosures", "*: heldBy",
 		"*: cause", "*: address", "*: errors",
 		// Of nodes that are told ahead of an instant, and read after a change.

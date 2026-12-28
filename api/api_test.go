@@ -987,19 +987,40 @@ func TestClocks(t *testing.T) {
 }
 
 func TestClocksLimit(t *testing.T) {
-	asked, over := make(chan struct{}), make(chan struct{})
-	r := newRig(t, func(r *rig) {
-		r.records[0].BMCs = []fleet.BMC{redfish(t, map[string]func() string{
-			"/redfish/v1/Managers": func() string { close(asked); <-over; return "" }})}
-	})
-	defer close(over)
-	answers := make(chan any)
-	go func() { _, v := r.call("GET", "/v0/controller/clocks", ""); answers <- v }()
-	<-asked
-	r.clock.Advance(clockLimit)
-	want := jsonOf(t, `{"enclosure": "a", "reason": "no-answer"}`)
-	if got := <-answers; !reflect.DeepEqual(child(got, "clocks").([]any)[0], want) {
-		t.Errorf("a BMC that hangs is %v", got)
+	for name, c := range map[string]struct {
+		hangs bool
+		want  string
+	}{
+		"its node says it is out": {false, `{"enclosure": "a", "controller": "bmc", "reason": "absent"}`},
+		"its node hangs too":      {true, `{"enclosure": "a", "reason": "no-answer"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked, node, over := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			r := newRig(t, func(r *rig) {
+				r.records[0].BMCs = []fleet.BMC{redfish(t, map[string]func() string{
+					"/redfish/v1/Managers": func() string { close(asked); <-over; return "" }})}
+				r.cfg.BMCClocks = func(ctx context.Context, enclosure string, _ bool) ([]nodeapi.ControllerClock, error) {
+					if enclosure != "a" {
+						return nil, nodeapi.ErrNoAnswer
+					}
+					if close(node); c.hangs {
+						<-ctx.Done()
+					}
+					return []nodeapi.ControllerClock{{Controller: "bmc", Reason: nodeapi.ClockAbsent}}, ctx.Err()
+				}
+			})
+			defer close(over)
+			answers := make(chan any)
+			go func() { _, v := r.call("GET", "/v0/controller/clocks", ""); answers <- v }()
+			<-asked
+			r.clock.Advance(clockLimit)
+			if <-node; c.hangs {
+				r.clock.Advance(clockLimit)
+			}
+			if got := <-answers; !reflect.DeepEqual(child(got, "clocks").([]any)[0], jsonOf(t, c.want)) {
+				t.Errorf("a BMC that hangs is %v, want %s", got, c.want)
+			}
+		})
 	}
 }
 

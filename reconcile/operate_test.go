@@ -491,3 +491,73 @@ func TestOperateLater(t *testing.T) {
 		})
 	})
 }
+
+// Whether a BMC is out shows in the status and in nothing else, by the part that it is, also after a restore and a new run.
+func TestABMCThatIsOut(t *testing.T) {
+	for part, kind := range map[string]string{nodeapi.BMC: "", "nv0": "nv0"} {
+		named := func(_ *rig, s *site.Site, a, b *fake.Config) {
+			seated(nil, nil, a, b)
+			tray := s.Kinds["tray"]
+			tray.BMC = kind
+			s.Kinds["tray"] = tray
+		}
+		run(t, named, func(r *rig) {
+			body := `{"component":"` + part + `"}`
+			is := func(when string, a bool) {
+				r.Helper()
+				r.passes(2)
+				all := r.k.State().Enclosures
+				if all["a"].BMCOut != a || all["b"].BMCOut || all["a"].State != Joined || all["a"].Differs != nil {
+					r.Errorf("%s a is %+v and b is %+v", when, all["a"], all["b"])
+				}
+			}
+			is("in", false)
+			r.give(to("machine-remove", body, "a"))
+			is("out", true)
+			told := r.events()
+			if slices.ContainsFunc(told, func(e string) bool { return strings.Contains(e, ".absent") }) ||
+				!slices.Contains(told, "operator a machine-remove=") {
+				r.Errorf("told %q", told)
+			}
+			shot, err := r.k.Snapshot(r.Context(), take, func() {})
+			if err != nil {
+				r.Fatal(err)
+			}
+			held, err := r.a.Snapshot(r.Context())
+			if err != nil {
+				r.Fatal(err)
+			}
+			r.give(to("machine-reseat", body, "a"))
+			is("back in", false)
+			r.want("told of that", r.told(), []string{"operator a machine-reseat="})
+
+			r.k.Hold()
+			if err := r.a.Restore(r.Context(), held); err != nil {
+				r.Fatal(err)
+			}
+			r.restore(shot.Saved)
+			is("restored", true)
+			r.a.DropChanges()
+			is("read whole", true)
+			r.a.Restart()
+			is("in the next run", false)
+		})
+	}
+}
+
+// A kind that goes by whether its BMC is out has the events of that, as of any other key that it names.
+func TestABMCThatTheSiteGoesBy(t *testing.T) {
+	key := absentKey(nodeapi.BMC)
+	run(t, func(_ *rig, s *site.Site, a, b *fake.Config) {
+		seated(nil, nil, a, b)
+		tray := s.Kinds["tray"]
+		tray.Load = key
+		s.Kinds["tray"] = tray
+	}, func(r *rig) {
+		r.give(to("machine-remove", `{"component":"bmc"}`, "a"))
+		r.passes(2)
+		if told := r.events(); !slices.Contains(told, "change a "+key+"=") {
+			r.Errorf("told %q", told)
+		}
+	})
+}

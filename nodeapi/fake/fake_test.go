@@ -538,6 +538,12 @@ func TestPart(t *testing.T) {
 	nodetest.TakesPart(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a", Link: "nv0"})
 }
 
+func TestBMC(t *testing.T) {
+	d := clock.NewDriven(epoch)
+	n := fake.New(d, fake.Config{Feed: "feed-a", Seats: true})
+	nodetest.TakesBMC(t, nodetest.Rig{Node: n, Pass: d.Advance, Feed: "feed-a"})
+}
+
 func TestCondition(t *testing.T) {
 	d := clock.NewDriven(epoch)
 	nodetest.TakesCondition(t, nodetest.Rig{Node: fake.New(d, tray()), Pass: d.Advance, Feed: "feed-a"}, "leak0")

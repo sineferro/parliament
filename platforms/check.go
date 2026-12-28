@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/sineferro/roost/platform"
+	"github.com/sineferro/roost/platform/answerer"
 	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/site"
@@ -29,6 +31,7 @@ func (c *check) add(key, format string, a ...any) {
 
 // kind puts in what k leaves out, and adds what of the rest the platform cannot have.
 func (c *check) kind(k *site.Kind) {
+	k.BMC = bmcOf(c.hw)
 	c.feed(k)
 	c.ports(k.Ports)
 	c.states("powered", k.Powered)
@@ -59,6 +62,34 @@ func (c *check) kind(k *site.Kind) {
 	}
 	c.components("leaks", k.Leaks)
 	c.components("flows", k.Flows)
+}
+
+// bmcOf is the component that is the BMC, "" where the hardware has none as a part. The rule is tyto's: that of its name, else
+// the only one of its kind, else the only one that holds its own image.
+func bmcOf(hw *platform.Hardware) string {
+	const bmc = string(answerer.BMC)
+	if _, is := hw.Components[bmc]; is {
+		return bmc
+	}
+	var ofKind, holds []string
+	for name, c := range hw.Components {
+		if c.Kind == bmc {
+			ofKind = append(ofKind, name)
+		}
+		flashed := slices.ContainsFunc(hw.Wiring[bmc].Flash, func(p string) bool { is, _ := path.Match(p, name); return is })
+		if flashed && slices.ContainsFunc(c.Firmware, func(firmware string) bool {
+			rule, _ := hw.FirmwareRule(name, firmware)
+			return rule.RealisedBy == "controller-reset"
+		}) {
+			holds = append(holds, name)
+		}
+	}
+	for _, parts := range [][]string{ofKind, holds} {
+		if len(parts) == 1 {
+			return parts[0]
+		}
+	}
+	return ""
 }
 
 // perst requires a choice that has both words.

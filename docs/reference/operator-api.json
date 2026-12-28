@@ -1534,6 +1534,10 @@
       },
       "Node": {
         "properties": {
+          "bmcOut": {
+            "description": "Whether its BMC is out of it, and answers nobody.",
+            "type": "boolean"
+          },
           "differs": {
             "description": "What is not as it should be.",
             "items": {

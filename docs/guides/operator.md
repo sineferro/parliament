@@ -579,8 +579,12 @@ curl -H "Authorization: Bearer $token" $api/v0/operator/graphql \
 ```
 
 **A BMC that is out**, by `machine-remove` with the component that is the BMC, answers nobody. Its node is there all the same: it
-stays `joined`, its computers run on, and the acts and reads of this section work, as they do not go by the BMC. Among
-[the BMCs' clocks](#the-bmcs-clocks) it is `absent`. `machine-reseat` puts it back in.
+stays `joined`, its computers run on, and the acts and reads of this section work, as they do not go by the BMC. The status has
+`bmcOut` for its enclosure, and among [the BMCs' clocks](#the-bmcs-clocks) it is `absent`. `machine-reseat` puts it back in, and
+`bmcOut` is gone. A restore has it as the snapshot had. No event says either, but for the `operator` of the act.
+
+The roost says which component is the BMC. Without `--roost`, or for a platform that it does not have, `bmcOut` is of the
+component `bmc`, and is not there where the BMC has another name.
 
 **A boot that hangs, and what the tool asked the BMC meanwhile**:
 

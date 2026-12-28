@@ -108,6 +108,14 @@ func TestPart(t *testing.T) {
 	nodetest.TakesPart(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a", Link: "card1"})
 }
 
+func TestBMC(t *testing.T) {
+	c, err := nodeapi.Dial(nodeapi.ServeNode(t, "levels", "--bundle", "b1"), nodeapi.NodeToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodetest.TakesBMC(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"})
+}
+
 func TestCondition(t *testing.T) {
 	realnode.Need(t)
 	t.Setenv(realnode.Roost, "../examples/rack/roost")

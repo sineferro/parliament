@@ -50,6 +50,7 @@ type Enclosure struct {
 	Differs     []Difference `json:"differs,omitempty" doc:"What is not as it should be."`
 	NewRun      bool         `json:"newRun,omitempty" doc:"Whether it began a run that nobody asked for or has accepted."`
 	Powered     bool         `json:"powered" doc:"Whether any of its ports is ready, without which its links are down."`
+	BMCOut      bool         `json:"bmcOut,omitempty" doc:"Whether its BMC is out of it, and answers nobody."`
 	Failed      []string     `json:"failed,omitempty" doc:"What went wrong in it that nobody has accepted, as the event has it."`
 }
 
@@ -97,6 +98,7 @@ func (k *Keeper) State() State {
 					e.Differs = append(e.Differs, Difference{key, n.textOf(key), t.text, errand.over(), long})
 				}
 			}
+			_, e.BMCOut = n.state[k.bmcOutKey(name)]
 			k.showShare(n, &e)
 			k.showAsides(n, &e)
 		}

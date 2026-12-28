@@ -291,8 +291,8 @@ names.
 - tyto does not say which members of `runValidity` went wrong, nor when. parliament knows the three above by name, and passes over
   any that is new.
 - A snapshot of a site is a file on parliament's own computer. A driver elsewhere can neither fetch it nor give it.
-- `powered` of an enclosure, and `failures` of a network that fails again for the same reason, are in the status and no change
-  tells of them.
+- `powered` and `bmcOut` of an enclosure, and `failures` of a network that fails again for the same reason, are in the status
+  and no change tells of them.
 - What is drawn from a feed or a bus, and by whom, and why a link is down that stays so, are in the status and the `site`, and no
   change tells of them.
 - Nothing follows from a feed or a bus from which more is drawn than it can give. It is told of as `over`, and that is all.

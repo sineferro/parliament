@@ -280,6 +280,12 @@ func (n *Node) train(component string) {
 func (n *Node) seat(component, act string) answer {
 	own, ok := n.cfg.Links[component]
 	switch {
+	case component == nodeapi.BMC && act == "machine-remove":
+		n.put(faultKey(component, statekey.FaultAbsent), nodeapi.Value{})
+		return done
+	case component == nodeapi.BMC && act == "machine-reseat":
+		n.remove(faultKey(component, statekey.FaultAbsent))
+		return done
 	case !ok:
 		return invalid
 	case act == "machine-remove":

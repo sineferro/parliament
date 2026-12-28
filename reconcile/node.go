@@ -203,8 +203,10 @@ func (k *Keeper) enroll(c Newcomer) *node {
 		state: map[string]nodeapi.Value{}, answeredAt: k.base.Now(),
 		errands: map[string]*errand{}, fed: map[string]string{}, alone: map[string]bool{}}
 	n.ctx, n.end = context.WithCancel(context.Background())
+	n.follows[k.bmcOutKey(c.Enclosure)], n.silent[k.bmcOutKey(c.Enclosure)] = true, true
 	for _, key := range k.keys[c.Enclosure] {
 		n.follows[key] = true
+		delete(n.silent, key)
 	}
 	for key, t := range k.wants[c.Enclosure] {
 		n.follows[key] = true
