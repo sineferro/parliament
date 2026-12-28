@@ -1135,6 +1135,50 @@ A machine runs at the wall's pace, and no snapshot saves it. So a site with one 
 virtual machine too, of which the site file does not know: it refuses the same over the API, and with another `clock.scale` a run
 is never `valid`.
 
+### A card with a computer of its own
+
+A BlueField is a network card with a computer on it, and what the server sends goes through that computer. In a site it is an
+enclosure [in the server](../reference/site-file.md#an-enclosure-in-another), with a BMC and a virtual machine of its own. The
+card is a program, [cuckoo](https://github.com/sineferro/cuckoo), with a socket for the server and two for the card's computer.
+[examples/dpu](../../examples/dpu/rack.yaml) has two servers, of which the first has such a card:
+
+```yaml
+enclosures:
+  "server-{1..2}": {kind: server, at: "r1/{1..2}", feeds: {from: [whip]}, vm: "vms/server-{1..2}.yaml"}
+  dpu-1: {kind: dpu, in: server-1, feeds: {from: [whip]}, vm: vms/dpu-1.yaml}
+```
+
+The two machines meet at the card's sockets, each in its own file of settings. `vms/server-1.yaml` has the first of these lines,
+and `vms/dpu-1.yaml` the others:
+
+```yaml
+slots: {1: {vfio-user: run/card-1}}
+
+architecture: aarch64
+slots: {1: {vfio-user: run/card-1.port}, 2: {vfio-user: run/card-1.server}}
+```
+
+Start the cards first, from `examples/dpu/vms`, with the card files of cuckoo's examples:
+
+```sh
+mkdir -p run
+cuckoo serve --card bluefield-3-dpu.yaml --flash run/flash-1 --socket run/card-1 --wire run/wire-1 --peer run/wire-2 &
+cuckoo serve --card connectx-7-ethernet.yaml --flash run/flash-2 --socket run/card-2 --wire run/wire-2 --peer run/wire-1 &
+```
+
+Put an image for x86-64 at `server-1/node-1/disk0.raw` and `server-2/node-1/disk0.raw`, and one for arm64 at
+`dpu-1/node-1/disk0.raw`. Then start the site, and power the servers on by their BMCs.
+
+- **Nothing passes until the card's computer passes it on**, as by a bridge of its two ports. [cuckoo's
+  guide](https://github.com/sineferro/cuckoo/blob/main/docs/guides/bluefield.md) has that, and the mode in which the server has
+  the port to itself.
+- **Each BMC powers its own computer.** A server that is switched off and on finds the card's computer as it was, and one whose
+  card's computer is off has no link.
+- **Both lose AC together here**, as both hang on the same feed. The site file says so, and nothing else does.
+- **The BMC of the card does not know the card's mode.** What it shows of a mode is its platform's, and cuckoo has its own.
+- **It needs v0.15.0 of tyto and v0.4.0 of cuckoo.** On a computer that is not Arm, the card's computer runs without KVM: its
+  first boot takes about half a minute, and it may keep as many processors busy as it has.
+
 ## Provisioning by network
 
 Software that installs servers over the network can install the virtual machines of a site:

@@ -33,12 +33,8 @@ jobs:
   real-nodes:
     runs-on: ubuntu-26.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        # the lowest that works, as the README says it, and the one in the images where that is another
-        tyto: [v0.13.0, v0.14.0]
     env:
+      TYTO: v0.15.0 # the one in the images
       PARLIAMENT_TYTO: ${{ github.workspace }}/bin/tyto
       PARLIAMENT_ROOST: ${{ github.workspace }}/tyto/testing/roost
     steps:
@@ -56,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: sineferro/tyto
-          ref: ${{ matrix.tyto }}
+          ref: ${{ env.TYTO }}
           path: tyto
       - run: go build -C tyto -o ../bin/tyto .
       - run: make -C parliament real

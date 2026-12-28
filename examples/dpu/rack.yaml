@@ -1,0 +1,17 @@
+# Two servers with a network card each, joined by a cable. That of server-1 is a BlueField, which has a computer of its own: the
+# enclosure dpu-1, with a BMC and a virtual machine like the server's.
+#
+# It needs Linux, a QEMU for x86-64 and one for Arm on the path of programs, a tyto that has Arm computers, the roost testing/roost of
+# its source, and cuckoo, which is the cards and is started first. docs/guides/operator.md goes through it, with the releases.
+apiVersion: parliament/v0
+kind: Site
+places:
+  r1: {kind: rack}
+kinds:
+  server: {platform: host, bundle: b1, powered: {host.power: "on"}}
+  dpu: {platform: card, bundle: b1}
+feeds:
+  whip: {at: r1}
+enclosures:
+  "server-{1..2}": {kind: server, at: "r1/{1..2}", feeds: {from: [whip]}, vm: "vms/server-{1..2}.yaml"}
+  dpu-1: {kind: dpu, in: server-1, feeds: {from: [whip]}, vm: vms/dpu-1.yaml}

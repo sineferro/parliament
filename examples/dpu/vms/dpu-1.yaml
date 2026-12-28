@@ -1,0 +1,7 @@
+qemu: qemu-system-aarch64
+architecture: aarch64
+directory: dpu-1
+network: {}
+slots:
+  1: {vfio-user: run/card-1.port}   # the function at the cable
+  2: {vfio-user: run/card-1.server} # the function at the server

@@ -54,8 +54,7 @@ func TestReleaseBinary(t *testing.T) {
 	}
 }
 
-// Whatever says which tyto to fetch says the one that the images have. The README has the lowest that works, and CI runs the real
-// nodes on both.
+// Whatever says which tyto to fetch says the one that the images have, and the README asks for no older one, as none is tested.
 func TestOneTyto(t *testing.T) {
 	read := func(file string) string {
 		text, err := os.ReadFile(file)
@@ -72,10 +71,8 @@ func TestOneTyto(t *testing.T) {
 		return found[1]
 	}
 	newest := find("images/Dockerfile", `(?m)^ARG TYTO=(v\S+)$`)
-	lowest := find("README.md", `needs tyto (v[0-9.]+[0-9]) or later`)
-	both := slices.Compact([]string{lowest, newest})
-	if ran := find(".github/workflows/unit.yml", `(?m)^ +tyto: \[(.*)\]$`); ran != strings.Join(both, ", ") {
-		t.Errorf("CI runs real nodes of tyto %s, and not of %s", ran, strings.Join(both, " and "))
+	if ran := find(".github/workflows/unit.yml", `(?m)^ +TYTO: (v\S+)`); ran != newest {
+		t.Errorf("CI runs real nodes of tyto %s, and the images have %s", ran, newest)
 	}
 	named := regexp.MustCompile(`tyto(?:@|/blob/|/tree/|\.git#| )(v[0-9]+\.[0-9]+\.[0-9]+)|--branch (v[0-9.]+[0-9]) \S+/tyto\b`)
 	places := 0
@@ -91,7 +88,7 @@ func TestOneTyto(t *testing.T) {
 		}
 		for _, found := range named.FindAllStringSubmatch(read(file), -1) {
 			version := found[1] + found[2]
-			if places++; version != newest && (file != "README.md" || version != lowest) {
+			if places++; version != newest {
 				t.Errorf("%s has tyto %s, and the images %s", file, version, newest)
 			}
 		}

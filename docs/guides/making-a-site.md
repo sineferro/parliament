@@ -10,7 +10,7 @@ change.
 You need Go 1.27, git, curl and jq, on Linux, macOS or a BSD. In an empty directory:
 
 ```sh
-GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.14.0
+GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.15.0
 GOBIN=$PWD/bin go install github.com/sineferro/flightpath@v0.2.0
 git clone --depth 1 https://github.com/sineferro/parliament && go build -C parliament -o ../bin/ .
 cp -r parliament/examples/rack/roost roost

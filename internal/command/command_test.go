@@ -118,6 +118,7 @@ func TestRun(t *testing.T) {
 		{"no site", []string{"check", filepath.Join(dir, "none")}, 2, "", "no such file"},
 		{"no argument", []string{"check"}, 2, "", "accepts 1 arg"},
 		{"a rack with VMs", []string{"check", "examples/vm-rack/rack.yaml"}, 0, "2 enclosures, 0 links\n", ""},
+		{"a card with a computer", []string{"check", "examples/dpu/rack.yaml"}, 0, "3 enclosures, 0 links\n", ""},
 		{"no such command", []string{"rule"}, 2, "", "unknown command"},
 		{"no such command of a group", []string{"lab", "nosuch"}, 2, "", "unknown command"},
 		{"no such help", []string{"help", "nosuch"}, 2, "", "there is no command"},
