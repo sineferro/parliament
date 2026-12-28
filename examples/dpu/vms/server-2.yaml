@@ -1,0 +1,5 @@
+qemu: qemu-system-x86_64
+directory: server-2
+network: {}
+slots:
+  1: {vfio-user: run/card-2}
