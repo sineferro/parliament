@@ -1893,7 +1893,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "By enclosure, the one that it sits in, which holds that.",
+            "description": "By enclosure, the one that holds that: what it sits in, or its card.",
             "type": "object"
           },
           "reason": {
@@ -4530,7 +4530,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, and changes it by the act on itself. `heldBy` has which holds it.\n- `site-holds`: The site does that itself, and no node was told. `enclosures` has the call to use."
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `site-holds`: The site does that itself, and no node was told. `enclosures` has the call to use."
           },
           "413": {
             "content": {
@@ -4547,7 +4547,7 @@
                 }
               }
             },
-            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 1048576 bytes."
           },
           "503": {
             "content": {
@@ -4571,7 +4571,7 @@
         "tags": [
           "Acts of the nodes"
         ],
-        "x-max-body-bytes": 65536
+        "x-max-body-bytes": 1048576
       }
     },
     "/v0/restore": {
@@ -4830,7 +4830,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, and changes it by the act on itself. `heldBy` has which holds it.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
           },
           "413": {
             "content": {

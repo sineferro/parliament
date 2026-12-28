@@ -287,8 +287,9 @@ never fewer than 100000 nor more than 2000000. A kept event takes about 200 byte
 and the process may take three times that while the log fills.
 
 **A `change` event is only of a key that the site goes by**: one that the kind of the enclosure names in `powered`, `load`,
-`delivers` or `share`, or that of its feed, of a port with a link or of a leak detector. Who waits for another, as one for the
-health of a part, waits for ever. `GET operator/machine-changes?enclosure=NAME&after=SEQ` has every key of a node.
+`delivers` or `share`, or that of its feed, of a port with a link, of a leak detector, or of a number of a card that sits in a
+server, at both. Who waits for another, as one for the health of a part, waits for ever.
+`GET operator/machine-changes?enclosure=NAME&after=SEQ` has every key of a node.
 
 An act that waits is done later than was asked where a change of the scale leaves less than the lead until its instant, or takes
 longer than that. All nodes do it at the first instant that they can meet then. That is the instant of the fact, and the act is
@@ -493,6 +494,31 @@ curl -H "Authorization: Bearer $token" $api/v0/schedule/add -d '{"act": "operato
     "body": {"component": "bmc", "firmware": "image", "slot": "active", "version": "9.9"}}}'
 ```
 
+**Other numbers for the hardware that is in**, as a serial number or a MAC address. `machine-identity-read` lists what can be
+changed, and `machine-identity` changes what its body names, all of it or nothing. Faults, power and firmware stay, unlike with
+`machine-replace`, which puts another part in. What the read gives can be edited and given back:
+
+```
+curl -H "Authorization: Bearer $token" "$api/v0/operator/machine-identity-read?enclosure=tray-1"
+curl -H "Authorization: Bearer $token" $api/v0/operator/machine-identity \
+  -d '{"enclosures": ["tray-1"], "body": {"parts": {"nic1": {"serial": "NIC-0007", "mac.P1": "02:00:5E:00:40:01"}}}}'
+```
+
+**The numbers of now as those of the start**, once they are set up. Until the first boot of a computer of the node they are that
+by themselves, and after it, or after another baseline, the act is refused as `baseline-frozen` unless its body is
+`{"again": true}`. Each node has a baseline of its own, a card and the server that it sits in too:
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/operator/machine-baseline -d '{"enclosures": ["tray-1", "tray-2"]}'
+```
+
+An older tyto has neither act. It is then `no-act`, with the enclosures whose nodes lack it, and no node does it. The read is
+`no-route`.
+
+**A BMC that is out**, by `machine-remove` with the component that is the BMC, answers nobody. Its node is there all the same: it
+stays `joined`, its computers run on, and the acts and reads of this section work, as they do not go by the BMC. Among
+[the BMCs' clocks](#the-bmcs-clocks) it is `no-answer`. `machine-reseat` puts it back in.
+
 **A boot that hangs, and what the tool asked the BMC meanwhile**:
 
 ```
@@ -574,6 +600,13 @@ The part of a server that such an enclosure [is](../reference/site-file.md#the-c
 curl -H "Authorization: Bearer $token" $api/v0/operator/machine-replace \
   -d '{"enclosures": ["dpu-1"], "body": {"component": "board", "serial": "CARD-0002"}}'
 ```
+
+So are the numbers of that part. A `machine-identity` at the server is `held-by-another` where it would change one that the card
+says, by the part or by the path of a resource that shows it, and then changes no other number either. A number that it gives as
+it is does no harm, so what `machine-identity-read` gave can be given back whole. The MAC addresses and GUIDs of a part move
+together, so the card holds all of them if it says one. At the card the act is done, and the server's node is given the same as a
+change of numbers: a fault that it has of the part stays. Which path shows which number the server's node says. One that it does
+not say is not refused, and is put right.
 
 As long as `perst` is `unknown`, or the card has shown no serial number, nobody holds it, and the act is done. What the node then
 has is put right once that is known.

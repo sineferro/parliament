@@ -72,6 +72,12 @@ var anAct = refuses(map[int][]string{
 // aMove is what one that can move a plug is refused with.
 var aMove = append(refuses(map[int][]string{http.StatusConflict: {"conflict"}}, nil), anAct...)
 
+// maxOperated is the most of a body that hands an act on: what tyto takes of the numbers of a large machine.
+const maxOperated = 1 << 20
+
+const heldByAnother = "What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it " +
+	"sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told."
+
 const anActAnswers = "\n\nIt is done at once, and answered then. It is carried through although the client goes away. " +
 	"`schedule/add` has it done at an instant."
 
@@ -253,15 +259,14 @@ func (s *server) calls() []operator.Call {
 				"site: the enclosures are in the body, as all names are. So the rule for the name of an act holds here too, " +
 				"and in a schedule it is `operator-machine-button` for `operator/machine-button`. Its answer is lost there.",
 			Example: `{"enclosures": ["tray-1"], "body": {"phase": "apply"}}`,
+			Size:    maxOperated,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid", "no-act"},
 				http.StatusConflict:           {"site-holds", "held-by-another", snapshot.HalfRestored},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
-				"site-holds": "The site does that itself, and no node was told. `enclosures` has the call to use.",
-				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power, or a card holds it " +
-					"at what it sits in, and changes it by the act on itself. " +
-					"`heldBy` has which holds it.",
+				"site-holds":      "The site does that itself, and no node was told. `enclosures` has the call to use.",
+				"held-by-another": heldByAnother,
 			}),
 			Do: operator.Act(s.operate, s.operateLater),
 		},
@@ -363,10 +368,8 @@ func (s *server) calls() []operator.Call {
 			}, map[string]string{
 				"no-act": "There is no such act, it is none that can wait, or the tyto of the nodes of `enclosures` does not " +
 					"have it.",
-				"site-holds": "The site does that itself. `enclosures` has the call to use.",
-				"held-by-another": "What an enclosure sits in holds that, and changes it by its own power, or a card holds it " +
-					"at what it sits in, and changes it by the act on itself. " +
-					"`heldBy` has which holds it.",
+				"site-holds":      "The site does that itself. `enclosures` has the call to use.",
+				"held-by-another": heldByAnother,
 			}),
 			Do: operator.Schedules(s.Timing.Now),
 		},
