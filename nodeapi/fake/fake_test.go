@@ -65,6 +65,32 @@ func TestReplacement(t *testing.T) {
 	}
 }
 
+func TestNumbers(t *testing.T) {
+	cfg := tray()
+	cfg.Links["card"], cfg.Seats = 2, true
+	cfg.Numbers = map[string]string{"q:card.serial": "C-1", "q:card.part-number": "M-1", "q:card.mac.P1": "02:00:5E:00:20:01",
+		"q:card.guid.P1": "02005e0300002001"}
+	cfg.Shows = map[string]string{"/redfish/v1/Card#/SerialNumber": "q:card.serial"}
+	d := clock.NewDriven(epoch)
+	nodetest.TakesNumbers(t, nodetest.Rig{Node: fake.New(d, cfg), Pass: d.Advance, Feed: "feed-a"}, "card", "P1",
+		"/redfish/v1/Card")
+}
+
+// A tyto of before knows none of it.
+func TestAnOldNodeHasNoNumbers(t *testing.T) {
+	cfg := tray()
+	cfg.Old = true
+	n := start(t, cfg)
+	for _, name := range []string{"machine-identity", "machine-baseline"} {
+		if err := n.Do(t.Context(), act(name, map[string]any{})); !errors.Is(err, nodeapi.ErrNoAct) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if _, err := n.Read(t.Context(), "machine-identity-read", ""); !errors.Is(err, nodeapi.ErrNoAct) {
+		t.Errorf("the read = %v", err)
+	}
+}
+
 // A GUID that was never made from the address has nothing to follow, and is another for each part.
 func TestAGUIDOfItsOwnFollowsNoAddress(t *testing.T) {
 	cfg := tray()

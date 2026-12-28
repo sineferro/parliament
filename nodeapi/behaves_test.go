@@ -55,6 +55,17 @@ func TestReplacement(t *testing.T) {
 	nodetest.TakesReplacement(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Card, nodetest.CardPort)
 }
 
+func TestNumbers(t *testing.T) {
+	_, roost := realnode.Need(t)
+	t.Setenv(realnode.Roost, nodetest.CardRoost(t, roost))
+	c, err := nodeapi.Dial(nodeapi.ServeNode(t, nodetest.CardPlatform, "--bundle", "b1"), nodeapi.NodeToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodetest.TakesNumbers(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Card, nodetest.CardPort,
+		nodetest.CardAt)
+}
+
 func TestAGUIDFollowsItsAddress(t *testing.T) {
 	c, err := nodeapi.Dial(nodeapi.ServeNode(t, nodetest.CardPlatform, "--bundle", "b1"), nodeapi.NodeToken)
 	if err != nil {

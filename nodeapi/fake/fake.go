@@ -73,6 +73,8 @@ type Config struct {
 	Input     string            // the signal that takes a value from outside, held at i:<signal> once given, "" for none
 	Choice    string            // the choice of a part, as slot.perst, asserted or released at <choice>.active, "" for none
 	Numbers   map[string]string // by key, as q:card.serial, what tells its parts apart. One with a serial number can be replaced
+	Shows     map[string]string // by the place in Redfish, as /redfish/v1/Card#/SerialNumber, which of Numbers it shows
+	Old       bool              // it is of a tyto that can neither change its numbers nor take a baseline
 	Guest     bool              // it runs a guest, so it refuses every change of its clock's scale
 	Bare      bool              // it models no machine to take a snapshot of
 	Seats     bool              // the parts of its links can be taken out, and <component>.link-set is what each is set to
@@ -106,6 +108,10 @@ type process struct {
 	seq     uint64
 	dropped uint64 // the last change that history no longer holds
 	history []nodeapi.Change
+
+	first   map[string]string // the numbers that its parts count as having started with
+	renewed map[string]bool   // the parts that came in place of those
+	frozen  bool              // first is no longer set up
 
 	stalls   int       // the updates that Stall has it stall
 	refuses  string    // the word with which it refuses a snapshot, "" for none
@@ -151,6 +157,7 @@ func (n *Node) start() {
 	if n.cfg.Choice != "" {
 		n.state[n.cfg.Choice+"."+statekey.Active] = nodeapi.Value{Text: Choices[0]}
 	}
+	n.first, n.renewed = maps.Clone(n.cfg.Numbers), map[string]bool{}
 	for key, text := range n.cfg.Numbers {
 		n.state[key] = nodeapi.Value{Text: text}
 	}
@@ -353,7 +360,7 @@ func (n *Node) do(ctx context.Context, a nodeapi.Act) (body string, err error) {
 }
 
 // answering is the acts whose answer has a body.
-var answering = []string{Stall, "clock-advance", "clock-scale"}
+var answering = []string{Stall, "clock-advance", "clock-scale", "machine-identity"}
 
 func (n *Node) Answers(ctx context.Context, act string) (bool, error) {
 	return call(ctx, n, func() (bool, error) {
@@ -371,11 +378,19 @@ func (n *Node) Refuse(err error) {
 	n.unread = err
 }
 
-// Read gives an object of what was asked for, for any id in reads.
+// Read gives what the numbers are and where they show, and for any other id in reads an object of what was asked for.
 func (n *Node) Read(ctx context.Context, id, query string) (jsonv1.RawMessage, error) {
 	return call(ctx, n, func() (jsonv1.RawMessage, error) {
 		if n.unread != nil {
 			return nil, n.unread
+		}
+		if !n.cfg.Old {
+			switch id {
+			case "machine-identity-read":
+				return json.Marshal(n.numbers())
+			case "machine-presentation":
+				return json.Marshal(n.places())
+			}
 		}
 		if !slices.Contains(reads, id) {
 			return nil, nodeapi.ErrNoAct

@@ -17,6 +17,10 @@ type saved struct {
 	Now   time.Time                `json:"now"`
 	State map[string]nodeapi.Value `json:"state"`
 	Store string                   `json:"store"`
+
+	First   map[string]string `json:"first"`
+	Renewed map[string]bool   `json:"renewed"`
+	Frozen  bool              `json:"frozen"`
 }
 
 // Store gives the node's controllers something to hold apart from the machine, which no change of the machine shows.
@@ -44,7 +48,7 @@ func (n *Node) Snapshot(ctx context.Context) (json.RawMessage, error) {
 }
 
 func (n *Node) saved() (json.RawMessage, error) {
-	return json.Marshal(saved{n.now(), n.state, n.store})
+	return json.Marshal(saved{n.now(), n.state, n.store, n.first, n.renewed, n.frozen})
 }
 
 // RefuseSnapshots has the node refuse one as one that runs a computer as a process does, with a word, "" to end that.
@@ -108,4 +112,5 @@ func (n *Node) restore(s saved) {
 		n.write(k, s.State[k])
 	}
 	n.store = s.Store
+	n.first, n.renewed, n.frozen = s.First, s.Renewed, s.Frozen
 }

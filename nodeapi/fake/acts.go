@@ -166,6 +166,14 @@ func (n *Node) act(a nodeapi.Act) (func() answer, answer) {
 		}, n.choose)
 	case "machine-replace":
 		return shaped(a, func(b replaceBody) bool { return b.Component != "" && b.Serial != "" }, n.replace)
+	case "machine-identity", "machine-baseline":
+		if n.cfg.Old {
+			return nil, noSuchAct
+		}
+		if a.Name == "machine-baseline" {
+			return shaped(a, func(baselineBody) bool { return true }, n.baseline)
+		}
+		return shaped(a, numbersBody.shaped, n.renumber)
 	case Level:
 		return shaped(a, func(b levelBody) bool { return b.Bundle != "" }, func(levelBody) answer { n.newLife(); return done })
 	case "clock-advance":
@@ -214,6 +222,7 @@ func (n *Node) button(b computerBody) answer {
 		n.put(HostPower, nodeapi.Value{Text: "off"})
 		n.put(NodePower, nodeapi.Value{Text: "standby"})
 	default:
+		n.frozen = true
 		n.put(NodePower, nodeapi.Value{Text: "main"})
 		n.put(HostPower, nodeapi.Value{Text: "on"})
 	}
@@ -283,11 +292,11 @@ func (n *Node) seat(component, act string) answer {
 // port that is made from its MAC address follows one that is stated.
 func (n *Node) replace(b replaceBody) answer {
 	serial := statekey.Serial(b.Component).String()
-	first, is := n.cfg.Numbers[serial]
+	first, is := n.first[serial]
 	stated := map[string]string{}
 	for name, text := range b.Identity {
 		key := statekey.Quantity(b.Component + "." + name)
-		if _, has := n.cfg.Numbers[key.String()]; !has || !number(key, text) {
+		if _, has := n.first[key.String()]; !has || !number(key, text) {
 			return invalid
 		}
 		stated[key.String()] = text
@@ -295,7 +304,7 @@ func (n *Node) replace(b replaceBody) answer {
 	if !is {
 		return invalid
 	}
-	for _, key := range slices.Sorted(maps.Keys(n.cfg.Numbers)) {
+	for _, key := range slices.Sorted(maps.Keys(n.first)) {
 		part, kind, port := statekey.Key(key).Identity()
 		text, has := stated[key]
 		if part != b.Component || kind == statekey.PartNumberKind && !has && b.Serial != first {
@@ -305,11 +314,11 @@ func (n *Node) replace(b replaceBody) answer {
 		case kind == statekey.SerialKind:
 			text = b.Serial
 		case !has && b.Serial == first:
-			text = n.cfg.Numbers[key]
+			text = n.first[key]
 		case !has:
-			text = b.Serial + " in place of " + n.cfg.Numbers[key]
+			text = b.Serial + " in place of " + n.first[key]
 			if kind == statekey.PortGUIDKind {
-				text = cmp.Or(n.madeFrom(key, statekey.MAC(part, port), stated), text)
+				text = cmp.Or(madeFrom(n.first, key, statekey.MAC(part, port), stated), text)
 			}
 		}
 		n.put(key, nodeapi.Value{Text: text})
@@ -319,14 +328,15 @@ func (n *Node) replace(b replaceBody) answer {
 	if own, linked := n.cfg.Links[b.Component]; linked {
 		n.setLink(b.Component, own)
 	}
+	n.renewed[b.Component] = b.Serial != first
 	n.seq++ // tyto counts one more than it lists
 	return done
 }
 
-// madeFrom is the GUID of a new part's port that follows the MAC address stated for it, "" where none is or the GUID of the start
-// was not made from its own.
-func (n *Node) madeFrom(guid string, mac statekey.Key, stated map[string]string) string {
-	like, was, is := identity.Digits(n.cfg.Numbers[guid]), n.cfg.Numbers[mac.String()], identity.Digits(stated[mac.String()])
+// madeFrom is the GUID of a part's port that follows the MAC address stated for it, "" where none is or the GUID that it had was
+// not made from its own.
+func madeFrom(had map[string]string, guid string, mac statekey.Key, stated map[string]string) string {
+	like, was, is := identity.Digits(had[guid]), had[mac.String()], identity.Digits(stated[mac.String()])
 	a, ok := identity.CardAddressIn(is, is)
 	if !ok || !slices.Contains(identity.GUIDsOf(was), like) {
 		return ""
