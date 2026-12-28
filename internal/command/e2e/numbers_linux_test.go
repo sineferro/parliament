@@ -154,7 +154,7 @@ func TestTheNumbersOfARealCard(t *testing.T) {
 // A BMC that is out answers nothing, and all the rest of its machine goes on.
 func TestARealBMCThatIsOut(t *testing.T) {
 	a, stop := launchNumbered(t)
-	const answers, none = "no-clock", "no-answer" // the platform's BMC shows no date
+	const answers, none = "no-clock", "absent" // the platform's BMC shows no date
 	clock := func() (reason string) {
 		t.Helper()
 		var all struct{ Clocks []shown }

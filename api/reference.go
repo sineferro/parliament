@@ -114,7 +114,7 @@ var words = map[string][]string{
 	"Snapshotted.doubts":     whys,
 	"Status.whyBefore":       whys,
 	"Enclosure.unknown":      {"bmcs", "ipmi", "login", "macs"},
-	"ControllerClock.reason": {notJoined, noAnswer, noClock, reconcile.NoReadToken, reconcile.ReadTokenRefused},
+	"ControllerClock.reason": {notJoined, absent, noAnswer, noClock, reconcile.NoReadToken, reconcile.ReadTokenRefused},
 	"Reason.cause": {"address-in-use", "address-not-here", "not-permitted", "cannot-listen", "cannot-run", "exited",
 		"not-ready", "no-record"},
 }

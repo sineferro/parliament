@@ -580,7 +580,7 @@ curl -H "Authorization: Bearer $token" $api/v0/operator/graphql \
 
 **A BMC that is out**, by `machine-remove` with the component that is the BMC, answers nobody. Its node is there all the same: it
 stays `joined`, its computers run on, and the acts and reads of this section work, as they do not go by the BMC. Among
-[the BMCs' clocks](#the-bmcs-clocks) it is `no-answer`. `machine-reseat` puts it back in.
+[the BMCs' clocks](#the-bmcs-clocks) it is `absent`. `machine-reseat` puts it back in.
 
 **A boot that hangs, and what the tool asked the BMC meanwhile**:
 
@@ -1175,9 +1175,16 @@ The BMC of an attached node may be out of parliament's reach, so that node is as
 operator API. It gives them under its own names for them, to the nanosecond, whether or not the BMC has power or shows a date by
 Redfish. So the same platform may show a clock when attached and none when started here.
 
-One that cannot be read has a `reason` in place of both: `not-joined`; `no-answer` within 5 s, as from a BMC without power; or
-`no-clock` where it answered, and not with a date. An attached node that refuses or has no clock to give is `no-clock`, and one
-whose answer is not as its API has it is `no-answer`.
+One that cannot be read has a `reason` in place of both, and no time:
+
+| `reason` | |
+|---|---|
+| `not-joined` | The enclosure's node is not there |
+| `absent` | The BMC [is out](#acts-of-the-nodes). An attached node says it of its other controllers too |
+| `no-answer` | None came within 5 s, as from a BMC without power, or that of an attached node is not as its API has it |
+| `no-clock` | It answered, and not with a date. Or an attached node refuses, or has no clock to give, as for a BMC that is in and runs firmware of its own |
+
+Where the BMC of a node that parliament started gives no answer, the node is asked whether it is out, and has 5 s more for that.
 
 ## Hosts that are virtual machines
 

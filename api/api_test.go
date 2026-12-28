@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -1026,6 +1027,52 @@ func TestClocksFollowNoRedirect(t *testing.T) {
 		if reason := child(got, "clocks").([]any)[0].(map[string]any)["reason"]; reason != "no-clock" {
 			t.Errorf("a BMC that answers with %s is %v", name, got)
 		}
+	}
+}
+
+// A BMC that is out is absent whoever started its node, and has no time. Only a node whose BMC gave no answer is asked.
+func TestClocksOfOneThatIsOut(t *testing.T) {
+	out := []nodeapi.ControllerClock{{Controller: "bmc", Reason: nodeapi.ClockAbsent}}
+	in := []nodeapi.ControllerClock{{Controller: "bmc", Now: epoch}}
+	const absent = `[{"enclosure": "a", "controller": "bmc", "reason": "absent"}]`
+	const noAnswer, noClock = `[{"enclosure": "a", "reason": "no-answer"}]`, `[{"enclosure": "a", "reason": "no-clock"}]`
+	for name, c := range map[string]struct {
+		attached, answers bool
+		clocks            []nodeapi.ControllerClock
+		err               error
+		asked             bool
+		want              string
+	}{
+		"attached": {attached: true, clocks: out, asked: true, want: absent},
+		"attached, for a reason that is new": {attached: true, asked: true,
+			clocks: []nodeapi.ControllerClock{{Controller: "bmc", Reason: "new"}},
+			want:   `[{"enclosure": "a", "controller": "bmc", "reason": "no-clock"}]`},
+		"started":                       {clocks: out, asked: true, want: absent},
+		"started, and in without power": {clocks: in, asked: true, want: noAnswer},
+		"started, with another that is out": {asked: true, want: noAnswer,
+			clocks: []nodeapi.ControllerClock{{Controller: "far", Reason: nodeapi.ClockAbsent}}},
+		"started, and the node gives none": {err: nodeapi.ErrNoAnswer, asked: true, want: noAnswer},
+		"started, and the BMC answers":     {answers: true, clocks: out, want: noClock},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked atomic.Bool
+			r := newRig(t, func(r *rig) {
+				r.records[0].Attached = c.attached
+				r.records[0].BMCs = []fleet.BMC{{Redfish: "127.0.0.1:1"}}
+				if c.answers {
+					r.records[0].BMCs = []fleet.BMC{redfish(t, map[string]func() string{})}
+				}
+				r.records = r.records[:1]
+				r.cfg.BMCClocks = func(context.Context, string, bool) ([]nodeapi.ControllerClock, error) {
+					asked.Store(true)
+					return c.clocks, c.err
+				}
+			})
+			_, got := r.call("GET", "/v0/controller/clocks", "")
+			if !reflect.DeepEqual(child(got, "clocks"), jsonOf(t, c.want)) || asked.Load() != c.asked {
+				t.Errorf("it is %v, and the node was asked: %v; want %s", got, asked.Load(), c.want)
+			}
+		})
 	}
 }
 

@@ -111,6 +111,9 @@ func TestClientReads(t *testing.T) {
 				{Seq: 44, At: fiveOn, Key: "c", Gone: true}}}},
 		{"controller-clocks", "GET /admin/v1/controller/clocks", `[{"controller":"bmc",` + now + `,"new":1}]`,
 			[]ControllerClock{{Controller: "bmc", Now: noon}}},
+		{"controller-clocks", "GET /admin/v1/controller/clocks", `[{"controller":"bmc","reason":"absent"},` +
+			`{"controller":"far",` + now + `,"reason":"absent"}]`,
+			[]ControllerClock{{Controller: "bmc", Reason: ClockAbsent}, {Controller: "far", Reason: ClockAbsent}}},
 		{"schedule", "GET /admin/v1/schedule", `{` + now + `,"dropped":0,"entries":[
 			{"id":1,"act":"machine-link","body":{},"due":"2026-03-04T12:00:00.123456789Z","state":"failed",
 			 "at":"2026-03-04T12:00:05.123456789Z","status":409,"reason":"absent"},

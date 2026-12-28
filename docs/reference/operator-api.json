@@ -480,6 +480,7 @@
             "description": "Why it [cannot be read](../guides/operator.md#the-bmcs-clocks).",
             "enum": [
               "not-joined",
+              "absent",
               "no-answer",
               "no-clock",
               "no-read-token",

@@ -53,7 +53,7 @@ type Config struct {
 	Plan       *site.Site // what the site's file says, which no act changes
 	Records    func() []fleet.Record
 	// BMCClocks asks the node of an enclosure for its controllers' clocks, for a reader as ReadAsReader does. It is for one
-	// that is attached.
+	// that is attached, and for whether a BMC that does not answer is out.
 	BMCClocks func(ctx context.Context, enclosure string, reader bool) ([]nodeapi.ControllerClock, error)
 	// Start has the node of an enclosure of the site run, and does nothing to one that does. Its errors are fleet's.
 	Start func(ctx context.Context, enclosure string) error

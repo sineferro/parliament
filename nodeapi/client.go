@@ -158,8 +158,9 @@ type (
 		Gone     bool       `json:"gone"`
 	}
 	controllerClockWire struct {
-		Controller *string    `json:"controller"`
-		Now        *time.Time `json:"now"`
+		Controller *string   `json:"controller"`
+		Now        time.Time `json:"now"`
+		Reason     string    `json:"reason"`
 	}
 	scheduleWire struct {
 		Entries []entryWire `json:"entries"`
@@ -266,13 +267,14 @@ func (c *Client) Changes(ctx context.Context, after uint64) (Changes, error) {
 	return out, nil
 }
 
-// ControllerClocks is the date that each controller shows. A node that has none to give refuses, or gives none.
+// ControllerClocks is the date that each controller shows, or why it shows none. A node that has none to give refuses, or gives
+// an empty list.
 func (c *Client) ControllerClocks(ctx context.Context) ([]ControllerClock, error) {
 	var w []controllerClockWire
 	if err := c.call(ctx, getControllerClocks, "", nil, &w); err != nil {
 		return nil, err
 	}
-	return clocksOf(w), nil
+	return clocksOf(w)
 }
 
 // ControllerClocksAsReader is ControllerClocks as ReadAsReader reads them.
@@ -287,14 +289,20 @@ func (c *Client) ControllerClocksAsReader(ctx context.Context) ([]ControllerCloc
 	}); err != nil {
 		return nil, err
 	}
-	return clocksOf(w), nil
+	return clocksOf(w)
 }
 
-func clocksOf(w []controllerClockWire) (out []ControllerClock) {
+func clocksOf(w []controllerClockWire) (out []ControllerClock, err error) {
 	for _, v := range w {
-		out = append(out, ControllerClock{Controller: *v.Controller, Now: *v.Now})
+		switch {
+		case v.Reason != "":
+			v.Now = time.Time{}
+		case v.Now.IsZero():
+			return nil, errNotAPI
+		}
+		out = append(out, ControllerClock{Controller: *v.Controller, Now: v.Now, Reason: v.Reason})
 	}
-	return out
+	return out, nil
 }
 
 // Do has the node do an act now. One that the node's API does not have is ErrNoAct.

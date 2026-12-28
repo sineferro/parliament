@@ -138,11 +138,18 @@ type Clock struct {
 	Scale float64
 }
 
-// ControllerClock is the date that a controller of the node shows.
+// ControllerClock is the date that a controller of the node shows, or in Reason why it shows none, which is ClockAbsent or a word
+// of a later tyto. Now is zero then.
 type ControllerClock struct {
 	Controller string
 	Now        time.Time
+	Reason     string
 }
+
+const (
+	BMC         = "bmc"    // the controller that is a node's BMC, by the name that every node has for it
+	ClockAbsent = "absent" // the controller is out of the machine
+)
 
 // Machine is everything that the node's machine holds. Changes are numbered within a life.
 type Machine struct {
