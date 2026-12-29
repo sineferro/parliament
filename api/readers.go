@@ -37,17 +37,19 @@ func (s *server) gate(routes http.Handler) http.Handler {
 		scheme, given, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		got := sha256.Sum256([]byte(given)) // so that the time tells no length either
 		is := subtle.ConstantTimeCompare(got[:], admin[:])
+		bears := strings.EqualFold(scheme, "Bearer") && given != ""
 		reads := 0
-		if s.ReadTokens != nil {
+		if s.ReadTokens != nil && bears && is == 0 { // so that a file that hangs or is long holds up its own tokens alone
 			for _, token := range s.ReadTokens() { // all of them, as the time would tell which it was
 				one := sha256.Sum256([]byte(token))
 				reads |= subtle.ConstantTimeCompare(got[:], one[:])
 			}
 		}
-		bears := strings.EqualFold(scheme, "Bearer") && given != ""
 		ctx := r.Context()
 		if bears && is == 1 {
 			ctx = context.WithValue(ctx, everythingKey{}, true)
+		} else if reads == 1 && s.ForReader != nil {
+			ctx = s.ForReader(ctx)
 		}
 		r = r.Clone(ctx)
 		if bears && is|reads == 1 {

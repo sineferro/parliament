@@ -15,7 +15,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/roost/platform/statekey"
+
 	"github.com/sineferro/parliament/internal/realnode"
+	"github.com/sineferro/parliament/reconcile"
 )
 
 // readSite goes by keys that can have a secret: a setting of the BIOS and the address of an image.
@@ -264,6 +267,39 @@ func TestReadersOfRealNodes(t *testing.T) {
 			}
 			quiet("GET", "/v0/operator/"+id+"?enclosure="+enclosure, "", want)
 		}
+	}
+
+	withheld := map[statekey.KeyClass]bool{}
+	asTheNodes := func() {
+		t.Helper()
+		for _, enclosure := range []string{"m-1", "s-1"} {
+			const machine = "/v0/operator/machine?enclosure="
+			type values struct {
+				State []struct{ Key, Value, Validity string }
+			}
+			var has, gets values
+			o.call("GET", machine+enclosure, "", &has)
+			if _, got := o.told(reader, "GET", machine+enclosure, ""); json.Unmarshal([]byte(got), &gets) != nil ||
+				len(gets.State) != len(has.State) || len(has.State) == 0 {
+				t.Fatalf("a reader gets %d keys of %s, and the admin %d", len(gets.State), enclosure, len(has.State))
+			}
+			for i, v := range gets.State {
+				is := v.Validity == "withheld"
+				if is != (reconcile.Secretive(v.Key) && has.State[i].Validity == "") || v.Key != has.State[i].Key {
+					t.Errorf("the node of %s withholds %s: %v, and parliament's rule is another", enclosure, v.Key, is)
+				}
+				if is {
+					withheld[statekey.Key(v.Key).Class()] = true
+				}
+			}
+		}
+	}
+	asTheNodes()
+	o.call("POST", "/v0/operator/machine-reset-button", `{"enclosures": ["s-1"], "body": {"computer": "host"}}`, nil)
+	o.until(event{Kind: "change", Enclosure: "s-1", Key: "host.staged.AdminPassword", Source: source{1}}) // it is a setting then
+	asTheNodes()
+	if len(withheld) != 3 {
+		t.Errorf("the nodes withheld something of %d classes of keys, want a setting, a staged one and an image", len(withheld))
 	}
 
 	beside("readers", other+"\n")

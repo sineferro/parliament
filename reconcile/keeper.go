@@ -72,11 +72,14 @@ var DefaultPace = Pace{Every: 100 * time.Millisecond, Limit: 5 * time.Second}
 // Why a Join or a Cancel came to nothing. What is wrong with an act is one of the errors of facts.
 var (
 	ErrUnknown = errors.New("reconcile: the site has no such enclosure")
-	ErrLeft    = errors.New("reconcile: the node left before it was read")
-	ErrLost    = errors.New("reconcile: the node did not answer")
-	ErrEnded   = errors.New("reconcile: the site no longer runs")
-	ErrNoAct   = errors.New("reconcile: there was no such act")
-	ErrOver    = errors.New("reconcile: the act does not wait any more, or is the end of a move")
+	// ErrNoFeed is an enclosure that is to be pulled, and whose kind, or that of one in it, names no feed: its node would keep
+	// its AC.
+	ErrNoFeed = errors.New("reconcile: the kind of the enclosure names no feed")
+	ErrLeft   = errors.New("reconcile: the node left before it was read")
+	ErrLost   = errors.New("reconcile: the node did not answer")
+	ErrEnded  = errors.New("reconcile: the site no longer runs")
+	ErrNoAct  = errors.New("reconcile: there was no such act")
+	ErrOver   = errors.New("reconcile: the act does not wait any more, or is the end of a move")
 )
 
 // Keeper owns the model of a site's facts and follows its nodes. It is safe for concurrent use.

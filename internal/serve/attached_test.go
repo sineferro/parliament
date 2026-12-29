@@ -48,7 +48,7 @@ type served struct {
 // itsActs is the acts that a served node has, by where it takes them. As one with a deployment id it has no level.
 var itsActs = map[string]string{"clock/scale": "clock-scale", "machine/ac-loss": "machine-ac-loss",
 	"machine/ac-restore": "machine-ac-restore", "machine/links": nodeapi.MachineLinks, "machine/button": "machine-button",
-	"snapshot/take": nodeapi.SnapshotTake}
+	"snapshot/take": nodeapi.SnapshotTake, "machine/identity": nodeapi.MachineIdentity}
 
 func serveNode(t *testing.T, cfg fake.Config) *served {
 	t.Helper()

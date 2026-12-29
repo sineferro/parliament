@@ -100,9 +100,10 @@ type (
 		Value     string `json:"value"`
 	}
 	replaceBody struct {
-		Component string            `json:"component"`
-		Serial    string            `json:"serial"`
-		Identity  map[string]string `json:"identity"`
+		Component string                       `json:"component"`
+		Serial    *string                      `json:"serial"`
+		Identity  map[string]string            `json:"identity"`
+		Resources map[string]map[string]string `json:"resources"`
 	}
 	levelBody struct {
 		Bundle string `json:"bundle"`
@@ -175,7 +176,7 @@ func (n *Node) act(a nodeapi.Act) (func() answer, answer) {
 			return b.Component != "" && b.Choice != "" && b.Slot != "" && b.Value != ""
 		}, n.choose)
 	case "machine-replace":
-		return shaped(a, func(b replaceBody) bool { return b.Component != "" && b.Serial != "" }, n.replace)
+		return shaped(a, replaceBody.shaped, n.replace)
 	case "machine-identity", "machine-baseline":
 		if n.cfg.Old {
 			return nil, noSuchAct
@@ -303,12 +304,29 @@ func (n *Node) seat(component, act string) answer {
 	return done
 }
 
-// replace puts another part in. Its part number stays where none is stated. What else is not stated of it is made of the new
-// serial number and of what the part of the start had, and is that itself with the serial number of the start. But the GUID of a
-// port that is made from its MAC address follows one that is stated.
+func (b replaceBody) shaped() bool {
+	return b.Component != "" && (b.Serial == nil || *b.Serial != "") && (b.Identity == nil || len(b.Identity) > 0) &&
+		(b.Resources == nil || numbersBody{Resources: b.Resources}.shaped())
+}
+
+// replace puts another part in, with a serial number that is made up where none is stated. Its part number stays where none
+// is stated. What else is not stated of it is made of the new serial number and of what the part of the start had, and is
+// that itself with the serial number of the start. But the GUID of a port that is made from its MAC address follows one that
+// is stated.
 func (n *Node) replace(b replaceBody) answer {
 	serial := statekey.Serial(b.Component).String()
 	first, is := n.first[serial]
+	if b.Serial == nil {
+		if !is {
+			return badBody
+		}
+		n.made++
+		text := fmt.Sprintf("%s-MADE-%d", first, n.made)
+		b.Serial = &text
+	}
+	if b.Resources != nil { // which are for a controller's part, and no such part has numbers here
+		return invalid
+	}
 	stated := map[string]string{}
 	for name, text := range b.Identity {
 		key := statekey.Quantity(b.Component + "." + name)
@@ -323,16 +341,16 @@ func (n *Node) replace(b replaceBody) answer {
 	for _, key := range slices.Sorted(maps.Keys(n.first)) {
 		part, kind, port := statekey.Key(key).Identity()
 		text, has := stated[key]
-		if part != b.Component || kind == statekey.PartNumberKind && !has && b.Serial != first {
+		if part != b.Component || kind == statekey.PartNumberKind && !has && *b.Serial != first {
 			continue
 		}
 		switch {
 		case kind == statekey.SerialKind:
-			text = b.Serial
-		case !has && b.Serial == first:
+			text = *b.Serial
+		case !has && *b.Serial == first:
 			text = n.first[key]
 		case !has:
-			text = b.Serial + " in place of " + n.first[key]
+			text = *b.Serial + " in place of " + n.first[key]
 			if kind == statekey.PortGUIDKind {
 				text = cmp.Or(madeFrom(n.first, key, statekey.MAC(part, port), stated), text)
 			}
@@ -344,7 +362,7 @@ func (n *Node) replace(b replaceBody) answer {
 	if own, linked := n.cfg.Links[b.Component]; linked {
 		n.setLink(b.Component, own)
 	}
-	n.renewed[b.Component] = b.Serial != first
+	n.renewed[b.Component] = *b.Serial != first
 	n.seq++ // tyto counts one more than it lists
 	return done
 }

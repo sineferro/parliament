@@ -174,6 +174,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 		readings[name] = n.modelled
 		k.powerAt[name] = instant{at: now}
 	}
+	k.recard()
 	changes, _ := k.model.Restore(s.Facts, readings) // what is saved is of this site
 	k.settle(changes, instant{at: now}, 0)
 	k.recable()

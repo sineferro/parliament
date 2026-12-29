@@ -76,6 +76,8 @@ var aMove = append(refuses(map[int][]string{http.StatusConflict: {"conflict"}}, 
 // maxOperated is the most of a body that hands an act on: what tyto takes of the numbers of a large machine.
 const maxOperated = 1 << 20
 
+const noFeed = "no-feed" // nothing could tell the node of its AC
+
 const heldByAnother = "What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it " +
 	"sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told."
 
@@ -251,8 +253,9 @@ func (s *server) calls() []call {
 			Summary: "Pull an enclosure out, or put it back",
 			Text: "Pulls an enclosure out of its position, where it has no AC and its links are down, or puts it " +
 				"back." + anActAnswers,
-			Example: `{"enclosure": "tray-1", "out": true}`, Refuses: anAct,
-			Do: fact(s, func(b *facts.EnclosureAct) facts.Act { return facts.Act{Enclosure: b} }),
+			Example: `{"enclosure": "tray-1", "out": true}`,
+			Refuses: append(refuses(map[int][]string{http.StatusConflict: {noFeed}}, nil), anAct...),
+			Do:      fact(s, func(b *facts.EnclosureAct) facts.Act { return facts.Act{Enclosure: b} }),
 		}},
 		{ReadersID: nodeapi.Question, Call: operator.Call{
 			Method: "POST", Path: "/v0/operator/{id}", ID: "operator-act", Group: groupNodes,
@@ -377,7 +380,7 @@ func (s *server) calls() []call {
 			Example: `{"act": "facts-feed", "body": {"feed": "whip-1", "on": false}, "after": "10s"}`,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid", "past", "no-act"},
-				http.StatusConflict:           {"conflict", "site-holds", "held-by-another", snapshot.HalfRestored},
+				http.StatusConflict:           {"conflict", "site-holds", "held-by-another", noFeed, snapshot.HalfRestored},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
 				"no-act": "There is no such act, it is none that can wait, or the tyto of the nodes of `enclosures` does not " +

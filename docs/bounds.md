@@ -79,7 +79,7 @@ nodes, the certificates and the status that `parliament report --status` takes.
 | What | Limit | Constant | Past it |
 |---|---|---|---|
 | All that one BMC is asked for its clocks | 5 s | `api.clockLimit` | `no-answer` |
-| Its node, for whether a BMC that gave no answer is out | 5 s more | `api.clockLimit` | `no-answer` |
+| Its node, for whether a BMC that gave no answer is out | 5 s more, for all its addresses | `api.clockLimit` | `no-answer` |
 | An answer to that | 1 MiB | `api.maxAnswer` | It is cut there, and is `no-clock` |
 | A request of a scenario to a BMC | 10 s | `scenario.bmcTime` | No answer |
 

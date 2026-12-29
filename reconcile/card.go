@@ -23,7 +23,7 @@ import (
 // The acts that give a part its numbers, and the read of what shows where.
 const (
 	actReplace   = "machine-replace"
-	actRenumber  = "machine-identity"
+	actRenumber  = nodeapi.MachineIdentity
 	readPresents = "machine-presentation"
 )
 
@@ -281,6 +281,38 @@ func (k *Keeper) cardAsides(n *node) []aside {
 	return all
 }
 
+// recard goes by what a restore gave the cards and what they sit in, and not by what they were since. It requires k.mu.
+func (k *Keeper) recard() {
+	for name, n := range k.nodes {
+		for _, c := range k.cards[name] {
+			says, h, s, shows := k.said(c), k.hardware[c.inner], n.slots[c.part], n.numbersOf(c.part)
+			if says["serial"] == "" || h == nil || s == nil {
+				continue
+			}
+			agree := func(first bool) bool {
+				as := hardware{serial: says["serial"], numbers: h.numbers}
+				if first {
+					as.first = as.serial
+				}
+				is := cardNumbers(c.part, &as, s, says, shows)
+				return !slices.ContainsFunc(slices.Collect(maps.Keys(is)), func(name string) bool {
+					return !sameNumber(statekey.Key(numberKey(c.part, name)), shows[name], is[name])
+				})
+			}
+			// The first card may have had a number then that nobody knows it by any more. What the server shows of it tells.
+			if !h.isFirst(says["serial"]) && agree(true) && !agree(false) {
+				h.also = says["serial"]
+			}
+			h.serial = says["serial"]
+			s.held = map[string]string{} // what it is told next is no repair
+			key := statekey.Serial(c.part)
+			if !sameNumber(key, shows["serial"], says["serial"]) && (!h.isFirst(shows["serial"]) || !h.isFirst(says["serial"])) {
+				s.swaps = -1 // the snapshot is of before the server was told of another card
+			}
+		}
+	}
+}
+
 // inTurn is the names of numbers, that of the serial number first and then the part number's.
 func inTurn(numbers map[string]string) []string {
 	rank := func(name string) int { return slices.Index([]string{"part-number", "serial"}, name) }
@@ -306,9 +338,12 @@ func (k *Keeper) inSlot(enclosure, act string, body json.RawMessage) string {
 		}
 		return ""
 	}
-	var of replaceBody
-	if act != actReplace || jsonv2.Unmarshal(body, &of, jsonv2.RejectUnknownMembers(true)) != nil || of.Serial == "" {
-		return "" // the node refuses it, or it is of something else
+	// Whatever else it says, as a node may take more, or less, than is known here.
+	var of struct {
+		Component string `json:"component"`
+	}
+	if act != actReplace || jsonv2.Unmarshal(body, &of) != nil {
+		return ""
 	}
 	for _, c := range k.cards[enclosure] {
 		if c.part == of.Component && k.said(c)["serial"] != "" {

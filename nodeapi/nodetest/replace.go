@@ -62,6 +62,11 @@ func TakesReplacement(t *testing.T, start Rig, part, port string) {
 	if is = numbers(); is[serial] != "NEW-6" || is[model] != "MODEL-2" {
 		r.Errorf("with a part number stated, and then another part with none, %v became %v", was, is)
 	}
+	last := is[serial]
+	r.do(nodeapi.Act{Name: "machine-replace", Body: map[string]string{"component": part}})
+	if is = numbers(); is[serial] == last || is[serial] == was[serial] || is[mac] == was[mac] || is[model] != "MODEL-2" {
+		r.Errorf("with no serial number stated %v became %v", was, is)
+	}
 	r.do(replace(was[serial], nil))
 	if is = numbers(); !maps.Equal(is, was) {
 		r.Errorf("with the serial number of the start %v became %v", was, is)
@@ -78,6 +83,19 @@ func TakesReplacement(t *testing.T, start Rig, part, port string) {
 		"the address of a group":    {"mac." + port: "FF:FF:FF:FF:FF:FF"},
 	} {
 		r.refused(what, r.Node.Do(r.Context(), replace("NEW-4", stated)), 400, "invalid")
+	}
+	for what, c := range map[string]struct {
+		body   map[string]any
+		reason string
+	}{
+		"a serial number of nothing":        {map[string]any{"component": part, "serial": ""}, "bad-body"},
+		"no other numbers":                  {map[string]any{"component": part, "identity": map[string]string{}}, "bad-body"},
+		"no serial number for no such part": {map[string]any{"component": "none"}, "bad-body"},
+		"no resources":                      {map[string]any{"component": part, "resources": map[string]any{}}, "bad-body"},
+		"a resource, which only a controller has": {map[string]any{"component": part,
+			"resources": map[string]any{"/redfish/v1/Managers/1": map[string]string{"serial": "NEW-4"}}}, "invalid"},
+	} {
+		r.refused(what, r.Node.Do(r.Context(), nodeapi.Act{Name: "machine-replace", Body: c.body}), 400, c.reason)
 	}
 	none := nodeapi.Act{Name: "machine-replace", Body: map[string]string{"component": "none", "serial": "NEW-4"}}
 	r.refused("no such part", r.Node.Do(r.Context(), none), 400, "invalid")

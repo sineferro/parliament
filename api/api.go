@@ -46,12 +46,14 @@ type Config struct {
 	Name, Token string
 	// ReadTokens is those that may only read, as they are now, nil for none.
 	ReadTokens func() []string
-	Keeper     *reconcile.Keeper
-	Timing     *timing.Timing
-	Log        *events.Log
-	Site       *snapshot.Site
-	Plan       *site.Site // what the site's file says, which no act changes
-	Records    func() []fleet.Record
+	// ForReader gives the context of a request of one of these, whose nodes are asked in it. nil leaves it as it is.
+	ForReader func(context.Context) context.Context
+	Keeper    *reconcile.Keeper
+	Timing    *timing.Timing
+	Log       *events.Log
+	Site      *snapshot.Site
+	Plan      *site.Site // what the site's file says, which no act changes
+	Records   func() []fleet.Record
 	// BMCClocks asks the node of an enclosure for its controllers' clocks, for a reader as ReadAsReader does. It is for one
 	// that is attached, and for whether a BMC that does not answer is out.
 	BMCClocks func(ctx context.Context, enclosure string, reader bool) ([]nodeapi.ControllerClock, error)

@@ -150,7 +150,8 @@ All that differs is told at once, and no node is started. `serve` and `run` have
 it for all but cards, and one that gives every width, as a drawing or a cluster that is real, needs none.
 
 A kind whose nodes all have `attach` may have a platform that the roost does not have. It has to give the widths itself, and its
-`feed`, all of them where there are several: without one its nodes are not told of their AC.
+`feed`, all of them where there are several: without one its nodes are not told of their AC, and cannot be
+[pulled](../guides/operator.md#what-the-site-does-itself).
 
 ## `feeds`
 
@@ -281,8 +282,7 @@ be one part. Some cases to know:
   some [time after it](../guides/operator.md#what-one-enclosure-does-to-another-and-when), and is given `machine-replace` too: a
   new card has none of the faults of the old one. At the server's side the act is `held-by-another`.
 - **Other numbers for the same card**: give `machine-identity` to the enclosure of the card. The server is given it as well, and
-  its faults stay. A tyto whose nodes lack that act refuses it, and the server keeps the numbers that it has, with a `refused`
-  event.
+  its faults stay.
 - **Whether it is another card** the site knows by the acts that go through it. A serial number that changes by an act given to
   the node itself counts as another card's.
 - **The other numbers of the part**, as its MAC addresses and GUIDs, are the card's as soon as they are others than those that the
@@ -297,8 +297,14 @@ be one part. Some cases to know:
 - A part that somebody took out of the server by `machine-remove` is left alone until it is back.
 - A card that is pulled by `facts/enclosure` is without power, and the server still lists it.
 - If the node of the card is gone, or shows no serial number, the server keeps what it has.
-- Where the server runs a virtual machine with a device in a slot that names this `part`, tyto takes the device out and puts it in
-  again for another card. For other numbers of the same card it does not: the device has them from its next connection on.
+- **Where the server runs a virtual machine** with a device in a slot that names this `part`, tyto takes the device out and puts
+  it in again for another card, at once. For other numbers of the same card it does not. In both cases the BMCs of the card and of
+  the server show the new numbers, and the server's system finds them at the device only if the slot names `control`: at once for
+  another card, and from the server's next start for other numbers. Without `control` the device keeps what its program was
+  started with.
+- **A card with a computer of its own**, as a BlueField, holds the device too. [cuckoo](https://github.com/sineferro/cuckoo) then
+  has that computer let go of it by its `orders` before the device is another, and the computer starts again. So the card's node
+  has to name [`orders`](https://github.com/sineferro/tyto/blob/main/docs/guides/serve.md#orders-from-another-program).
 
 All else that the two share is written as between any two: the power of the slot is one of `buses` that the server feeds, and a
 port of one that leads to the other is one of `links`.

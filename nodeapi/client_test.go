@@ -232,12 +232,13 @@ func TestClientReadsAsReader(t *testing.T) {
 	clocks := func() error { _, err := c.ControllerClocksAsReader(t.Context()); return err }
 	question := func() error { _, err := c.QuestionAsReader(t.Context(), []byte(`{"query":"x"}`)); return err }
 	for i, ask := range []func() error{read, clocks, question} {
-		for name, reader := range map[string]func() string{"nothing": nil, "no token": func() string { return "" }} {
+		for name, reader := range map[string]func(context.Context) string{"nothing": nil,
+			"no token": func(context.Context) string { return "" }} {
 			if c.Reader = reader; ask() != ErrNoReadToken || by != nil {
 				t.Errorf("with %s it gave %v and asked by %q", name, ask(), by)
 			}
 		}
-		c.Reader = func() string { return "a-reader" }
+		c.Reader = func(context.Context) string { return "a-reader" }
 		for _, tc := range []struct {
 			status int
 			body   string
@@ -318,11 +319,12 @@ func TestClientSuits(t *testing.T) {
 		name, answer string
 		want         error
 	}{
-		{"a recent one", document("clock-scale", "machine-links", "snapshot-take"), nil},
-		{"one without links", document("snapshot-take"), ErrTooOld},
-		{"one without snapshots", document("machine-links"), ErrTooOld},
-		{"one that has them to be read alone", strings.ReplaceAll(document("machine-links", "snapshot-take"), "post", "get"),
-			ErrTooOld},
+		{"a recent one", document("clock-scale", "machine-links", "snapshot-take", "machine-identity"), nil},
+		{"one without links", document("snapshot-take", "machine-identity"), ErrTooOld},
+		{"one without snapshots", document("machine-links", "machine-identity"), ErrTooOld},
+		{"one without other numbers", document("machine-links", "snapshot-take"), ErrTooOld},
+		{"one that has them to be read alone", strings.ReplaceAll(document("machine-links", "snapshot-take",
+			"machine-identity"), "post", "get"), ErrTooOld},
 		{"no document", "", errNotAPI},
 	} {
 		if err := startNode(t, answering(200, tc.answer)).Suits(t.Context()); err != tc.want {
@@ -334,7 +336,7 @@ func TestClientSuits(t *testing.T) {
 // A node that is attached keeps its client, and may come back with another tyto.
 func TestClientSuitsAnew(t *testing.T) {
 	const act = `"/%s":{"post":{"operationId":"%[1]s"}}`
-	links, take := fmt.Sprintf(act, MachineLinks), fmt.Sprintf(act, SnapshotTake)
+	links, take := fmt.Sprintf(act, MachineLinks), fmt.Sprintf(act, SnapshotTake)+","+fmt.Sprintf(act, MachineIdentity)
 	var document string
 	documents := 0
 	c := startNode(t, func(w http.ResponseWriter, r *http.Request) {

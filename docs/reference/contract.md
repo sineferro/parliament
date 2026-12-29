@@ -253,7 +253,9 @@ gives the card an operator API, whose calls are below `/v0/`. It has the same gr
   `too-late`, where the body did not come within 5 s. A refusal has a text for people too, as `detail`.
 - It is at a Unix socket, which only its user and root can open. So it asks for no token.
 
-Parliament and tyto never call it. Who wants to break a card asks the card itself: [its
+Parliament never calls it. tyto does, for a computer that has the card, over the sockets that the computer's settings name: it
+tells the card its numbers (`card/identity`), and follows what the card would have of its own computer, with the files to start
+that from (`computer/orders` and `computer/boot/`). Who wants to break a card asks the card itself: [its
 guide](https://github.com/sineferro/cuckoo/blob/main/docs/guides/control.md) has the acts.
 
 ## No part of it

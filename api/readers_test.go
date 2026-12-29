@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sineferro/parliament/events"
@@ -178,6 +179,47 @@ func TestTokensOfReadersComeAndGo(t *testing.T) {
 	}
 	if res.Body.Close(); res.StatusCode != 401 || res.Header.Get("WWW-Authenticate") != "Bearer" {
 		t.Errorf("another scheme answered %d %v", res.StatusCode, res.Header)
+	}
+}
+
+// Whatever becomes of the file of the readers' tokens, the admin's token is taken without it, as is a request without any.
+func TestTheAdminDoesNotWaitForTheReaders(t *testing.T) {
+	asked := 0
+	r := newRig(t, func(r *rig) { r.cfg.ReadTokens = func() []string { asked++; return []string{readerToken} } })
+	for _, c := range []struct {
+		token       string
+		status, all int
+	}{{testToken, 200, 0}, {"", 401, 0}, {readerToken, 200, 1}, {"another-token-than-that", 401, 2}} {
+		if status, _ := r.as(c.token, "GET", "/v0/clock", ""); status != c.status || asked != c.all {
+			t.Errorf("%q answered %d, and the readers' tokens were read %d times, want %d and %d", c.token, status, asked,
+				c.status, c.all)
+		}
+	}
+}
+
+// The nodes that a request is of are asked in the one context that it was given for a reader.
+func TestAReadersRequestHasOneContext(t *testing.T) {
+	type key struct{}
+	var given, met atomic.Int32
+	r := newRig(t, withReaders(readerToken), func(r *rig) {
+		r.records[0].Attached = true
+		r.cfg.ForReader = func(ctx context.Context) context.Context {
+			return context.WithValue(ctx, key{}, given.Add(1))
+		}
+		r.cfg.BMCClocks = func(ctx context.Context, _ string, _ bool) ([]nodeapi.ControllerClock, error) {
+			if n, is := ctx.Value(key{}).(int32); is && n == given.Load() {
+				met.Add(1)
+			}
+			return nil, nodeapi.ErrNoAnswer
+		}
+	})
+	r.as(testToken, "GET", "/v0/controller/clocks", "")
+	if given.Load() != 0 || met.Load() != 0 {
+		t.Errorf("the admin's was given %d", given.Load())
+	}
+	r.as(readerToken, "GET", "/v0/controller/clocks", "")
+	if given.Load() != 1 || met.Load() != 2 {
+		t.Errorf("a reader's was given %d, and %d of 2 enclosures were asked in it", given.Load(), met.Load())
 	}
 }
 

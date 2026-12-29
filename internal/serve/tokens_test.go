@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sineferro/parliament/nodeapi/fake"
@@ -152,6 +153,32 @@ func TestWhatIsReadAgain(t *testing.T) {
 	is("", 2)
 	wrong = errors.New("second")
 	is("", 3)
+}
+
+// One request has one read of the file, whatever number of nodes it is of, and the next has its own.
+func TestTheAttachedReadersOfARequest(t *testing.T) {
+	var reads atomic.Int32
+	s := &running{attachedReaders: &reread[map[string]string]{read: func() (map[string]string, error) {
+		return map[string]string{"a": fmt.Sprint(reads.Add(1))}, nil
+	}}}
+	for n := range int32(3) {
+		ctx := s.forReader(t.Context())
+		if reads.Load() != n {
+			t.Error("a request that asks no node reads the file")
+		}
+		var all sync.WaitGroup
+		for range 20 {
+			all.Go(func() {
+				if got := s.readersIn(ctx)["a"]; got != fmt.Sprint(n+1) {
+					t.Errorf("request %d has %q", n+1, got)
+				}
+			})
+		}
+		all.Wait()
+	}
+	if s.readersIn(t.Context()); reads.Load() != 4 {
+		t.Errorf("the file was read %d times, want 4", reads.Load())
+	}
 }
 
 // replace is how a file changes in one step.

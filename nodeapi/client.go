@@ -28,9 +28,9 @@ var (
 	ErrAddress = errors.New("nodeapi: an operator address is host:port or unix:/path")
 	// ErrNoAct is an act that the node's API does not have. Nothing was asked of the node's machine.
 	ErrNoAct = errors.New("nodeapi: the node has no such act")
-	// ErrTooOld is a node whose tyto lacks MachineLinks, SnapshotTake or the seed in Changes.
-	ErrTooOld = errors.New("nodeapi: the node's tyto is too old: it has no " + MachineLinks + ", no " + SnapshotTake +
-		" or no seed with the changes of its machine")
+	// ErrTooOld is a node whose tyto lacks MachineLinks, SnapshotTake, MachineIdentity or the seed in Changes.
+	ErrTooOld = errors.New("nodeapi: the node's tyto is too old, and v0.16.0 is needed: it has no " + MachineLinks + ", no " +
+		SnapshotTake + ", no " + MachineIdentity + " or no seed with the changes of its machine")
 	// ErrBody is an act whose body or instant has no JSON form. Nothing was sent.
 	ErrBody = errors.New("nodeapi: the act cannot be written as JSON")
 )
@@ -64,8 +64,9 @@ var (
 
 // Client is a Node over HTTP. A call whose context has no deadline gets one of ten seconds.
 type Client struct {
-	// Reader is the token of ReadAsReader, "" for none, asked for as Dial's is. It is set before the first request, or stays nil.
-	Reader func() string
+	// Reader is the token of ReadAsReader, "" for none, asked for as Dial's is, with the context of the call. It is set before
+	// the first request, or stays nil.
+	Reader func(context.Context) string
 
 	host      string
 	token     func() string
@@ -199,7 +200,7 @@ type (
 func (c *Client) Suits(ctx context.Context) error {
 	return c.within(ctx, func(ctx context.Context) error {
 		all, err := c.operations(ctx, true)
-		for _, id := range []string{MachineLinks, SnapshotTake} {
+		for _, id := range []string{MachineLinks, SnapshotTake, MachineIdentity} {
 			if op, ok := all[id]; err == nil && (!ok || op.method == http.MethodGet) {
 				err = ErrTooOld
 			}
@@ -279,7 +280,7 @@ func (c *Client) ControllerClocks(ctx context.Context) ([]ControllerClock, error
 
 // ControllerClocksAsReader is ControllerClocks as ReadAsReader reads them.
 func (c *Client) ControllerClocksAsReader(ctx context.Context) ([]ControllerClock, error) {
-	token, err := c.readToken()
+	token, err := c.readToken(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +361,7 @@ func (c *Client) Read(ctx context.Context, id, query string) (json.RawMessage, e
 
 // ReadAsReader is Read by the token of Reader. A node that does not take that is ErrToken.
 func (c *Client) ReadAsReader(ctx context.Context, id, query string) (json.RawMessage, error) {
-	token, err := c.readToken()
+	token, err := c.readToken(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +372,7 @@ func (c *Client) ReadAsReader(ctx context.Context, id, query string) (json.RawMe
 
 // QuestionAsReader asks by the token of Reader, as ReadAsReader does.
 func (c *Client) QuestionAsReader(ctx context.Context, body json.RawMessage) (answer json.RawMessage, err error) {
-	token, err := c.readToken()
+	token, err := c.readToken(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -385,9 +386,9 @@ func (c *Client) QuestionAsReader(ctx context.Context, body json.RawMessage) (an
 	return answer, err
 }
 
-func (c *Client) readToken() (string, error) {
+func (c *Client) readToken(ctx context.Context) (string, error) {
 	if c.Reader != nil {
-		if token := c.Reader(); token != "" {
+		if token := c.Reader(ctx); token != "" {
 			return token, nil
 		}
 	}

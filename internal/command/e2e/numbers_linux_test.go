@@ -118,6 +118,14 @@ func TestTheNumbersOfARealCard(t *testing.T) {
 			t.Errorf("%s at the server answered %d %+v", body, status, refused)
 		}
 	}
+	for _, more := range []string{``, `, "serial": "X-1"`} {
+		body := `{"component": "` + nodetest.Card + `"` + more + `}`
+		var refused struct{ HeldBy map[string]string }
+		status := a.call("POST", "/v0/operator/machine-replace", `{"enclosures": ["server"], "body": `+body+`}`, &refused)
+		if status != 409 || refused.HeldBy["server"] != "card" || !faulty() {
+			t.Errorf("%s at the server answered %d %+v, and its fault is there: %v", body, status, refused, faulty())
+		}
+	}
 	if is := a.state("server"); is["q:accel1.serial"] != first["q:accel1.serial"] || is[serial] != "CARD-7" || is[mac] != other {
 		t.Errorf("after the refusals the server shows %q, %q and %q", is["q:accel1.serial"], is[serial], is[mac])
 	}

@@ -105,6 +105,8 @@ const (
 	// MachineLinks sets links, all of them or none.
 	MachineLinks = "machine-links"
 	SnapshotTake = "snapshot-take"
+	// MachineIdentity gives the hardware that is in other numbers.
+	MachineIdentity = "machine-identity"
 )
 
 // What the body of a MachineLinks may have.

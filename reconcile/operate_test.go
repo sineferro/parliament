@@ -147,14 +147,16 @@ func TestWhoHoldsASlot(t *testing.T) {
 			}
 			return by.By
 		}
-		for _, body := range []string{card, `{"component":"card","serial":"X-1","identity":{"mac.P1":"02:00:5E:00:20:02"}}`} {
+		for _, body := range []string{card, `{"component":"card"}`, `{"component":"card","serial":""}`,
+			`{"component":"card","serial":"X-1","identity":{"mac.P1":"02:00:5E:00:20:02"}}`,
+			`{"component":"card","resources":{"/redfish/v1/Slot":{"serial":"X-1"}}}`, `{"component":"card","more":1}`} {
 			r.want("who holds it: "+body, held("a", "machine-replace", body), map[string]string{"a": "b"})
 		}
 		none := map[string]string(nil)
 		r.want("another part", held("a", "machine-replace", `{"component":"nv0","serial":"X-1"}`), none)
 		r.want("the card itself", held("b", "machine-replace", `{"component":"board","serial":"X-1"}`), none)
 		r.want("taking it out", held("a", "machine-remove", `{"component":"card"}`), none)
-		r.want("what the node refuses", held("a", "machine-replace", `{"component":"card"}`), none)
+		r.want("no part", held("a", "machine-replace", `{"serial":"X-1"}`), none)
 		r.b.Set("q:board.serial", nodeapi.Value{Validity: "unpowered"})
 		r.passes(3)
 		r.want("one that shows no number", held("a", "machine-replace", card), none)

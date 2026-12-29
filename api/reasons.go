@@ -16,6 +16,8 @@ var reasonTexts = map[string]string{
 	"invalid":  "The site has nothing of that name.",
 	"conflict": "The port has the plug of a link's first end, which never moves.",
 	"stopping": "The site is being stopped.",
+	noFeed: "The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is " +
+		"gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.",
 
 	readOnly: "The token may only read, and this call is not for such a one. Its body was not read.",
 	reconcile.NoReadToken: "There is no token of the node's that may only read, and it was not asked: the file of the attached " +

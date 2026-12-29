@@ -235,10 +235,11 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 
 		served := make(chan error, 1)
 		wg.Go(func() {
-			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, ReadTokens: readers, Keeper: s.keeper,
-				Timing: s.timing, Log: s.log, Site: s.snapshots, Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks,
-				Start: s.asked, Clock: cfg.Fleet.Clock, Errors: &handshakes{log: cfg.Log}, Networks: s.shown,
-				StartNetwork: s.startNetwork, Period: s.period, GraphQL: cfg.GraphQL})
+			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, ReadTokens: readers,
+				ForReader: s.forReader, Keeper: s.keeper, Timing: s.timing, Log: s.log, Site: s.snapshots,
+				Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks, Start: s.asked, Clock: cfg.Fleet.Clock,
+				Errors: &handshakes{log: cfg.Log}, Networks: s.shown, StartNetwork: s.startNetwork, Period: s.period,
+				GraphQL: cfg.GraphQL})
 		})
 		all, err := s.dial(slices.Collect(maps.Keys(s.turns))...)
 		if err != nil {
@@ -454,13 +455,29 @@ func (s *running) client(name string) (*nodeapi.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.Reader = func() string {
+	c.Reader = func(ctx context.Context) string {
 		if s.cfg.Fleet.Site.Enclosures[name].Attach != "" {
-			return s.attachedReaders.now()[name]
+			return s.readersIn(ctx)[name]
 		}
 		return s.fleet.Node(name).ReadToken
 	}
 	return c, nil
+}
+
+// readersKey marks, in the context of a request, what gives the tokens of attachedReaders as they are for all of it.
+type readersKey struct{}
+
+// forReader has a request read the file of the attached nodes' tokens once, however many nodes it is of, and only if it needs one
+// of them.
+func (s *running) forReader(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readersKey{}, sync.OnceValue(s.attachedReaders.now))
+}
+
+func (s *running) readersIn(ctx context.Context) map[string]string {
+	if once, is := ctx.Value(readersKey{}).(func() map[string]string); is {
+		return once()
+	}
+	return s.attachedReaders.now()
 }
 
 // clocks asks the node of an enclosure for its controllers' clocks, for a reader by the token for that.

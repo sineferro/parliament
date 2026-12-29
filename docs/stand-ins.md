@@ -9,7 +9,7 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
 | Word | What is so |
 |---|---|
 | `a-cable-moves-in-2-s` | It has a link. How long the plug of a real one is out depends on who moves it |
-| `ac-is-not-told` | It names no feed, so its node is not told of AC |
+| `ac-is-not-told` | It names no feed, so its node is not told of AC. `facts/enclosure` refuses to pull it, and a feed or a bus that goes changes the site's facts alone |
 | `delivers-while-it-has-ac` | It feeds a bus and does not show whether it delivers |
 | `card-is-dark-without-power` | It has a link at a network card, which has no carrier while `powered` does not hold. A real one may keep it on standby power |
 | `deployment-id-is-its-own` | Each node has a deployment id of its own. Whether the enclosures of a real rack share one is not known |

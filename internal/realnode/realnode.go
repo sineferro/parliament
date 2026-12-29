@@ -4,9 +4,17 @@
 package realnode
 
 import (
+	"bufio"
+	"context"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // The environment names them by these.
@@ -42,4 +50,59 @@ func Need(t testing.TB) (tyto, roost string) {
 		t.Skip(Tyto + " and " + Roost + " name no node to run")
 	}
 	return tyto, roost
+}
+
+const (
+	token = "token-of-a-real-node"
+	most  = 30 * time.Second // the most that a node may take to start, and to end
+)
+
+// Token is that of the operator API of a node of Serve.
+func Token() string { return token }
+
+// Serve runs a node of a platform, with more arguments after its name, for as long as the test does, and gives the addresses of
+// its operator API and of its Redfish. environ is added to its environment.
+func Serve(t testing.TB, environ []string, platform ...string) (admin, redfish string) {
+	t.Helper()
+	binary, roost := Need(t)
+	accounts := filepath.Join(t.TempDir(), "accounts")
+	if err := os.WriteFile(accounts, []byte("admin:0123456789abcdef:Administrator\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background()) // t.Context ends before the clean-up
+	//nolint:gosec // whoever runs the tests names the program
+	cmd := exec.CommandContext(ctx, binary, append([]string{"serve", "--roost", roost, "--platform"}, platform...)...)
+	cmd.Args = append(cmd.Args, "--accounts", accounts, "--addr", "127.0.0.1:0", "--admin-addr", "127.0.0.1:0")
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "TYTO_") }),
+		"TYTO_ADMIN_TOKEN="+token)
+	cmd.Env = append(cmd.Env, environ...)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	hangs := time.AfterFunc(most, cancel) //nolint:forbidigo // of its start, and then of its end: a real program has real time
+	t.Cleanup(func() {
+		defer cancel()
+		hangs.Reset(most)
+		defer hangs.Stop()
+		cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Wait says what became of it
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	})
+	for lines := bufio.NewScanner(out); lines.Scan(); {
+		switch what, address, _ := strings.Cut(lines.Text(), " "); what {
+		case "redfish":
+			redfish = address
+		case "admin":
+			hangs.Stop()
+			return address, redfish
+		}
+	}
+	t.Fatal("the node did not start")
+	return "", ""
 }

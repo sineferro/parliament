@@ -1024,6 +1024,56 @@ func TestClocksLimit(t *testing.T) {
 	}
 }
 
+// A node that hangs has its time once, whatever number of addresses its BMC has.
+func TestClocksLimitOfSeveralAddresses(t *testing.T) {
+	asked := make(chan struct{}, 4)
+	r := newRig(t, func(r *rig) {
+		r.records = r.records[:1]
+		r.records[0].BMCs = []fleet.BMC{{Redfish: "127.0.0.1:1"}, {Redfish: "127.0.0.1:1"}, {Redfish: "127.0.0.1:1"}}
+		r.cfg.BMCClocks = func(ctx context.Context, _ string, _ bool) ([]nodeapi.ControllerClock, error) {
+			asked <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+	})
+	answers := make(chan any)
+	go func() { _, v := r.call("GET", "/v0/controller/clocks", ""); answers <- v }()
+	<-asked
+	r.clock.Advance(clockLimit)
+	const one = `{"enclosure": "a", "reason": "no-answer"}`
+	if got := child(<-answers, "clocks"); !reflect.DeepEqual(got, jsonOf(t, "["+one+","+one+","+one+"]")) || len(asked) != 0 {
+		t.Errorf("they are %v, and the node was asked %d times more", got, len(asked))
+	}
+}
+
+// Whoever pulls an enclosure whose node nobody can tell of it learns so, also of one that would go out with another.
+func TestAnEnclosureWithoutAFeedIsNotPulled(t *testing.T) {
+	s := twoTrays()
+	bare := s.Kinds["tray"]
+	bare.Feed = ""
+	s.Kinds["bare"], s.Kinds["outer"] = bare, site.Kind{Feed: "feed-a"}
+	s.Enclosures["b"] = site.Enclosure{Kind: "bare", In: "outer", From: []string{"whip"}, Need: 1}
+	s.Enclosures["outer"] = site.Enclosure{Kind: "outer", From: []string{"whip"}, Need: 1}
+	r := newRigOf(t, s)
+	const pull = "facts/enclosure"
+	for _, c := range []struct {
+		call, body string
+		status     int
+	}{
+		{pull, `{"enclosure": "b", "out": true}`, 409}, {pull, `{"enclosure": "outer", "out": true}`, 409},
+		{"schedule/add", `{"act": "facts-enclosure", "body": {"enclosure": "b", "out": true}, "after": "1h"}`, 409},
+		{pull, `{"enclosure": "b", "out": false}`, 200}, {pull, `{"enclosure": "a", "out": true}`, 200},
+	} {
+		status, got := r.call("POST", "/v0/"+c.call, c.body)
+		if status != c.status || status == 409 && child(got, "reason") != "no-feed" {
+			t.Errorf("%s answered %d %v, want %d", c.body, status, got, c.status)
+		}
+		if is := child(r.get("/v0/status"), "facts", "enclosures", "b", "out"); is != false {
+			t.Errorf("after %s b has out %v", c.body, is)
+		}
+	}
+}
+
 // The login is for the BMC alone.
 func TestClocksFollowNoRedirect(t *testing.T) {
 	never := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {

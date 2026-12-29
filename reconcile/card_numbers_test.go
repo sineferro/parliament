@@ -4,6 +4,7 @@ package reconcile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -276,6 +277,14 @@ func TestAnotherCardBringsItsNumbers(t *testing.T) {
 		r.gives(replace, `{"component":"board","serial":"B-3","identity":{"mac.P1":"`+cardMAC+`"}}`)
 		r.passes(3)
 		r.want("another with the address of the first", []string{r.at(slotSerial), r.at(slotMAC)}, []string{"B-3", cardMAC})
+		r.misseat()
+		r.gives(replace, `{"component":"board"}`)
+		r.passes(3)
+		b, _ := r.b.Machine(r.Context())
+		a, _ := r.a.Machine(r.Context())
+		_, faulty := a.State[slotFault]
+		r.want("it still sits badly with one whose number its node made up", faulty, false)
+		r.want("the number", a.State[slotSerial], b.State["q:board.serial"])
 	})
 }
 
@@ -482,4 +491,120 @@ func FuzzWhoHoldsANumber(f *testing.F) {
 			t.Errorf("%q names nothing of the card", body)
 		}
 	})
+}
+
+// A restore gives a card and its server what both had, by whatever the card became since.
+func TestARestoreOfACardAndItsServer(t *testing.T) {
+	another := `{"component":"board","serial":"B-2"}`
+	for name, c := range map[string]struct {
+		before, since []told
+		serial        string
+	}{
+		"before another card": {nil, []told{{replace, another}}, "B-1"},
+		"before other numbers": {nil,
+			[]told{{renumber, numbered(`"serial":"B-9","mac.P1":"` + newMAC + `"`)}}, "B-1"},
+		"with another card, before the first again": {[]told{{replace, another}},
+			[]told{{replace, `{"component":"board","serial":"B-1"}`}}, "B-2"},
+		"with another number, before a third": {[]told{{renumber, numbered(`"serial":"B-9"`)}},
+			[]told{{renumber, numbered(`"serial":"B-10"`)}}, "B-9"},
+		"with another number, before a third and another card": {[]told{{renumber, numbered(`"serial":"B-9"`)}},
+			[]told{{renumber, numbered(`"serial":"B-10"`)}, {replace, another}}, "B-9"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run(t, addressed, func(r *rig) {
+				give := func(all []told) {
+					for _, g := range all {
+						r.gives(g.act, g.body)
+						r.passes(3)
+					}
+				}
+				give(c.before)
+				r.misseat()
+				had, mac, guid := r.saves(), r.at(slotMAC), r.at(slotGUID)
+				restores := r.shoot()
+				give(c.since)
+				restores(r, had)
+				r.told()
+				r.passes(5)
+				r.inSlot("after it", c.serial, mac, guid, true)
+				r.want("what differs", r.k.State().Enclosures["a"].Differs, []Difference(nil))
+				r.want("told", r.told(), []string(nil))
+				r.gives(renumber, numbered(`"serial":"B-7"`))
+				r.passes(3)
+				r.inSlot("with its next number", "B-7", mac, guid, true)
+			})
+		})
+	}
+}
+
+// The next run of a site knows its cards by their start alone, and is given a snapshot of the last.
+func TestARestoreOfACardInAnotherRunOfTheSite(t *testing.T) {
+	var had Saved
+	var restores func(*rig, Saved)
+	run(t, addressed, func(r *rig) {
+		r.gives(renumber, numbered(`"serial":"B-9"`))
+		r.passes(3)
+		r.misseat()
+		had, restores = r.saves(), r.shoot()
+	})
+	run(t, addressed, func(r *rig) {
+		restores(r, had)
+		r.told()
+		r.passes(5)
+		r.inSlot("after it", "B-9", firstMAC, firstGUID, true)
+		r.want("told", r.told(), []string(nil))
+	})
+}
+
+// shoot has the nodes take their snapshots now, and gives what restores those of a rig, and its keeper.
+func (r *rig) shoot() func(*rig, Saved) {
+	r.Helper()
+	nodes := func(r *rig) []*fake.Node { return []*fake.Node{r.a, r.b} }
+	var shots []json.RawMessage
+	for _, n := range nodes(r) {
+		shot, err := n.Snapshot(r.Context())
+		if err != nil {
+			r.Fatal(err)
+		}
+		shots = append(shots, shot)
+	}
+	return func(r *rig, s Saved) {
+		r.Helper()
+		r.k.Hold()
+		for i, n := range nodes(r) {
+			if err := n.Restore(r.Context(), shots[i]); err != nil {
+				r.Fatal(err)
+			}
+		}
+		r.restore(s)
+	}
+}
+
+// A snapshot may be of the moment at which the card has changed and its server was not told yet.
+func TestARestoreOfACardThatItsServerWasNotToldOf(t *testing.T) {
+	for name, c := range map[string]struct {
+		act, body, serial, mac string
+		faulty                 bool
+	}{
+		"another card": {replace, `{"component":"board","serial":"B-2","identity":{"mac.P1":"` + newMAC + `"}}`,
+			"B-2", newMAC, false},
+		"another number": {renumber, numbered(`"serial":"B-9"`), "B-9", firstMAC, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run(t, addressed, func(r *rig) {
+				r.misseat()
+				had := r.saves()
+				r.gives(c.act, c.body)
+				restores := r.shoot()
+				r.want("the server is not told yet", r.at(slotSerial), "B-1")
+				r.passes(3)
+				restores(r, had)
+				r.told()
+				r.passes(5)
+				guid := map[string]string{firstMAC: firstGUID, newMAC: newGUID}[c.mac]
+				r.inSlot("in the end", c.serial, c.mac, guid, c.faulty)
+				r.want("told", r.told(), []string(nil))
+			})
+		})
+	}
 }

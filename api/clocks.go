@@ -126,6 +126,8 @@ func (s *server) controllers(whole context.Context, r fleet.Record) (all []shown
 	// A redirect would take the login to where it says.
 	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c := &http.Client{Transport: transport, CheckRedirect: stay}
+	// Once for all addresses, or a node that hangs would take its time for each.
+	silent := sync.OnceValue(func() shown { return s.silent(whole, r.Name) })
 	for _, b := range r.BMCs {
 		var list struct {
 			Members []struct {
@@ -134,7 +136,7 @@ func (s *server) controllers(whole context.Context, r fleet.Record) (all []shown
 		}
 		switch word := get(ctx, c, b, "/redfish/v1/Managers", &list); {
 		case word == noAnswer:
-			all = append(all, s.silent(whole, r.Name))
+			all = append(all, silent())
 			continue
 		case word != "" || len(list.Members) == 0:
 			all = append(all, shown{Enclosure: r.Name, Reason: noClock})

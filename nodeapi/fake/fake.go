@@ -117,6 +117,7 @@ type process struct {
 	frozen  bool              // first is no longer set up
 
 	stalls   int       // the updates that Stall has it stall
+	made     int       // how many serial numbers it made up
 	refuses  string    // the word with which it refuses a snapshot, "" for none
 	store    string    // what its controllers hold apart from the machine
 	busy     time.Time // until when a request is under way, zero for none

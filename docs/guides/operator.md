@@ -323,8 +323,9 @@ parliament serve site.yaml --read-token-file readers ...
 ```
 
 Blank lines and those that begin with `#` are passed over. None may be the API's own token, or be there twice. Parliament reads
-the file at each request. So a line that is added counts at once, and one that is taken out ends that token and no other. Write
-the new file beside the old one, closed to the group and others too, and move it there with `mv`:
+the file at each request that bears a token, but for the API's own. So a line that is added counts at once, and one that is taken
+out ends that token and no other. Write the new file beside the old one, closed to the group and others too, and move it there
+with `mv`:
 
 ```
 (umask 077; grep -v TOKEN readers > readers.new); mv readers.new readers
@@ -350,8 +351,10 @@ What may be a secret is left out of an answer to such a token:
 
 **From a node** such a token reads what the node itself tells one, as parliament asks it by a token of the node's that may only
 read, and so are its questions by `operator/graphql`. Each node that parliament starts gets one, beside its other token and in
-its environment. An attached one has it in [`--attach-tokens`](#nodes-that-run-already). Parliament never asks for a reader by
-the token that may do everything:
+its environment. An attached one has it in [`--attach-tokens`](#nodes-that-run-already). Whatever the node
+tells for such a token was asked by that one. The token that may do everything asks it only which calls it has, which is no
+secret. The clocks of a node that parliament started come from its BMC, by parliament's login there. Where the node gives
+nothing, the answer says why:
 
 | Answer | |
 |---|---|
@@ -578,10 +581,11 @@ curl -H "Authorization: Bearer $token" $api/v0/operator/graphql \
   -d '{"enclosures": ["tray-1", "tray-2"], "body": {"query": "{machine {computers {computer state {key value}}}}"}}'
 ```
 
-**A BMC that is out**, by `machine-remove` with the component that is the BMC, answers nobody. Its node is there all the same: it
-stays `joined`, its computers run on, and the acts and reads of this section work, as they do not go by the BMC. The status has
-`bmcOut` for its enclosure, and among [the BMCs' clocks](#the-bmcs-clocks) it is `absent`. `machine-reseat` puts it back in, and
-`bmcOut` is gone. A restore has it as the snapshot had. No event says either, but for the `operator` of the act.
+**A BMC that is out**, by `machine-remove` with the component that is the BMC, answers nobody. Its node is there all the same:
+it stays `joined`, its computers run on, and the acts and reads of this section work, as they do not go by the BMC. Only an act
+on the BMC itself is refused as `absent`, as `controller-reset` or `surface-set`. The status has `bmcOut` for its enclosure, and
+among [the BMCs' clocks](#the-bmcs-clocks) it is `absent`. `machine-reseat` puts it back in, and `bmcOut` is gone. A restore has
+it as the snapshot had. No event says either, but for the `operator` of the act.
 
 The roost says which component is the BMC. Without `--roost`, or for a platform that it does not have, `bmcOut` is of the
 component `bmc`, and is not there where the BMC has another name.
@@ -653,6 +657,9 @@ at every enclosure as `site-holds`, and `enclosures` has the call to use:
 | `schedule-clear` | `schedule/clear` |
 | `restore`, and all of `snapshot` | `restore` and `snapshot`. The read is refused too, as it has the node's secrets |
 
+**To pull an enclosure** by `facts/enclosure` its kind has to name its `feed`, or have it from the roost, and so do the kinds of
+all that sits in it. Else nothing could tell a node that its AC is gone, and the act is refused as `no-feed`.
+
 What an enclosure holds at one that [sits in it](../reference/site-file.md#an-enclosure-in-another) is no fact that a call sets.
 So `machine-choose` of the choice that the kind has as `perst` is refused as `held-by-another`, and `heldBy` has the enclosure
 that holds it. It changes with the power of that one, as by the button of its host:
@@ -662,7 +669,8 @@ that holds it. It changes with the power of that one, as by the button of its ho
 ```
 
 The part of a server that such an enclosure [is](../reference/site-file.md#the-card-in-a-slot) is held the other way round:
-`machine-replace` of it at the server is `held-by-another`, by the card. Give the act to the card, and the server follows:
+`machine-replace` of it at the server is `held-by-another`, by the card, with a serial number in its body or without. Give the act
+to the card, and the server follows:
 
 ```
 curl -H "Authorization: Bearer $token" $api/v0/operator/machine-replace \
@@ -673,8 +681,9 @@ So are the numbers of that part. A `machine-identity` at the server is `held-by-
 says, by the part or by the path of a resource that shows it, and then changes no other number either. A number that it gives as
 it is does no harm, so what `machine-identity-read` gave can be given back whole. The MAC addresses and GUIDs of a part move
 together, so the card holds all of them if it says one. At the card the act is done, and the server's node is given the same as a
-change of numbers: a fault that it has of the part stays. Which path shows which number the server's node says. One that it does
-not say is not refused, and is put right.
+change of numbers: a fault that it has of the part stays. So both BMCs show the new numbers. What the server's own system reads
+from the device is [a matter of its slot](../reference/site-file.md#the-card-in-a-slot). Which path shows which number the
+server's node says. One that it does not say is not refused, and is put right.
 
 As long as `perst` is `unknown`, or the card has shown no serial number, nobody holds it, and the act is done. What the node then
 has is put right once that is known.
@@ -1188,7 +1197,8 @@ One that cannot be read has a `reason` in place of both, and no time:
 | `no-answer` | None came within 5 s, as from a BMC without power, or that of an attached node is not as its API has it |
 | `no-clock` | It answered, and not with a date. Or an attached node refuses, or has no clock to give, as for a BMC that is in and runs firmware of its own |
 
-Where the BMC of a node that parliament started gives no answer, the node is asked whether it is out, and has 5 s more for that.
+Where the BMC of a node that parliament started gives no answer, the node is asked once whether it is out, and has 5 s more for
+that, whatever number of addresses the BMC has.
 
 ## Hosts that are virtual machines
 

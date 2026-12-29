@@ -3222,14 +3222,15 @@
                   "properties": {
                     "reason": {
                       "enum": [
-                        "half-restored"
+                        "half-restored",
+                        "no-feed"
                       ]
                     }
                   }
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it."
           },
           "413": {
             "content": {
@@ -5142,6 +5143,7 @@
                         "conflict",
                         "half-restored",
                         "held-by-another",
+                        "no-feed",
                         "site-holds"
                       ]
                     }
@@ -5149,7 +5151,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
           },
           "413": {
             "content": {
