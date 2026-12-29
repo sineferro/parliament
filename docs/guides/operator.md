@@ -1294,7 +1294,7 @@ Put an image for x86-64 at `server-1/node-1/disk0.raw` and `server-2/node-1/disk
   card's computer is off has no link.
 - **Both lose AC together here**, as both hang on the same feed. The site file says so, and nothing else does.
 - **The BMC of the card does not know the card's mode.** What it shows of a mode is its platform's, and cuckoo has its own.
-- **It needs v0.15.0 of tyto and v0.4.0 of cuckoo.** On a computer that is not Arm, the card's computer runs without KVM: its
+- **It needs v0.16.0 of tyto and v0.5.0 of cuckoo.** On a computer that is not Arm, the card's computer runs without KVM: its
   first boot takes about half a minute, and it may keep as many processors busy as it has.
 
 ## Provisioning by network
