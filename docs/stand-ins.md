@@ -9,7 +9,7 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
 | Word | What is so |
 |---|---|
 | `a-cable-moves-in-2-s` | It has a link. How long the plug of a real one is out depends on who moves it |
-| `ac-is-not-told` | It names no feed, so its node is not told of AC |
+| `ac-is-not-told` | It names no feed, so its node is not told of AC. `facts/enclosure` refuses to pull it, and a feed or a bus that goes changes the site's facts alone |
 | `delivers-while-it-has-ac` | It feeds a bus and does not show whether it delivers |
 | `card-is-dark-without-power` | It has a link at a network card, which has no carrier while `powered` does not hold. A real one may keep it on standby power |
 | `deployment-id-is-its-own` | Each node has a deployment id of its own. Whether the enclosures of a real rack share one is not known |
@@ -23,7 +23,7 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
 | `position-is-not-told` | Its node does not learn where it sits, which its BMC may show otherwise |
 | `powered-while-it-has-ac` | It has a link and does not show whether its ports have power |
 | `reset-is-not-told` | It sits in another enclosure, and is not told when that one holds it in reset: its kind has no `perst`, or the other's no `releasesPerst`. Or its kind has a `perst` and it sits in none, so its node keeps the value that it begins with |
-| `serial-is-not-told` | It sits in another enclosure and names no [`part`](reference/site-file.md#the-card-in-a-slot) of it, so that one does not show its serial number |
+| `serial-is-not-told` | It sits in another enclosure and names no [`part`](reference/site-file.md#the-card-in-a-slot) of it, so that one does not show its numbers |
 | `share-is-even` | It feeds a bus with others, and is told an equal part of the draw. How real ones share is not known |
 | `share-is-not-told` | It feeds a bus, and does not learn how much of the draw is its own |
 | `short-reset-is-missed` | It is told when what it sits in holds it in reset, as far as readings show it. A reset that begins and ends between two of these, as a restart of a server may give, is not told |

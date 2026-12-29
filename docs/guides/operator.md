@@ -62,6 +62,7 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 | `--cert`, `--key` | The certificate of the operator API and its key, for [TLS](#with-tls) | The API is plain HTTP |
 | `--client-ca` | The CA that signs the clients' certificates | A client needs none |
 | `--token-file` | The file of the API's token | `token` in the run directory |
+| `--read-token-file` | The file of the tokens that [may only read](#tokens-that-may-only-read). `run` takes it too | The API takes none |
 | `--from` | A [snapshot](#snapshots) of the site, for it to begin as that | It begins with every fact in order |
 | `--graphql=false` | The API answers no [question in GraphQL](#questions-in-graphql), and holds nothing in memory for them. `run` takes it too | It answers them |
 | `--networks` | The [networks](#networks-inside) that run inside, as a YAML file. `run` takes it too | None runs |
@@ -71,7 +72,7 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 An option that is given and empty, as by a variable that is not set, is refused with code 2, in every command.
 
 A token is never an argument. Its file must be closed to the group and others, unless `--insecure-files` is given, and hold at
-least 16 characters. The API's is made, with a new token, where it is not there.
+least 16 characters. The API's is made, with a new token, where it is not there. That of `--read-token-file` is not.
 
 **One parliament at a time has a run directory**, and takes it before it reads or writes anything there. One that finds nodes of
 an earlier run in it waits up to 5 s for them to end, and is refused with code 2 where one still answers at its `ENCLOSURE.sock`:
@@ -157,6 +158,14 @@ enclosure is named twice, and names that the site does not have are passed over.
 the `user` and `password` of the BMCs, which are for the inventory and scenarios; another member is refused. Without them a
 scenario asks a BMC with no login.
 
+A map may have a `readToken` too, which is one of the node's that may only read, as its `TYTO_ADMIN_READ_TOKEN`. By that one
+parliament reads from the node for [whoever may only read](#tokens-that-may-only-read). It is refused if it is a `token` in the
+file as well.
+
+```yaml
+r2-shelf: {token: a-token-for-this, readToken: a-token-that-may-only-read}
+```
+
 The file has the mode 0600, or is root's and its group may read it. Kubernetes mounts a Secret like that for a pod with an
 `fsGroup`, where its `defaultMode` is 0440. So parliament reads it where it is mounted, and sees it change, without being root.
 
@@ -166,7 +175,7 @@ White space at the end of a token is dropped, as many a Secret has a newline the
 event. stderr names it too. It is told of after three readings, where one that does not answer is [`lost`](#when-a-run-is-valid)
 after 5 s. While there is such a node the file is read again each second, tokens and logins, and the node joins once its token is
 right. A file that is wrong by then changes nothing, and stderr says so. At other times the file is not read, so a login that
-changes alone is for the next `serve`.
+changes alone is for the next `serve`. Only a `readToken` is looked up in it each time that it is used.
 
 **A node may come back with another tyto.** Parliament reads what its API has as it joins, after it was `lost`, and as its
 `new-run` is seen. So the acts of a newer one are there at once, and one without the acts that every site needs is `lost`.
@@ -287,8 +296,9 @@ never fewer than 100000 nor more than 2000000. A kept event takes about 200 byte
 and the process may take three times that while the log fills.
 
 **A `change` event is only of a key that the site goes by**: one that the kind of the enclosure names in `powered`, `load`,
-`delivers` or `share`, or that of its feed, of a port with a link or of a leak detector. Who waits for another, as one for the
-health of a part, waits for ever. `GET operator/machine-changes?enclosure=NAME&after=SEQ` has every key of a node.
+`delivers` or `share`, or that of its feed, of a port with a link, of a leak detector, or of a number of a card that sits in a
+server, at both. Who waits for another, as one for the health of a part, waits for ever.
+`GET operator/machine-changes?enclosure=NAME&after=SEQ` has every key of a node.
 
 An act that waits is done later than was asked where a change of the scale leaves less than the lead until its instant, or takes
 longer than that. All nodes do it at the first instant that they can meet then. That is the instant of the fact, and the act is
@@ -300,7 +310,59 @@ itself, as a bus that falls with its shelf, has the instant of that. The other n
 read.
 
 A refusal is `{"reason": "WORD"}`, with `enclosure` where one is the cause, and `enclosures` where more may be, by name
-and with a word for each. The reference has what each word says. Without the token every answer is 401, with no body.
+and with a word for each. The reference has what each word says. Without a token every answer is 401, with no body.
+
+### Tokens that may only read
+
+For a dashboard, a script that watches, or a person who is to see the site and change nothing, give tokens of their own in the
+file of `--read-token-file`, one a line and 64 at most:
+
+```
+(umask 077; { echo "# the wall in the lab"; openssl rand -hex 24; } > readers)
+parliament serve site.yaml --read-token-file readers ...
+```
+
+Blank lines and those that begin with `#` are passed over. None may be the API's own token, or be there twice. Parliament reads
+the file at each request that bears a token, but for the API's own. So a line that is added counts at once, and one that is taken
+out ends that token and no other. Write the new file beside the old one, closed to the group and others too, and move it there
+with `mv`:
+
+```
+(umask 077; grep -v TOKEN readers > readers.new); mv readers.new readers
+```
+
+If the file is wrong, open to others or gone, the last good tokens stay, and stderr says why, once. So after you take one out see
+that it gets 401. To end every such token leave the file empty.
+
+Such a token takes the calls that only tell something: `openapi.json`, `status`, `site`, `graphql`, `clock`,
+`controller/clocks`, `enclosures`, `changes`, `GET operator/READ` and, of the acts, `operator/graphql`, which asks the nodes [a
+question](#acts-of-the-nodes). Every other one is refused with 403 `read-only` before its body is read. So are `schedule`, as an
+act that waits may have a password in its body, and `networks/period`, which begins to measure anew. In the reference each call
+says by `x-read-only-token` whether it is for them.
+
+What may be a secret is left out of an answer to such a token:
+
+- the `seed` of a node, by which the tokens of its Redfish sessions can be worked out;
+- the value of a machine key that is a setting, a staged setting or the address of an image, in `changes` and in `differs` of the
+  status, where a kind of the site file goes by such a key;
+- the `value` of the event `dropped`, which has the body of an act;
+- the texts for people, which are `error` of an event and `error` and `trouble` of a network, as they may name the file of a key.
+  The `reason` stays.
+
+**From a node** such a token reads what the node itself tells one, as parliament asks it by a token of the node's that may only
+read, and so are its questions by `operator/graphql`. Each node that parliament starts gets one, beside its other token and in
+its environment. An attached one has it in [`--attach-tokens`](#nodes-that-run-already). Whatever the node
+tells for such a token was asked by that one. The token that may do everything asks it only which calls it has, which is no
+secret. The clocks of a node that parliament started come from its BMC, by parliament's login there. Where the node gives
+nothing, the answer says why:
+
+| Answer | |
+|---|---|
+| 403 `read-only` | The node does not tell that by such a token, as its `schedule` |
+| 409 `no-read-token` | There is none for the node. It is attached, and the file names no `readToken` |
+| 502 `read-token-refused` | The node does not take it, as one that has ended |
+
+In `controller/clocks` the last two are the `reason` of an attached node, and in `operator/graphql` that of any enclosure.
 
 ### The structure of the site
 
@@ -493,6 +555,41 @@ curl -H "Authorization: Bearer $token" $api/v0/schedule/add -d '{"act": "operato
     "body": {"component": "bmc", "firmware": "image", "slot": "active", "version": "9.9"}}}'
 ```
 
+**Other numbers for the hardware that is in**, as a serial number or a MAC address. `machine-identity-read` lists what can be
+changed, and `machine-identity` changes what its body names, all of it or nothing. Faults, power and firmware stay, unlike with
+`machine-replace`, which puts another part in. What the read gives can be edited and given back:
+
+```
+curl -H "Authorization: Bearer $token" "$api/v0/operator/machine-identity-read?enclosure=tray-1"
+curl -H "Authorization: Bearer $token" $api/v0/operator/machine-identity \
+  -d '{"enclosures": ["tray-1"], "body": {"parts": {"nic1": {"serial": "NIC-0007", "mac.P1": "02:00:5E:00:40:01"}}}}'
+```
+
+**The numbers of now as those of the start**, once they are set up. Until the first boot of a computer of the node they are that
+by themselves, and after it, or after another baseline, the act is refused as `baseline-frozen` unless its body is
+`{"again": true}`. Each node has a baseline of its own, a card and the server that it sits in too:
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/operator/machine-baseline -d '{"enclosures": ["tray-1", "tray-2"]}'
+```
+
+**A question to the nodes** in tyto's GraphQL, about what a machine is made of, its state and how it is shown. It is not the
+[question about the site](#questions-in-graphql), which no node is asked. For a token that may only read it leaves no event:
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/operator/graphql \
+  -d '{"enclosures": ["tray-1", "tray-2"], "body": {"query": "{machine {computers {computer state {key value}}}}"}}'
+```
+
+**A BMC that is out**, by `machine-remove` with the component that is the BMC, answers nobody. Its node is there all the same:
+it stays `joined`, its computers run on, and the acts and reads of this section work, as they do not go by the BMC. Only an act
+on the BMC itself is refused as `absent`, as `controller-reset` or `surface-set`. The status has `bmcOut` for its enclosure, and
+among [the BMCs' clocks](#the-bmcs-clocks) it is `absent`. `machine-reseat` puts it back in, and `bmcOut` is gone. A restore has
+it as the snapshot had. No event says either, but for the `operator` of the act.
+
+The roost says which component is the BMC. Without `--roost`, or for a platform that it does not have, `bmcOut` is of the
+component `bmc`, and is not there where the BMC has another name.
+
 **A boot that hangs, and what the tool asked the BMC meanwhile**:
 
 ```
@@ -530,7 +627,8 @@ The answer has what became of it at each enclosure. One may refuse what another 
 - **What was done stays done.** A tray that was turned off by its button stays off, and what hangs on it follows. A part that was
   taken out, or sits badly, stays so. Its link is told what the site has for it once it is back.
 - **A read** has the node's answer as it is, up to 16 MiB. A refusal is the node's, with its status, or 409 `not-joined`, 404
-  `no-route` where its tyto has no such read, or 502 with `no-answer` or `too-big`. Its instants are the node's.
+  `no-route` where its tyto has no such read, or 502 with `no-answer` or `too-big`. Its instants are the node's. One for a token
+  that [may only read](#tokens-that-may-only-read) can be refused in two more ways.
 - **`level`** moves a node to another bundle, and begins another life of it, with its sessions gone. tyto has it only for a node
   without a deployment id. So it works for one that is [attached](#nodes-that-run-already) and was started without
   `--deployment-id`, and is `no-act` for each that parliament starts, as these have one. The run stays valid, and `bundle` in the
@@ -559,6 +657,9 @@ at every enclosure as `site-holds`, and `enclosures` has the call to use:
 | `schedule-clear` | `schedule/clear` |
 | `restore`, and all of `snapshot` | `restore` and `snapshot`. The read is refused too, as it has the node's secrets |
 
+**To pull an enclosure** by `facts/enclosure` its kind has to name its `feed`, or have it from the roost, and so do the kinds of
+all that sits in it. Else nothing could tell a node that its AC is gone, and the act is refused as `no-feed`.
+
 What an enclosure holds at one that [sits in it](../reference/site-file.md#an-enclosure-in-another) is no fact that a call sets.
 So `machine-choose` of the choice that the kind has as `perst` is refused as `held-by-another`, and `heldBy` has the enclosure
 that holds it. It changes with the power of that one, as by the button of its host:
@@ -568,12 +669,21 @@ that holds it. It changes with the power of that one, as by the button of its ho
 ```
 
 The part of a server that such an enclosure [is](../reference/site-file.md#the-card-in-a-slot) is held the other way round:
-`machine-replace` of it at the server is `held-by-another`, by the card. Give the act to the card, and the server follows:
+`machine-replace` of it at the server is `held-by-another`, by the card, with a serial number in its body or without. Give the act
+to the card, and the server follows:
 
 ```
 curl -H "Authorization: Bearer $token" $api/v0/operator/machine-replace \
   -d '{"enclosures": ["dpu-1"], "body": {"component": "board", "serial": "CARD-0002"}}'
 ```
+
+So are the numbers of that part. A `machine-identity` at the server is `held-by-another` where it would change one that the card
+says, by the part or by the path of a resource that shows it, and then changes no other number either. A number that it gives as
+it is does no harm, so what `machine-identity-read` gave can be given back whole. The MAC addresses and GUIDs of a part move
+together, so the card holds all of them if it says one. At the card the act is done, and the server's node is given the same as a
+change of numbers: a fault that it has of the part stays. So both BMCs show the new numbers. What the server's own system reads
+from the device is [a matter of its slot](../reference/site-file.md#the-card-in-a-slot). Which path shows which number the
+server's node says. One that it does not say is not refused, and is put right.
 
 As long as `perst` is `unknown`, or the card has shown no serial number, nobody holds it, and the act is done. What the node then
 has is put right once that is known.
@@ -1078,9 +1188,17 @@ The BMC of an attached node may be out of parliament's reach, so that node is as
 operator API. It gives them under its own names for them, to the nanosecond, whether or not the BMC has power or shows a date by
 Redfish. So the same platform may show a clock when attached and none when started here.
 
-One that cannot be read has a `reason` in place of both: `not-joined`; `no-answer` within 5 s, as from a BMC without power; or
-`no-clock` where it answered, and not with a date. An attached node that refuses or has no clock to give is `no-clock`, and one
-whose answer is not as its API has it is `no-answer`.
+One that cannot be read has a `reason` in place of both, and no time:
+
+| `reason` | |
+|---|---|
+| `not-joined` | The enclosure's node is not there |
+| `absent` | The BMC [is out](#acts-of-the-nodes). An attached node says it of its other controllers too |
+| `no-answer` | None came within 5 s, as from a BMC without power, or that of an attached node is not as its API has it |
+| `no-clock` | It answered, and not with a date. Or an attached node refuses, or has no clock to give, as for a BMC that is in and runs firmware of its own |
+
+Where the BMC of a node that parliament started gives no answer, the node is asked once whether it is out, and has 5 s more for
+that, whatever number of addresses the BMC has.
 
 ## Hosts that are virtual machines
 
@@ -1176,7 +1294,7 @@ Put an image for x86-64 at `server-1/node-1/disk0.raw` and `server-2/node-1/disk
   card's computer is off has no link.
 - **Both lose AC together here**, as both hang on the same feed. The site file says so, and nothing else does.
 - **The BMC of the card does not know the card's mode.** What it shows of a mode is its platform's, and cuckoo has its own.
-- **It needs v0.15.0 of tyto and v0.4.0 of cuckoo.** On a computer that is not Arm, the card's computer runs without KVM: its
+- **It needs v0.16.0 of tyto and v0.5.0 of cuckoo.** On a computer that is not Arm, the card's computer runs without KVM: its
   first boot takes about half a minute, and it may keep as many processors busy as it has.
 
 ## Provisioning by network

@@ -72,11 +72,14 @@ var DefaultPace = Pace{Every: 100 * time.Millisecond, Limit: 5 * time.Second}
 // Why a Join or a Cancel came to nothing. What is wrong with an act is one of the errors of facts.
 var (
 	ErrUnknown = errors.New("reconcile: the site has no such enclosure")
-	ErrLeft    = errors.New("reconcile: the node left before it was read")
-	ErrLost    = errors.New("reconcile: the node did not answer")
-	ErrEnded   = errors.New("reconcile: the site no longer runs")
-	ErrNoAct   = errors.New("reconcile: there was no such act")
-	ErrOver    = errors.New("reconcile: the act does not wait any more, or is the end of a move")
+	// ErrNoFeed is an enclosure that is to be pulled, and whose kind, or that of one in it, names no feed: its node would keep
+	// its AC.
+	ErrNoFeed = errors.New("reconcile: the kind of the enclosure names no feed")
+	ErrLeft   = errors.New("reconcile: the node left before it was read")
+	ErrLost   = errors.New("reconcile: the node did not answer")
+	ErrEnded  = errors.New("reconcile: the site no longer runs")
+	ErrNoAct  = errors.New("reconcile: there was no such act")
+	ErrOver   = errors.New("reconcile: the act does not wait any more, or is the end of a move")
 )
 
 // Keeper owns the model of a site's facts and follows its nodes. It is safe for concurrent use.
@@ -112,9 +115,9 @@ type Keeper struct {
 	cabled  chan struct{}                // closed and replaced where Cables may be others
 
 	nodes    map[string]*node
-	last     map[string]*node  // the last to join, whether or not it left
-	firsts   map[string]string // by enclosure that is a part of another, the first serial number that it said
-	starting []*node           // Run has yet to follow them
+	last     map[string]*node     // the last to join, whether or not it left
+	hardware map[string]*hardware // by enclosure that is a part of another, once it said a serial number
+	starting []*node              // Run has yet to follow them
 
 	gate    gate
 	waiting queue
@@ -145,7 +148,7 @@ func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clo
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
 		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}),
-		nodes: map[string]*node{}, last: map[string]*node{}, firsts: map[string]string{}, troubles: newTroubles(),
+		nodes: map[string]*node{}, last: map[string]*node{}, hardware: map[string]*hardware{}, troubles: newTroubles(),
 		lines: lines{last: map[string]<-chan struct{}{}}}
 	k.gate.eased = sync.NewCond(&k.mu)
 	k.waiting.changed = func() {

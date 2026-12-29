@@ -147,14 +147,16 @@ func TestWhoHoldsASlot(t *testing.T) {
 			}
 			return by.By
 		}
-		for _, body := range []string{card, `{"component":"card","serial":"X-1","identity":{"mac.P1":"02:00:5E:00:20:02"}}`} {
+		for _, body := range []string{card, `{"component":"card"}`, `{"component":"card","serial":""}`,
+			`{"component":"card","serial":"X-1","identity":{"mac.P1":"02:00:5E:00:20:02"}}`,
+			`{"component":"card","resources":{"/redfish/v1/Slot":{"serial":"X-1"}}}`, `{"component":"card","more":1}`} {
 			r.want("who holds it: "+body, held("a", "machine-replace", body), map[string]string{"a": "b"})
 		}
 		none := map[string]string(nil)
 		r.want("another part", held("a", "machine-replace", `{"component":"nv0","serial":"X-1"}`), none)
 		r.want("the card itself", held("b", "machine-replace", `{"component":"board","serial":"X-1"}`), none)
 		r.want("taking it out", held("a", "machine-remove", `{"component":"card"}`), none)
-		r.want("what the node refuses", held("a", "machine-replace", `{"component":"card"}`), none)
+		r.want("no part", held("a", "machine-replace", `{"serial":"X-1"}`), none)
 		r.b.Set("q:board.serial", nodeapi.Value{Validity: "unpowered"})
 		r.passes(3)
 		r.want("one that shows no number", held("a", "machine-replace", card), none)
@@ -380,21 +382,21 @@ func TestAWidthIsSetRightBehindABadSeat(t *testing.T) {
 
 func TestReadOfANode(t *testing.T) {
 	run(t, nil, func(r *rig) {
-		got, out, err := r.k.Read(r.Context(), "a", "updates", "after=7")
+		got, out, err := r.k.Read(r.Context(), "a", "updates", "after=7", false)
 		r.want("a read", []any{string(got), out, err}, []any{`{"query":"after=7","read":"updates"}`, Outcome{Done: true}, nil})
-		_, out, err = r.k.Read(r.Context(), "a", "none", "")
+		_, out, err = r.k.Read(r.Context(), "a", "none", "", false)
 		r.want("a read that is not there", []any{out, err}, []any{Outcome{Reason: NoAct}, nil})
 		for _, id := range []string{"snapshot", "snapshot-taken"} {
 			held := new(HeldError)
-			if _, _, err := r.k.Read(r.Context(), "a", id, ""); !errors.As(err, &held) || held.Calls["a"] != "snapshot" {
+			if _, _, err := r.k.Read(r.Context(), "a", id, "", false); !errors.As(err, &held) || held.Calls["a"] != "snapshot" {
 				r.Errorf("%s = %v", id, err)
 			}
 		}
-		if _, _, err := r.k.Read(r.Context(), "c", "updates", ""); !errors.Is(err, ErrUnknown) {
+		if _, _, err := r.k.Read(r.Context(), "c", "updates", "", false); !errors.Is(err, ErrUnknown) {
 			r.Errorf("of no enclosure = %v", err)
 		}
 		r.k.Leave("a")
-		_, out, err = r.k.Read(r.Context(), "a", "updates", "")
+		_, out, err = r.k.Read(r.Context(), "a", "updates", "", false)
 		r.want("a read of none", []any{out, err}, []any{Outcome{Reason: NotJoined}, nil})
 	})
 }
@@ -489,5 +491,75 @@ func TestOperateLater(t *testing.T) {
 			}
 			r.want("doubts", slices.Contains(r.k.State().Doubts, "dropped"), true)
 		})
+	})
+}
+
+// Whether a BMC is out shows in the status and in nothing else, by the part that it is, also after a restore and a new run.
+func TestABMCThatIsOut(t *testing.T) {
+	for part, kind := range map[string]string{nodeapi.BMC: "", "nv0": "nv0"} {
+		named := func(_ *rig, s *site.Site, a, b *fake.Config) {
+			seated(nil, nil, a, b)
+			tray := s.Kinds["tray"]
+			tray.BMC = kind
+			s.Kinds["tray"] = tray
+		}
+		run(t, named, func(r *rig) {
+			body := `{"component":"` + part + `"}`
+			is := func(when string, a bool) {
+				r.Helper()
+				r.passes(2)
+				all := r.k.State().Enclosures
+				if all["a"].BMCOut != a || all["b"].BMCOut || all["a"].State != Joined || all["a"].Differs != nil {
+					r.Errorf("%s a is %+v and b is %+v", when, all["a"], all["b"])
+				}
+			}
+			is("in", false)
+			r.give(to("machine-remove", body, "a"))
+			is("out", true)
+			told := r.events()
+			if slices.ContainsFunc(told, func(e string) bool { return strings.Contains(e, ".absent") }) ||
+				!slices.Contains(told, "operator a machine-remove=") {
+				r.Errorf("told %q", told)
+			}
+			shot, err := r.k.Snapshot(r.Context(), take, func() {})
+			if err != nil {
+				r.Fatal(err)
+			}
+			held, err := r.a.Snapshot(r.Context())
+			if err != nil {
+				r.Fatal(err)
+			}
+			r.give(to("machine-reseat", body, "a"))
+			is("back in", false)
+			r.want("told of that", r.told(), []string{"operator a machine-reseat="})
+
+			r.k.Hold()
+			if err := r.a.Restore(r.Context(), held); err != nil {
+				r.Fatal(err)
+			}
+			r.restore(shot.Saved)
+			is("restored", true)
+			r.a.DropChanges()
+			is("read whole", true)
+			r.a.Restart()
+			is("in the next run", false)
+		})
+	}
+}
+
+// A kind that goes by whether its BMC is out has the events of that, as of any other key that it names.
+func TestABMCThatTheSiteGoesBy(t *testing.T) {
+	key := absentKey(nodeapi.BMC)
+	run(t, func(_ *rig, s *site.Site, a, b *fake.Config) {
+		seated(nil, nil, a, b)
+		tray := s.Kinds["tray"]
+		tray.Load = key
+		s.Kinds["tray"] = tray
+	}, func(r *rig) {
+		r.give(to("machine-remove", `{"component":"bmc"}`, "a"))
+		r.passes(2)
+		if told := r.events(); !slices.Contains(told, "change a "+key+"=") {
+			r.Errorf("told %q", told)
+		}
 	})
 }

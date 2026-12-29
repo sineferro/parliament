@@ -3,16 +3,11 @@
 package nodeapi
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -94,61 +89,12 @@ func (d contractDocument) holds(t *testing.T, at string, s schema, typ reflect.T
 	}
 }
 
-// serveNode is serveBoth for who needs the operator address alone.
-func serveNode(t *testing.T, platform ...string) string {
-	t.Helper()
-	admin, _ := serveBoth(t, platform...)
-	return admin
-}
-
-// serveBoth starts a node of the binary and the roost that the environment names, and gives the addresses of its operator API and
-// of its Redfish.
-func serveBoth(t *testing.T, platform ...string) (admin, redfish string) {
-	t.Helper()
-	binary, roost := realnode.Need(t)
-	accounts := filepath.Join(t.TempDir(), "accounts")
-	if err := os.WriteFile(accounts, []byte("admin:0123456789abcdef:Administrator\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background()) // t.Context ends before the clean-up
-	cmd := exec.CommandContext(ctx, binary, append([]string{"serve", "--roost", roost, "--platform"}, platform...)...)
-	cmd.Args = append(cmd.Args, "--accounts", accounts, "--addr", "127.0.0.1:0", "--admin-addr", "127.0.0.1:0")
-	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "TYTO_") }),
-		"TYTO_ADMIN_TOKEN="+testToken)
-	cmd.Stderr = os.Stderr
-	out, err := cmd.StdoutPipe()
+func TestContract(t *testing.T) {
+	address, _ := realnode.Serve(t, nil, "levels", "--bundle", "b1")
+	c, err := Dial(address, realnode.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	hangs := time.AfterFunc(waiting, cancel) // of its start, and then of its end
-	t.Cleanup(func() {
-		defer cancel()
-		hangs.Reset(waiting)
-		defer hangs.Stop()
-		cmd.Process.Signal(syscall.SIGTERM)
-		if err := cmd.Wait(); err != nil {
-			t.Error(err)
-		}
-	})
-	for lines := bufio.NewScanner(out); lines.Scan(); {
-		switch what, address, _ := strings.Cut(lines.Text(), " "); what {
-		case "redfish":
-			redfish = address
-		case "admin":
-			hangs.Stop()
-			return address, redfish
-		}
-	}
-	t.Fatal("the node did not start")
-	return "", ""
-}
-
-func TestContract(t *testing.T) {
-	address := serveNode(t, "levels", "--bundle", "b1")
-	c := dialTo(t, address)
 	ctx, cancel := context.WithTimeout(t.Context(), waiting)
 	defer cancel()
 

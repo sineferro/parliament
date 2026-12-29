@@ -29,8 +29,8 @@ its line here. Times are of the real clock, whatever the scale of the site, but 
 
 The platforms of a roost are read by roost, whose own limits hold. The other files of `parliament routes` and the network of
 `parliament make` are read by flightpath, whose [own page](https://github.com/sineferro/flightpath/blob/main/docs/bounds.md) has
-their limits. These files of the user's are read whole and have no limit: the accounts, the tokens, the certificates and the
-status that `parliament report --status` takes.
+their limits. These files of the user's are read whole and have no limit: the accounts, the API's token, those of attached
+nodes, the certificates and the status that `parliament report --status` takes.
 
 ## Files that parliament writes
 
@@ -47,6 +47,7 @@ status that `parliament report --status` takes.
 | What | Limit | Constant | Past it |
 |---|---|---|---|
 | An answer of a node | 16 MiB | `nodeapi.MaxAnswer` | It counts as no answer. A read that a driver asked for is `too-big` |
+| The serial numbers that a card was given and was not read to have yet | 1024 | `reconcile.maxGiven` | The oldest are forgotten, so the server may be told of the wrong one of a new card and a new number |
 | A request to a node that sets no limit of its own | 10 s | `nodeapi.defaultLimit` | No answer |
 | A request of the site's time to a node, and an act once it is due | 2 s | `timing.patience` | `missed` |
 | All that joins a node to the site's time, or checks its clock | 10 s | `timing.settling` | No answer |
@@ -78,6 +79,7 @@ status that `parliament report --status` takes.
 | What | Limit | Constant | Past it |
 |---|---|---|---|
 | All that one BMC is asked for its clocks | 5 s | `api.clockLimit` | `no-answer` |
+| Its node, for whether a BMC that gave no answer is out | 5 s more, for all its addresses | `api.clockLimit` | `no-answer` |
 | An answer to that | 1 MiB | `api.maxAnswer` | It is cut there, and is `no-clock` |
 | A request of a scenario to a BMC | 10 s | `scenario.bmcTime` | No answer |
 
@@ -88,7 +90,7 @@ status that `parliament report --status` takes.
 | The header of a request | 10 s | `api.headerLimit` | The connection is closed |
 | A connection between two requests | 2 min | `api.idleLimit` | The connection is closed |
 | The events of one answer | 10000 | `max` of `changes` | Refused, `bad-body` |
-| The body of a request | 64 KiB, and 30 s | `usualBody` and `bodyIn` of flightpath's `operator` | Refused |
+| The body of a request | 64 KiB, and 30 s. 1 MiB for `operator/ACT`, as the numbers of a large machine take | `usualBody` and `bodyIn` of flightpath's `operator`, `api.maxOperated` | Refused |
 | A question in GraphQL, as a text | That of the body of a request, 64 KiB | `usualBody` of flightpath's `operator` | Refused |
 | Fields within fields of a question | 16, one more than clients need to read the schema | `graph.maxDepth` | Refused, `too-deep`, without a part of an answer |
 | The parts of the site that a question visits, each as often as it comes by it | 30000. Each text of a list, as of `unread`, is one, and so is each cable that `links(network:)` leaves out. With each 16 colons in the question, by which fields can have other names, a visit counts for one more, and with each 64 bytes of its names beyond the first 20 of each | `graph.maxVisits`, `graph.freeNames`, `graph.freeLetters`, `graph.usualName` | Refused, `too-much`, as soon as it has counted so many |
@@ -99,6 +101,7 @@ status that `parliament report --status` takes.
 | The mistakes of a question that are told | 10 | `graph.maxTold` | The others are left out |
 | Requests under way when the site ends | 2 s | `api.grace` | They are cut off |
 | A token | At least 16 characters | `serve.minToken` | Refused at the start |
+| The tokens that may only read, and their file | 64, and 64 KiB | `serve.maxReadTokens`, `serve.maxReadFile` | Refused at the start. Later the last good ones stay |
 | The delay of a cable | 3600 s | `facts.MaxDelay` | Refused |
 
 On a site of 1200 enclosures and 2800 links the dearest questions known that are answered took a tenth of a second and some 20

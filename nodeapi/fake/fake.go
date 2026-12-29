@@ -43,6 +43,9 @@ const Level = "level"
 // reads is what a Node can be asked for by id.
 var reads = []string{"machine-changes", "updates"}
 
+// ReadOnly is the word by which a node refuses a reader what is not for one.
+const ReadOnly = "read-only"
+
 // Supply is the key of the power of the supply that a feed alone feeds. A Node of several feeds has one for each.
 func Supply(feed string) string { return regionKey("psu-"+feed, statekey.PowerRegion) }
 
@@ -73,6 +76,8 @@ type Config struct {
 	Input     string            // the signal that takes a value from outside, held at i:<signal> once given, "" for none
 	Choice    string            // the choice of a part, as slot.perst, asserted or released at <choice>.active, "" for none
 	Numbers   map[string]string // by key, as q:card.serial, what tells its parts apart. One with a serial number can be replaced
+	Shows     map[string]string // by the place in Redfish, as /redfish/v1/Card#/SerialNumber, which of Numbers it shows
+	Old       bool              // it is of a tyto that can neither change its numbers nor take a baseline or a question
 	Guest     bool              // it runs a guest, so it refuses every change of its clock's scale
 	Bare      bool              // it models no machine to take a snapshot of
 	Seats     bool              // the parts of its links can be taken out, and <component>.link-set is what each is set to
@@ -107,7 +112,12 @@ type process struct {
 	dropped uint64 // the last change that history no longer holds
 	history []nodeapi.Change
 
+	first   map[string]string // the numbers that its parts count as having started with
+	renewed map[string]bool   // the parts that came in place of those
+	frozen  bool              // first is no longer set up
+
 	stalls   int       // the updates that Stall has it stall
+	made     int       // how many serial numbers it made up
 	refuses  string    // the word with which it refuses a snapshot, "" for none
 	store    string    // what its controllers hold apart from the machine
 	busy     time.Time // until when a request is under way, zero for none
@@ -151,6 +161,7 @@ func (n *Node) start() {
 	if n.cfg.Choice != "" {
 		n.state[n.cfg.Choice+"."+statekey.Active] = nodeapi.Value{Text: Choices[0]}
 	}
+	n.first, n.renewed = maps.Clone(n.cfg.Numbers), map[string]bool{}
 	for key, text := range n.cfg.Numbers {
 		n.state[key] = nodeapi.Value{Text: text}
 	}
@@ -353,7 +364,7 @@ func (n *Node) do(ctx context.Context, a nodeapi.Act) (body string, err error) {
 }
 
 // answering is the acts whose answer has a body.
-var answering = []string{Stall, "clock-advance", "clock-scale"}
+var answering = []string{Stall, "clock-advance", "clock-scale", "machine-identity", nodeapi.Question}
 
 func (n *Node) Answers(ctx context.Context, act string) (bool, error) {
 	return call(ctx, n, func() (bool, error) {
@@ -364,23 +375,71 @@ func (n *Node) Answers(ctx context.Context, act string) (bool, error) {
 	})
 }
 
-// Refuse has each Read get err, until it is nil.
+// Refuse has each Read and each question of a reader get err, until it is nil.
 func (n *Node) Refuse(err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.unread = err
 }
 
-// Read gives an object of what was asked for, for any id in reads.
+// The reads of which a reader is told less, or nothing.
+const (
+	readStatus   = "status"
+	readSchedule = "schedule"
+)
+
+// Read gives what the numbers are and where they show, the seed in "status", and for any other id in reads an object of what was
+// asked for.
 func (n *Node) Read(ctx context.Context, id, query string) (jsonv1.RawMessage, error) {
 	return call(ctx, n, func() (jsonv1.RawMessage, error) {
 		if n.unread != nil {
 			return nil, n.unread
 		}
+		switch id {
+		case readStatus:
+			return json.Marshal(map[string]string{"seed": n.seed})
+		case readSchedule:
+			return json.Marshal(map[string]int{"entries": len(n.entries)})
+		}
+		if !n.cfg.Old {
+			switch id {
+			case "machine-identity-read":
+				return json.Marshal(n.numbers())
+			case "machine-presentation":
+				return json.Marshal(n.places())
+			}
+		}
 		if !slices.Contains(reads, id) {
 			return nil, nodeapi.ErrNoAct
 		}
 		return json.Marshal(map[string]string{"read": id, "query": query}, json.Deterministic(true))
+	})
+}
+
+// ReadAsReader is Read, with nothing of a "status" that is a secret and a refusal of the "schedule".
+func (n *Node) ReadAsReader(ctx context.Context, id, query string) (jsonv1.RawMessage, error) {
+	switch id {
+	case readStatus:
+		return call(ctx, n, func() (jsonv1.RawMessage, error) { return jsonv1.RawMessage("{}"), n.unread })
+	case readSchedule:
+		return call(ctx, n, func() (jsonv1.RawMessage, error) {
+			return nil, cmp.Or[error](n.unread, &nodeapi.Refusal{Status: 403, Reason: ReadOnly})
+		})
+	}
+	return n.Read(ctx, id, query)
+}
+
+// QuestionAsReader gives no seed, which DoAnswered gives for any question.
+func (n *Node) QuestionAsReader(ctx context.Context, body jsonv1.RawMessage) (jsonv1.RawMessage, error) {
+	return call(ctx, n, func() (jsonv1.RawMessage, error) {
+		if n.unread != nil {
+			return nil, n.unread
+		}
+		do, came := n.act(nodeapi.Act{Name: nodeapi.Question, Body: body})
+		if do == nil {
+			return nil, came.err()
+		}
+		return jsonv1.RawMessage(`{"data":{}}`), nil
 	})
 }
 

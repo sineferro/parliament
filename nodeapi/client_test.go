@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -110,6 +111,9 @@ func TestClientReads(t *testing.T) {
 				{Seq: 44, At: fiveOn, Key: "c", Gone: true}}}},
 		{"controller-clocks", "GET /admin/v1/controller/clocks", `[{"controller":"bmc",` + now + `,"new":1}]`,
 			[]ControllerClock{{Controller: "bmc", Now: noon}}},
+		{"controller-clocks", "GET /admin/v1/controller/clocks", `[{"controller":"bmc","reason":"absent"},` +
+			`{"controller":"far",` + now + `,"reason":"absent"}]`,
+			[]ControllerClock{{Controller: "bmc", Reason: ClockAbsent}, {Controller: "far", Reason: ClockAbsent}}},
 		{"schedule", "GET /admin/v1/schedule", `{` + now + `,"dropped":0,"entries":[
 			{"id":1,"act":"machine-link","body":{},"due":"2026-03-04T12:00:00.123456789Z","state":"failed",
 			 "at":"2026-03-04T12:00:05.123456789Z","status":409,"reason":"absent"},
@@ -205,6 +209,55 @@ func TestClientLacksAct(t *testing.T) {
 	}
 }
 
+// What is read for a reader is never asked by the token that may do everything, but for what the node's API has.
+func TestClientReadsAsReader(t *testing.T) {
+	const document = `{"paths":{"/admin/v1/updates":{"get":{"operationId":"updates","responses":{"200":{}}}},
+		"/admin/v1/graphql":{"post":{"operationId":"graphql","responses":{"200":{}}}},
+		"/admin/v1/controller/clocks":{"get":{"operationId":"controller-clocks","responses":{"200":{}}}}}}`
+	var by []string
+	var asked string
+	status, body := 200, `[]`
+	c := startNode(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == getDocument.path {
+			io.WriteString(w, document)
+			return
+		}
+		by = append(by, r.Header.Get("Authorization"))
+		b, _ := io.ReadAll(r.Body)
+		asked = r.Method + " " + r.URL.Path + " " + string(b)
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	})
+	read := func() error { _, err := c.ReadAsReader(t.Context(), "updates", ""); return err }
+	clocks := func() error { _, err := c.ControllerClocksAsReader(t.Context()); return err }
+	question := func() error { _, err := c.QuestionAsReader(t.Context(), []byte(`{"query":"x"}`)); return err }
+	for i, ask := range []func() error{read, clocks, question} {
+		for name, reader := range map[string]func(context.Context) string{"nothing": nil,
+			"no token": func(context.Context) string { return "" }} {
+			if c.Reader = reader; ask() != ErrNoReadToken || by != nil {
+				t.Errorf("with %s it gave %v and asked by %q", name, ask(), by)
+			}
+		}
+		c.Reader = func(context.Context) string { return "a-reader" }
+		for _, tc := range []struct {
+			status int
+			body   string
+			want   error
+		}{
+			{200, `[]`, nil}, {401, ``, ErrToken}, {403, `{"reason":"read-only"}`, &Refusal{403, "read-only"}},
+			{404, `{"reason":"no-x"}`, &Refusal{404, "no-x"}}, {500, ``, errNotAPI}, {200, `{`, errNotAPI},
+		} {
+			status, body, by = tc.status, tc.body, nil
+			if err := ask(); !reflect.DeepEqual(err, tc.want) || !slices.Equal(by, []string{"Bearer a-reader"}) {
+				t.Errorf("%d %s gave %v by %q, want %v", tc.status, tc.body, err, by, tc.want)
+			}
+		}
+		if by = nil; i == 2 && asked != `POST /admin/v1/graphql {"query":"x"}` {
+			t.Errorf("the question came as %s", asked)
+		}
+	}
+}
+
 // What a node is asked for by an operation id comes back as the node wrote it.
 func TestClientHandsOn(t *testing.T) {
 	const document = `{"paths":{
@@ -266,11 +319,12 @@ func TestClientSuits(t *testing.T) {
 		name, answer string
 		want         error
 	}{
-		{"a recent one", document("clock-scale", "machine-links", "snapshot-take"), nil},
-		{"one without links", document("snapshot-take"), ErrTooOld},
-		{"one without snapshots", document("machine-links"), ErrTooOld},
-		{"one that has them to be read alone", strings.ReplaceAll(document("machine-links", "snapshot-take"), "post", "get"),
-			ErrTooOld},
+		{"a recent one", document("clock-scale", "machine-links", "snapshot-take", "machine-identity"), nil},
+		{"one without links", document("snapshot-take", "machine-identity"), ErrTooOld},
+		{"one without snapshots", document("machine-links", "machine-identity"), ErrTooOld},
+		{"one without other numbers", document("machine-links", "snapshot-take"), ErrTooOld},
+		{"one that has them to be read alone", strings.ReplaceAll(document("machine-links", "snapshot-take",
+			"machine-identity"), "post", "get"), ErrTooOld},
 		{"no document", "", errNotAPI},
 	} {
 		if err := startNode(t, answering(200, tc.answer)).Suits(t.Context()); err != tc.want {
@@ -282,7 +336,7 @@ func TestClientSuits(t *testing.T) {
 // A node that is attached keeps its client, and may come back with another tyto.
 func TestClientSuitsAnew(t *testing.T) {
 	const act = `"/%s":{"post":{"operationId":"%[1]s"}}`
-	links, take := fmt.Sprintf(act, MachineLinks), fmt.Sprintf(act, SnapshotTake)
+	links, take := fmt.Sprintf(act, MachineLinks), fmt.Sprintf(act, SnapshotTake)+","+fmt.Sprintf(act, MachineIdentity)
 	var document string
 	documents := 0
 	c := startNode(t, func(w http.ResponseWriter, r *http.Request) {

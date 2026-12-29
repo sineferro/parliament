@@ -30,11 +30,12 @@ func TestNodesEndWhileTheyStart(t *testing.T) {
 	for file, text := range map[string]string{
 		settings + "/env":     "NAME=lab\nGROUP=r1\n",
 		settings + "/nodes":   "# name\nquick 10001 15001 --platform a\nslow 10002 15002 --platform a\n",
-		secrets + "/accounts": "of a BMC", secrets + "/node-token": "t", run + "/slow.json": "", run + "/up": "",
+		secrets + "/accounts": "of a BMC", secrets + "/node-token": "t", secrets + "/node-read-token": "r",
+		run + "/slow.json": "", run + "/up": "",
 		// quick says that it is up, and slow never does
 		bin + "/tyto": "#!/bin/sh\ncase \"$*\" in */quick*) : > \"" + run + "/quick.json\";; esac\n" +
 			"while [ $1 != --accounts ]; do shift; done\n" +
-			"echo \"started $(stat -c %a \"$2\") $(cat \"$2\")\" >&2\nexec sleep 1000\n",
+			"echo \"started $(stat -c %a \"$2\") $(cat \"$2\") $TYTO_ADMIN_TOKEN $TYTO_ADMIN_READ_TOKEN\" >&2\nexec sleep 1000\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
@@ -59,7 +60,7 @@ func TestNodesEndWhileTheyStart(t *testing.T) {
 	}
 	started := bufio.NewScanner(said)
 	for range 2 {
-		if !started.Scan() || !strings.HasSuffix(started.Text(), ": started 600 of a BMC") {
+		if !started.Scan() || !strings.HasSuffix(started.Text(), ": started 600 of a BMC t r") {
 			t.Fatalf("it said %q", started.Text())
 		}
 	}
@@ -75,8 +76,9 @@ func TestNodesEndWhileTheyStart(t *testing.T) {
 	}
 }
 
-// serving runs lab-serve for a machine whose BMC is at a server of the test, and gives what it said.
-func serving(t *testing.T, address, accounts, settings string, bmc http.HandlerFunc) (string, error) {
+// serving runs lab-serve for a machine whose BMC is at a server of the test, and gives what it said. more is secrets that few
+// labs have, each a name and its text.
+func serving(t *testing.T, address, accounts, settings string, bmc http.HandlerFunc, more ...[2]string) (string, error) {
 	t.Helper()
 	server := httptest.NewTLSServer(bmc)
 	defer server.Close()
@@ -85,12 +87,16 @@ func serving(t *testing.T, address, accounts, settings string, bmc http.HandlerF
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for name, text := range map[string]string{
+	files := map[string]string{
 		"env":       "NAME=lab\nKVM=\n" + settings,
 		"machines":  "# each\nm1 10.77.0.2 " + at.Port() + " 20001\n",
 		"inventory": "", // of the last start
-		"accounts":  accounts, "token": "t", "node-token": "t", "tls.crt": "", "tls.key": "",
-	} {
+		"accounts":  accounts, "token": "t", "node-token": "t", "node-read-token": "r", "tls.crt": "", "tls.key": "",
+	}
+	for _, one := range more {
+		files[one[0]] = one[1]
+	}
+	for name, text := range files {
 		// open, as compose mounts them
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -98,13 +104,15 @@ func serving(t *testing.T, address, accounts, settings string, bmc http.HandlerF
 	}
 	paths := map[string]string{"/etc/lab": dir, "/run/secrets": dir, "/tmp/token": dir + "/kept",
 		"/tmp/accounts": dir + "/closed", "/tmp/power": dir + "/power", "/data/run": dir,
-		"/tmp/attach-tokens": dir + "/attach-tokens",
-		"--retry-delay 2":    "--retry-delay 1", "--max-time 30": "--max-time 1"}
+		"/tmp/attach-tokens": dir + "/attach-tokens", "/tmp/read-tokens": dir + "/of-readers",
+		"--retry-delay 2": "--retry-delay 1", "--max-time 30": "--max-time 1"}
 	said, err := stubbed(t, "lab-serve", paths, map[string]string{
 		"ip": "[ -z '" + address + "' ] || echo '2: eth0 inet " + address + "/24 brd'\n",
 		"parliament": "[ ! -e " + dir + "/inventory ] || echo \"that of the last start is there\"\n" +
 			"echo \"parliament $*\"\nwhile [ $1 != --accounts ]; do shift; done\n" +
-			"echo \"accounts $(stat -c %a \"$2\") $(cat \"$2\")\"\n"})
+			"echo \"accounts $(stat -c %a \"$2\") $(cat \"$2\")\"\n" +
+			"while [ $# -gt 0 ]; do case $1 in --read-token-file | --attach-tokens) " +
+			"echo \"$1 $(stat -c %a \"$2\") $(cat \"$2\")\";; esac; shift; done\n"})
 	if strings.Contains(said, "of the last start") {
 		t.Error("parliament starts beside the inventory of the last start, by which the lab passes for one that is up")
 	}
@@ -156,6 +164,27 @@ func TestPowersOn(t *testing.T) {
 				t.Errorf("it asked %q", asked)
 			}
 		})
+	}
+}
+
+// TestReadersOfALab has the tokens that may only read given to parliament, as a file that is closed, where the lab has any.
+func TestReadersOfALab(t *testing.T) {
+	said, err := serving(t, "127.0.0.1", accounts, "POWERED=\n", nil)
+	if err != nil || strings.Contains(said, "--read-token-file") {
+		t.Errorf("without any it gave %v\n%s", err, said)
+	}
+	said, err = serving(t, "127.0.0.1", accounts, "POWERED=\n", nil, [2]string{"read-tokens", "one-of-a-reader-only"})
+	if err != nil || !strings.Contains(said, "--read-token-file 600 one-of-a-reader-only\n") {
+		t.Errorf("with one it gave %v\n%s", err, said)
+	}
+}
+
+// TestTokensOfGroups has parliament told both tokens of the groups' nodes, the one for reading as such.
+func TestTokensOfGroups(t *testing.T) {
+	said, err := serving(t, "127.0.0.1", accounts, "POWERED=\nAPART=yes\n", nil)
+	const want = `--attach-tokens 600 "*": {token: "t", readToken: "r", user: "admin", password: "a\"b"}` + "\n"
+	if err != nil || !strings.Contains(said, want) {
+		t.Errorf("it gave %v\n%s", err, said)
 	}
 }
 

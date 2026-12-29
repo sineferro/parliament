@@ -73,7 +73,7 @@ func siteOf(t *testing.T, s *site.Site) (text string, answer map[string]any) {
 		run: "a-run"}
 	req, w := httptest.NewRequestWithContext(t.Context(), "GET", "/v0/site", nil), httptest.NewRecorder()
 	req.Header.Set("Authorization", "Bearer "+testToken)
-	of.api().Handler(testToken).ServeHTTP(w, req)
+	of.handler().ServeHTTP(w, req)
 	text = w.Body.String()
 	if json.Unmarshal([]byte(text), &answer) != nil || w.Code != 200 {
 		t.Fatalf("answered %d %.300q", w.Code, text)

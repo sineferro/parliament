@@ -569,7 +569,7 @@ func TestClocksOfAnAttachedNode(t *testing.T) {
 			Kinds:      map[string]site.Kind{"k": {}},
 			Enclosures: map[string]site.Enclosure{"a": {Kind: "k", Attach: "unix:" + socket}}}}}
 	err = fleet.Run(t.Context(), cfg.Fleet, func(f *fleet.Fleet) error {
-		got, err := newSite(f, cfg, snapshot.Of{}).clocks(t.Context(), "a")
+		got, err := newSite(f, cfg, snapshot.Of{}).clocks(t.Context(), "a", false)
 		want := []nodeapi.ControllerClock{{Controller: "bmc", Now: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("they are %v, want %v", got, want)

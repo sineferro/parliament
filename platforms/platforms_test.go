@@ -3,6 +3,7 @@
 package platforms
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/sineferro/roost/platform"
 
+	"github.com/sineferro/parliament/internal/realnode"
+	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -296,4 +299,112 @@ func TestAPlatformWithoutAFeed(t *testing.T) {
 			t.Errorf("%q is %q, %v", written, k.Feed, err)
 		}
 	}
+}
+
+// The part that is a machine's BMC is the one that tyto takes for it.
+func TestBMC(t *testing.T) {
+	wired := map[string]platform.Wiring{"bmc": {Flash: []string{"ctl*", "bios"}}}
+	rules := map[string]platform.FirmwareRule{"mcu.image": {RealisedBy: "controller-reset"},
+		"rom.image": {RealisedBy: "dc-cycle"}}
+	image := []string{"image"}
+	for name, c := range map[string]struct {
+		parts map[string]platform.Component
+		want  string
+	}{
+		"by its name": {map[string]platform.Component{"bmc": {Kind: "x"}, "b0": {Kind: "bmc"}}, "bmc"},
+		"by its kind": {map[string]platform.Component{"b0": {Kind: "bmc"}, "ctl0": {Kind: "mcu", Firmware: image}}, "b0"},
+		"by the image it holds": {map[string]platform.Component{"ctl0": {Kind: "mcu", Firmware: image},
+			"bios": {Kind: "rom", Firmware: image}}, "ctl0"},
+		"two of its kind": {map[string]platform.Component{"b0": {Kind: "bmc"}, "b1": {Kind: "bmc"}}, ""},
+		"another's image": {map[string]platform.Component{"far0": {Kind: "mcu", Firmware: image}}, ""},
+		"none":            {map[string]platform.Component{"bios": {Kind: "rom", Firmware: image}}, ""},
+	} {
+		if got := bmcOf(&platform.Hardware{Components: c.parts, Wiring: wired, FirmwareRules: rules}); got != c.want {
+			t.Errorf("%s it is %q, want %q", name, got, c.want)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(rackRoost)); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "platforms", "tray", "hardware.yaml")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := strings.Replace(string(b), "\ncomponents:\n", "\ncomponents:\n  b0: {kind: bmc}\n", 1)
+	if err := os.WriteFile(file, []byte(with), 0o600); err != nil || with == string(b) {
+		t.Fatal(err, "or the platform has no components")
+	}
+	if s, err := read(dir, sited("k: {platform: tray}", aTray)); err != nil || s.Kinds["k"].BMC != "b0" {
+		t.Errorf("a kind has %+v, %v", s, err)
+	}
+}
+
+// Each platform of the roost of a real node, and more of which the BMC has another name, has the BMC that the node says.
+func TestTheBMCIsWhatTheNodeSays(t *testing.T) {
+	_, roost := realnode.Need(t)
+	dir := filepath.Join(t.TempDir(), "roost")
+	if err := os.CopyFS(dir, os.DirFS(roost)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(realnode.Roost, dir)
+	const kind, parts = "components:\n  bmc: {kind: bmc, firmware: [image]}", "wiring:\n  bmc: {power: host, flash: [bmc]}"
+	for name, c := range map[string]struct{ parts, wiring, image, want string }{
+		"as it is":     {kind, "bmc", "bmc.image", "bmc"},
+		"by its kind":  {"components:\n  b0: {kind: bmc, firmware: [image]}", "b0", "bmc.image", "b0"},
+		"by its image": {"components:\n  c0: {kind: mcu, firmware: [image]}", "c0", "mcu.image", "c0"},
+		"by none that it is": {"components:\n  c0: {kind: mcu, firmware: [image]}\n  c1: {kind: mcu, firmware: [image]}",
+			"c*", "mcu.image", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			at := filepath.Join(dir, "platforms", "levels")
+			levels := os.DirFS(filepath.Join(roost, "platforms", "levels"))
+			if err := errors.Join(os.RemoveAll(at), os.CopyFS(at, levels)); err != nil {
+				t.Fatal(err)
+			}
+			change := func(file string, change ...string) {
+				b, err := os.ReadFile(filepath.Join(at, file))
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := strings.NewReplacer(change...).Replace(string(b))
+				if err := os.WriteFile(filepath.Join(at, file), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			change("hardware.yaml", kind, c.parts, parts, strings.Replace(parts, "[bmc]", `["`+c.wiring+`"]`, 1),
+				"bmc.image:", c.image+":")
+			for _, bundle := range []string{"b1", "b2", "b3"} {
+				change("bundles/"+bundle+".yaml", "bmc.image:", c.image+":")
+			}
+			address, _ := realnode.Serve(t, nil, "levels", "--bundle", "b1")
+			s, err := read(dir, sited("k: {platform: levels, bundle: b1}", aTray))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if is, says := s.Kinds["k"].BMC, bmcOfNode(t, address); is != says || is != c.want {
+				t.Errorf("it is %q, and %q for the node; want %q", is, says, c.want)
+			}
+		})
+	}
+}
+
+func bmcOfNode(t *testing.T, address string) string {
+	t.Helper()
+	c, err := nodeapi.Dial(address, realnode.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	b, err := c.Read(t.Context(), "machine-structure", "")
+	var is struct {
+		Structure struct {
+			Controllers []struct{ Controller, Component string }
+		}
+	}
+	if err != nil || json.Unmarshal(b, &is) != nil || len(is.Structure.Controllers) != 1 {
+		t.Fatalf("the structure of the node: %.300s, %v", b, err)
+	}
+	return is.Structure.Controllers[0].Component
 }

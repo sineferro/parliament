@@ -49,6 +49,11 @@ type Node interface {
 	Answers(ctx context.Context, act string) (bool, error)
 	// Read is the answer to a read of the API by its operation id, as the node wrote it.
 	Read(ctx context.Context, id, query string) (json.RawMessage, error)
+	// ReadAsReader is Read by the token of the node's that may only read, so that the node decides what is told by it. What it is
+	// not enough for is a Refusal. Without such a token it is ErrNoReadToken, and the node is not asked.
+	ReadAsReader(ctx context.Context, id, query string) (json.RawMessage, error)
+	// QuestionAsReader is DoAnswered of the act Question with a body, by the token of ReadAsReader and with its errors.
+	QuestionAsReader(ctx context.Context, body json.RawMessage) (json.RawMessage, error)
 	// Schedule has the node do a at an instant. The entry it answers is due later than at where that had passed.
 	Schedule(ctx context.Context, at time.Time, a Act) (Entry, error)
 	Entries(ctx context.Context) ([]Entry, error)
@@ -63,6 +68,9 @@ type Node interface {
 	Restore(ctx context.Context, snapshot json.RawMessage) error
 }
 
+// Question is the one act that changes nothing, a question in GraphQL.
+const Question = "graphql"
+
 // ErrNoAnswer is a node that did not answer, or not as its API does. What the node sent is never quoted.
 var ErrNoAnswer = errors.New("nodeapi: the node gave no answer")
 
@@ -72,6 +80,9 @@ var ErrTooBig = fmt.Errorf("nodeapi: the answer is too big: %w", ErrNoAnswer)
 // ErrToken is a node that does not take the token. It is an ErrNoAnswer too, as such a node does nothing that it is asked for and
 // says nothing of itself.
 var ErrToken = fmt.Errorf("nodeapi: the node refuses the token: %w", ErrNoAnswer)
+
+// ErrNoReadToken is a node of which there is no token that may only read.
+var ErrNoReadToken = errors.New("nodeapi: there is no token of the node's that may only read")
 
 // Why a node gave no answer, for people. Each is an ErrNoAnswer, which nothing tells apart by them.
 var (
@@ -94,6 +105,8 @@ const (
 	// MachineLinks sets links, all of them or none.
 	MachineLinks = "machine-links"
 	SnapshotTake = "snapshot-take"
+	// MachineIdentity gives the hardware that is in other numbers.
+	MachineIdentity = "machine-identity"
 )
 
 // What the body of a MachineLinks may have.
@@ -127,11 +140,18 @@ type Clock struct {
 	Scale float64
 }
 
-// ControllerClock is the date that a controller of the node shows.
+// ControllerClock is the date that a controller of the node shows, or in Reason why it shows none, which is ClockAbsent or a word
+// of a later tyto. Now is zero then.
 type ControllerClock struct {
 	Controller string
 	Now        time.Time
+	Reason     string
 }
+
+const (
+	BMC         = "bmc"    // the controller that is a node's BMC, by the name that every node has for it
+	ClockAbsent = "absent" // the controller is out of the machine
+)
 
 // Machine is everything that the node's machine holds. Changes are numbered within a life.
 type Machine struct {

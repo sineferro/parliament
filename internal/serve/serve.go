@@ -40,13 +40,14 @@ const restartPause = time.Second // so that a node which cannot stay up is not s
 
 // Config is a site to run. Fleet's Tokens and Logins come from AttachTokens, and its InsecureFiles and Log are those here.
 type Config struct {
-	Fleet        fleet.Config
-	SiteFile     string // the whole path of the one file that the run directory is of, "" for any
-	Listen       string // the operator API's address, host:port of loopback or unix:/path, with Cert host:port of any
-	Cert, Key    string // the files of the operator API's certificate, "" for plain HTTP
-	ClientCA     string // the file of the CA that signs the clients' certificates, "" where they need none
-	TokenFile    string // the operator API's token, made where there is none, "" for one in the run directory
-	AttachTokens string // the file of the attached nodes' tokens and logins, "" for none
+	Fleet         fleet.Config
+	SiteFile      string // the whole path of the one file that the run directory is of, "" for any
+	Listen        string // the operator API's address, host:port of loopback or unix:/path, with Cert host:port of any
+	Cert, Key     string // the files of the operator API's certificate, "" for plain HTTP
+	ClientCA      string // the file of the CA that signs the clients' certificates, "" where they need none
+	TokenFile     string // the operator API's token, made where there is none, "" for one in the run directory
+	ReadTokenFile string // the file of the tokens that may only read, "" for none
+	AttachTokens  string // the file of the attached nodes' tokens and logins, "" for none
 
 	InsecureFiles bool // these files, the key and the accounts are taken though others than their owner can read them
 
@@ -133,8 +134,14 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 	if err != nil {
 		return err
 	}
+	var readers func() []string
+	if cfg.ReadTokenFile != "" {
+		if readers, err = readersOf(cfg, token); err != nil {
+			return err
+		}
+	}
 	if cfg.AttachTokens != "" {
-		cfg.Fleet.Tokens, cfg.Fleet.Logins, err = attachTokens(cfg.AttachTokens, cfg.InsecureFiles, cfg.Fleet.Site)
+		cfg.Fleet.Tokens, _, cfg.Fleet.Logins, err = attachTokens(cfg.AttachTokens, cfg.InsecureFiles, cfg.Fleet.Site)
 		if err != nil {
 			return err
 		}
@@ -228,10 +235,11 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 
 		served := make(chan error, 1)
 		wg.Go(func() {
-			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, Keeper: s.keeper, Timing: s.timing,
-				Log: s.log, Site: s.snapshots, Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks, Start: s.asked,
-				Clock: cfg.Fleet.Clock, Errors: &handshakes{log: cfg.Log}, Networks: s.shown,
-				StartNetwork: s.startNetwork, Period: s.period, GraphQL: cfg.GraphQL})
+			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, ReadTokens: readers,
+				ForReader: s.forReader, Keeper: s.keeper, Timing: s.timing, Log: s.log, Site: s.snapshots,
+				Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks, Start: s.asked, Clock: cfg.Fleet.Clock,
+				Errors: &handshakes{log: cfg.Log}, Networks: s.shown, StartNetwork: s.startNetwork, Period: s.period,
+				GraphQL: cfg.GraphQL})
 		})
 		all, err := s.dial(slices.Collect(maps.Keys(s.turns))...)
 		if err != nil {
@@ -285,6 +293,18 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 	return cmp.Or(err, unkept)
 }
 
+// readersOf gives the tokens that may only read as they are at each use.
+func readersOf(cfg Config, admin string) (func() []string, error) {
+	path, insecure := cfg.ReadTokenFile, cfg.InsecureFiles
+	k := &reread[[]string]{log: cfg.Log, what: "the tokens that may only read",
+		read: func() ([]string, error) { return readTokens(path, insecure, admin) }}
+	var err error
+	if k.last, err = k.read(); err != nil {
+		return nil, err
+	}
+	return k.now, nil
+}
+
 type running struct {
 	fleet     *fleet.Fleet
 	cfg       Config
@@ -294,6 +314,8 @@ type running struct {
 	snapshots *snapshot.Site
 	networks  *fabrics.Networks      // nil for none
 	turns     map[string]*sync.Mutex // one end or restart of an enclosure's node at a time
+
+	attachedReaders *reread[map[string]string] // the tokens of the attached nodes that may only read, by enclosure
 
 	mu    sync.Mutex
 	tries map[string]context.CancelFunc // by enclosure, ends the last of its again
@@ -326,6 +348,11 @@ func newSite(f *fleet.Fleet, cfg Config, of snapshot.Of) *running {
 	site, base := cfg.Fleet.Site, cfg.Fleet.Clock
 	s := &running{fleet: f, cfg: cfg, log: events.New(logSize(site)), turns: map[string]*sync.Mutex{},
 		tries: map[string]context.CancelFunc{}}
+	s.attachedReaders = &reread[map[string]string]{log: cfg.Log, what: "the attached nodes' tokens that may only read",
+		read: func() (map[string]string, error) {
+			_, readers, _, err := attachTokens(cfg.AttachTokens, cfg.InsecureFiles, site)
+			return readers, err
+		}}
 	s.timing = timing.New(base, site.Start, site.Scale, func(e events.Event) { s.log.Append(e) })
 	s.keeper = reconcile.New(site, facts.New(site), s.timing, s.log, base, reconcile.Pace{})
 	s.snapshots = snapshot.New(snapshot.Config{Of: of, Plan: site, Keeper: s.keeper, Timing: s.timing, Log: s.log, Clock: base,
@@ -424,16 +451,45 @@ func (s *running) dial(names ...string) ([]reconcile.Newcomer, error) {
 
 // client speaks to the node of an enclosure, by the token that the fleet has for it at each request.
 func (s *running) client(name string) (*nodeapi.Client, error) {
-	return nodeapi.Dial(s.fleet.Node(name).Operator, func() string { return s.fleet.Node(name).Token })
+	c, err := nodeapi.Dial(s.fleet.Node(name).Operator, func() string { return s.fleet.Node(name).Token })
+	if err != nil {
+		return nil, err
+	}
+	c.Reader = func(ctx context.Context) string {
+		if s.cfg.Fleet.Site.Enclosures[name].Attach != "" {
+			return s.readersIn(ctx)[name]
+		}
+		return s.fleet.Node(name).ReadToken
+	}
+	return c, nil
 }
 
-// clocks asks the node of an enclosure for its controllers' clocks.
-func (s *running) clocks(ctx context.Context, name string) ([]nodeapi.ControllerClock, error) {
+// readersKey marks, in the context of a request, what gives the tokens of attachedReaders as they are for all of it.
+type readersKey struct{}
+
+// forReader has a request read the file of the attached nodes' tokens once, however many nodes it is of, and only if it needs one
+// of them.
+func (s *running) forReader(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readersKey{}, sync.OnceValue(s.attachedReaders.now))
+}
+
+func (s *running) readersIn(ctx context.Context) map[string]string {
+	if once, is := ctx.Value(readersKey{}).(func() map[string]string); is {
+		return once()
+	}
+	return s.attachedReaders.now()
+}
+
+// clocks asks the node of an enclosure for its controllers' clocks, for a reader by the token for that.
+func (s *running) clocks(ctx context.Context, name string, reader bool) ([]nodeapi.ControllerClock, error) {
 	c, err := s.client(name)
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
+	if reader {
+		return c.ControllerClocksAsReader(ctx)
+	}
 	return c.ControllerClocks(ctx)
 }
 

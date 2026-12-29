@@ -54,6 +54,7 @@ mkdir "$dir/secrets"
 echo 'admin:not-a-secret-1:Administrator' > "$dir/secrets/accounts"
 echo not-a-secret-token-1 > "$dir/secrets/token"
 echo not-a-secret-token-2 > "$dir/secrets/node-token"
+echo not-a-secret-token-3 > "$dir/secrets/node-read-token"
 # the machine sends to where scripts/try-machine.sh tells it
 cat > "$dir/secrets/user-data" <<END
 #cloud-config

@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -99,10 +100,12 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 	k := reconcile.New(s, facts.New(s), tm, log, clock.Real(), reconcile.Pace{Every: 5 * time.Millisecond, Limit: time.Second})
 	r.cfg = Config{Name: "demo", Token: testToken, Keeper: k, Timing: tm, Log: log, Clock: r.clock, Errors: io.Discard,
 		Plan: s, GraphQL: true,
-		Records:   func() []fleet.Record { return r.records },
-		BMCClocks: func(context.Context, string) ([]nodeapi.ControllerClock, error) { return nil, nodeapi.ErrNoAnswer },
-		Start:     func(context.Context, string) error { return errors.New("nobody asked for this") },
-		Networks:  func() map[string]fabrics.Status { return map[string]fabrics.Status{} }}
+		Records: func() []fleet.Record { return r.records },
+		BMCClocks: func(context.Context, string, bool) ([]nodeapi.ControllerClock, error) {
+			return nil, nodeapi.ErrNoAnswer
+		},
+		Start:    func(context.Context, string) error { return errors.New("nobody asked for this") },
+		Networks: func() map[string]fabrics.Status { return map[string]fabrics.Status{} }}
 	r.cfg.Site = snapshot.New(snapshot.Config{Of: snapshot.Of{Name: "demo"}, Plan: s, Keeper: k, Timing: tm, Log: log,
 		Clock: clock.Real(), End: func(_ []string, restore func() bool) { restore() }})
 	for _, f := range change {
@@ -448,7 +451,7 @@ func TestActOutlivesItsClient(t *testing.T) {
 	leave()
 	s := &server{Config: r.cfg, site: r.ctx}
 	w := httptest.NewRecorder()
-	s.api().Handler(testToken).ServeHTTP(w, r.request(gone, "POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`))
+	s.handler().ServeHTTP(w, r.request(gone, "POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`))
 	if w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -944,7 +947,7 @@ func TestClocks(t *testing.T) {
 			},
 			"/redfish/v1/Managers/fans": func() string { return `{"Name": "fans"}` },
 		}), {Redfish: "127.0.0.1:1"}}
-		r.cfg.BMCClocks = func(_ context.Context, enclosure string) ([]nodeapi.ControllerClock, error) {
+		r.cfg.BMCClocks = func(_ context.Context, enclosure string, _ bool) ([]nodeapi.ControllerClock, error) {
 			now := r.cfg.Timing.Now()
 			return []nodeapi.ControllerClock{{Controller: enclosure + "-bmc", Now: now.Add(time.Hour).In(zone)},
 				{Controller: "fans", Now: now.Add(-time.Hour).In(zone)}}, nil
@@ -984,19 +987,90 @@ func TestClocks(t *testing.T) {
 }
 
 func TestClocksLimit(t *testing.T) {
-	asked, over := make(chan struct{}), make(chan struct{})
+	for name, c := range map[string]struct {
+		hangs bool
+		want  string
+	}{
+		"its node says it is out": {false, `{"enclosure": "a", "controller": "bmc", "reason": "absent"}`},
+		"its node hangs too":      {true, `{"enclosure": "a", "reason": "no-answer"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked, node, over := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			r := newRig(t, func(r *rig) {
+				r.records[0].BMCs = []fleet.BMC{redfish(t, map[string]func() string{
+					"/redfish/v1/Managers": func() string { close(asked); <-over; return "" }})}
+				r.cfg.BMCClocks = func(ctx context.Context, enclosure string, _ bool) ([]nodeapi.ControllerClock, error) {
+					if enclosure != "a" {
+						return nil, nodeapi.ErrNoAnswer
+					}
+					if close(node); c.hangs {
+						<-ctx.Done()
+					}
+					return []nodeapi.ControllerClock{{Controller: "bmc", Reason: nodeapi.ClockAbsent}}, ctx.Err()
+				}
+			})
+			defer close(over)
+			answers := make(chan any)
+			go func() { _, v := r.call("GET", "/v0/controller/clocks", ""); answers <- v }()
+			<-asked
+			r.clock.Advance(clockLimit)
+			if <-node; c.hangs {
+				r.clock.Advance(clockLimit)
+			}
+			if got := <-answers; !reflect.DeepEqual(child(got, "clocks").([]any)[0], jsonOf(t, c.want)) {
+				t.Errorf("a BMC that hangs is %v, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// A node that hangs has its time once, whatever number of addresses its BMC has.
+func TestClocksLimitOfSeveralAddresses(t *testing.T) {
+	asked := make(chan struct{}, 4)
 	r := newRig(t, func(r *rig) {
-		r.records[0].BMCs = []fleet.BMC{redfish(t, map[string]func() string{
-			"/redfish/v1/Managers": func() string { close(asked); <-over; return "" }})}
+		r.records = r.records[:1]
+		r.records[0].BMCs = []fleet.BMC{{Redfish: "127.0.0.1:1"}, {Redfish: "127.0.0.1:1"}, {Redfish: "127.0.0.1:1"}}
+		r.cfg.BMCClocks = func(ctx context.Context, _ string, _ bool) ([]nodeapi.ControllerClock, error) {
+			asked <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
 	})
-	defer close(over)
 	answers := make(chan any)
 	go func() { _, v := r.call("GET", "/v0/controller/clocks", ""); answers <- v }()
 	<-asked
 	r.clock.Advance(clockLimit)
-	want := jsonOf(t, `{"enclosure": "a", "reason": "no-answer"}`)
-	if got := <-answers; !reflect.DeepEqual(child(got, "clocks").([]any)[0], want) {
-		t.Errorf("a BMC that hangs is %v", got)
+	const one = `{"enclosure": "a", "reason": "no-answer"}`
+	if got := child(<-answers, "clocks"); !reflect.DeepEqual(got, jsonOf(t, "["+one+","+one+","+one+"]")) || len(asked) != 0 {
+		t.Errorf("they are %v, and the node was asked %d times more", got, len(asked))
+	}
+}
+
+// Whoever pulls an enclosure whose node nobody can tell of it learns so, also of one that would go out with another.
+func TestAnEnclosureWithoutAFeedIsNotPulled(t *testing.T) {
+	s := twoTrays()
+	bare := s.Kinds["tray"]
+	bare.Feed = ""
+	s.Kinds["bare"], s.Kinds["outer"] = bare, site.Kind{Feed: "feed-a"}
+	s.Enclosures["b"] = site.Enclosure{Kind: "bare", In: "outer", From: []string{"whip"}, Need: 1}
+	s.Enclosures["outer"] = site.Enclosure{Kind: "outer", From: []string{"whip"}, Need: 1}
+	r := newRigOf(t, s)
+	const pull = "facts/enclosure"
+	for _, c := range []struct {
+		call, body string
+		status     int
+	}{
+		{pull, `{"enclosure": "b", "out": true}`, 409}, {pull, `{"enclosure": "outer", "out": true}`, 409},
+		{"schedule/add", `{"act": "facts-enclosure", "body": {"enclosure": "b", "out": true}, "after": "1h"}`, 409},
+		{pull, `{"enclosure": "b", "out": false}`, 200}, {pull, `{"enclosure": "a", "out": true}`, 200},
+	} {
+		status, got := r.call("POST", "/v0/"+c.call, c.body)
+		if status != c.status || status == 409 && child(got, "reason") != "no-feed" {
+			t.Errorf("%s answered %d %v, want %d", c.body, status, got, c.status)
+		}
+		if is := child(r.get("/v0/status"), "facts", "enclosures", "b", "out"); is != false {
+			t.Errorf("after %s b has out %v", c.body, is)
+		}
 	}
 }
 
@@ -1027,6 +1101,52 @@ func TestClocksFollowNoRedirect(t *testing.T) {
 	}
 }
 
+// A BMC that is out is absent whoever started its node, and has no time. Only a node whose BMC gave no answer is asked.
+func TestClocksOfOneThatIsOut(t *testing.T) {
+	out := []nodeapi.ControllerClock{{Controller: "bmc", Reason: nodeapi.ClockAbsent}}
+	in := []nodeapi.ControllerClock{{Controller: "bmc", Now: epoch}}
+	const absent = `[{"enclosure": "a", "controller": "bmc", "reason": "absent"}]`
+	const noAnswer, noClock = `[{"enclosure": "a", "reason": "no-answer"}]`, `[{"enclosure": "a", "reason": "no-clock"}]`
+	for name, c := range map[string]struct {
+		attached, answers bool
+		clocks            []nodeapi.ControllerClock
+		err               error
+		asked             bool
+		want              string
+	}{
+		"attached": {attached: true, clocks: out, asked: true, want: absent},
+		"attached, for a reason that is new": {attached: true, asked: true,
+			clocks: []nodeapi.ControllerClock{{Controller: "bmc", Reason: "new"}},
+			want:   `[{"enclosure": "a", "controller": "bmc", "reason": "no-clock"}]`},
+		"started":                       {clocks: out, asked: true, want: absent},
+		"started, and in without power": {clocks: in, asked: true, want: noAnswer},
+		"started, with another that is out": {asked: true, want: noAnswer,
+			clocks: []nodeapi.ControllerClock{{Controller: "far", Reason: nodeapi.ClockAbsent}}},
+		"started, and the node gives none": {err: nodeapi.ErrNoAnswer, asked: true, want: noAnswer},
+		"started, and the BMC answers":     {answers: true, clocks: out, want: noClock},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked atomic.Bool
+			r := newRig(t, func(r *rig) {
+				r.records[0].Attached = c.attached
+				r.records[0].BMCs = []fleet.BMC{{Redfish: "127.0.0.1:1"}}
+				if c.answers {
+					r.records[0].BMCs = []fleet.BMC{redfish(t, map[string]func() string{})}
+				}
+				r.records = r.records[:1]
+				r.cfg.BMCClocks = func(context.Context, string, bool) ([]nodeapi.ControllerClock, error) {
+					asked.Store(true)
+					return c.clocks, c.err
+				}
+			})
+			_, got := r.call("GET", "/v0/controller/clocks", "")
+			if !reflect.DeepEqual(child(got, "clocks"), jsonOf(t, c.want)) || asked.Load() != c.asked {
+				t.Errorf("it is %v, and the node was asked: %v; want %s", got, asked.Load(), c.want)
+			}
+		})
+	}
+}
+
 // An enclosure whose BMCs' addresses nobody here knows is asked for its clocks through its node.
 func TestClocksOfAttached(t *testing.T) {
 	for _, c := range []struct {
@@ -1042,7 +1162,9 @@ func TestClocksOfAttached(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t, func(r *rig) {
 				r.records[0].Attached = true // and where its BMC is is known
-				r.cfg.BMCClocks = func(context.Context, string) ([]nodeapi.ControllerClock, error) { return c.clocks, c.err }
+				r.cfg.BMCClocks = func(context.Context, string, bool) ([]nodeapi.ControllerClock, error) {
+					return c.clocks, c.err
+				}
 			})
 			_, got := r.call("GET", "/v0/controller/clocks", "")
 			want := jsonOf(t, `{"enclosure": "a", "reason": "`+c.want+`"}`)
@@ -1055,7 +1177,7 @@ func TestClocksOfAttached(t *testing.T) {
 		asked := make(chan struct{}, 2)
 		r := newRig(t, func(r *rig) {
 			r.records[0].Attached = true // and where its BMC is is known
-			r.cfg.BMCClocks = func(ctx context.Context, _ string) ([]nodeapi.ControllerClock, error) {
+			r.cfg.BMCClocks = func(ctx context.Context, _ string, _ bool) ([]nodeapi.ControllerClock, error) {
 				asked <- struct{}{}
 				<-ctx.Done()
 				return nil, ctx.Err()

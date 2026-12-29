@@ -150,7 +150,8 @@ All that differs is told at once, and no node is started. `serve` and `run` have
 it for all but cards, and one that gives every width, as a drawing or a cluster that is real, needs none.
 
 A kind whose nodes all have `attach` may have a platform that the roost does not have. It has to give the widths itself, and its
-`feed`, all of them where there are several: without one its nodes are not told of their AC.
+`feed`, all of them where there are several: without one its nodes are not told of their AC, and cannot be
+[pulled](../guides/operator.md#what-the-site-does-itself).
 
 ## `feeds`
 
@@ -270,7 +271,7 @@ enclosures:
 ```
 
 The node of `server-1` is told that its `nic1` has the serial number that `board` has at `inner-1`, by tyto's act
-`machine-replace`, and shows it wherever its platform binds `q:nic1.serial`. No file has the number itself. Two enclosures cannot
+`machine-identity`, and shows it wherever its platform binds `q:nic1.serial`. No file has the number itself. Two enclosures cannot
 be one part. Some cases to know:
 
 - **The capture of the server has a serial number there too**, as a machine file of the roost may. That is of the unit that was
@@ -278,13 +279,17 @@ be one part. Some cases to know:
   so there is nothing for the two to contradict each other in.
 - A server is up, for `serve` and `run`, only once it was told, unless the node of the card does not answer.
 - **Another card**: give `machine-replace` to the enclosure of the card, with its `identity` as the component. The server follows
-  some [time after it](../guides/operator.md#what-one-enclosure-does-to-another-and-when). At the server's side the act is
-  `held-by-another`.
-- **The other numbers of the part**, as its MAC addresses and GUIDs, stay those that the server began with, as the inventory and
-  a virtual machine have them. Another card brings others, and the first card that is put back has its own again. The first is
-  the one that was in as this run of `parliament` began, so give nodes that you attach with their first cards in. Any other card
-  has new ones each time that the server's node begins again. The inventory keeps the numbers of the start: after a swap, ask
-  the BMC.
+  some [time after it](../guides/operator.md#what-one-enclosure-does-to-another-and-when), and is given `machine-replace` too: a
+  new card has none of the faults of the old one. At the server's side the act is `held-by-another`.
+- **Other numbers for the same card**: give `machine-identity` to the enclosure of the card. The server is given it as well, and
+  its faults stay.
+- **Whether it is another card** the site knows by the acts that go through it. A serial number that changes by an act given to
+  the node itself counts as another card's.
+- **The other numbers of the part**, as its MAC addresses and GUIDs, are the card's as soon as they are others than those that the
+  card began with. Until then they stay those that the server began with, as the inventory and a virtual machine have them. Only
+  numbers that both platforms have by one name are told, as `mac.P1` at both. Another card brings its own, and the first card
+  that is put back has the server's first ones again. The first is the one that was in as this run of `parliament` began, so give
+  nodes that you attach with their first cards in. The inventory keeps the numbers of the start: after a change, ask the BMC.
 - **The part number** follows the card too, where the platforms of both have it: `q:nic1.part-number` at the server, and
   `q:board.part-number` at the card. To put in a card of another model, state it as you replace the card, with `"identity":
   {"part-number": "..."}` in the body of `machine-replace`. Where one of the two has none, the server shows what its own capture
@@ -292,8 +297,14 @@ be one part. Some cases to know:
 - A part that somebody took out of the server by `machine-remove` is left alone until it is back.
 - A card that is pulled by `facts/enclosure` is without power, and the server still lists it.
 - If the node of the card is gone, or shows no serial number, the server keeps what it has.
-- Where the server runs a virtual machine with a device in a slot that names this `part`, tyto takes the device out and puts it in
-  again as it is told, as for a new card. This is so at each start of the server's node.
+- **Where the server runs a virtual machine** with a device in a slot that names this `part`, tyto takes the device out and puts
+  it in again for another card, at once. For other numbers of the same card it does not. In both cases the BMCs of the card and of
+  the server show the new numbers, and the server's system finds them at the device only if the slot names `control`: at once for
+  another card, and from the server's next start for other numbers. Without `control` the device keeps what its program was
+  started with.
+- **A card with a computer of its own**, as a BlueField, holds the device too. [cuckoo](https://github.com/sineferro/cuckoo) then
+  has that computer let go of it by its `orders` before the device is another, and the computer starts again. So the card's node
+  has to name [`orders`](https://github.com/sineferro/tyto/blob/main/docs/guides/serve.md#orders-from-another-program).
 
 All else that the two share is written as between any two: the power of the slot is one of `buses` that the server feeds, and a
 port of one that leads to the other is one of `links`.

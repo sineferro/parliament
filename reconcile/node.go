@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sineferro/roost/platform/statekey"
+
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
@@ -33,6 +35,7 @@ type node struct {
 	incarnation int
 	asked       bool            // Newcomer's
 	follows     map[string]bool // the machine keys that are of interest
+	numbered    map[string]bool // the parts whose numbers all are too
 	silent      map[string]bool // those of them whose changes are not told of
 	acKeys      []string        // the keys of its targets for AC, one for each of its feeds
 
@@ -76,12 +79,23 @@ type node struct {
 	alone     map[string]bool    // the keys that it refused in this run and life. Each is an act of its own, as one fails for all
 	contested bool               // somebody else has other targets for it
 	slots     map[string]*slot   // by part, those of its cards
+	given     []given            // to the card that it is itself, in their order, and not read yet
+	gave      uint64             // the read that was under way when the last act that may have done so was over
 	awaits    bool               // as it was last read, a card of it was yet to be read
 	acts      int                // under way, those of its own API too. While there are any its failures are not judged
 
 	// The acts of its own API that begin another life, which is then no failure.
 	levels  int    // under way
 	leveled uint64 // the read that was under way when the last of them was over, which may not show it
+}
+
+// of says whether a machine key is of interest.
+func (n *node) of(key string) bool {
+	if n.follows[key] || len(n.numbered) == 0 {
+		return n.follows[key]
+	}
+	part, _, _ := statekey.Key(key).Identity()
+	return n.numbered[part]
 }
 
 // is gives its state as an Enclosure's. It requires Keeper.mu.
@@ -184,13 +198,15 @@ func (k *Keeper) awaitRead(ctx context.Context, nodes []*node) error {
 // enroll requires k.mu.
 func (k *Keeper) enroll(c Newcomer) *node {
 	n := &node{enclosure: c.Enclosure, api: c.API, incarnation: c.Incarnation, asked: c.Asked, follows: map[string]bool{},
-		silent: map[string]bool{},
-		ended:  make(chan struct{}), joined: make(chan struct{}), wake: make(chan struct{}, 1),
+		numbered: map[string]bool{}, silent: map[string]bool{},
+		ended: make(chan struct{}), joined: make(chan struct{}), wake: make(chan struct{}, 1),
 		state: map[string]nodeapi.Value{}, answeredAt: k.base.Now(),
 		errands: map[string]*errand{}, fed: map[string]string{}, alone: map[string]bool{}}
 	n.ctx, n.end = context.WithCancel(context.Background())
+	n.follows[k.bmcOutKey(c.Enclosure)], n.silent[k.bmcOutKey(c.Enclosure)] = true, true
 	for _, key := range k.keys[c.Enclosure] {
 		n.follows[key] = true
+		delete(n.silent, key)
 	}
 	for key, t := range k.wants[c.Enclosure] {
 		n.follows[key] = true
@@ -204,11 +220,13 @@ func (k *Keeper) enroll(c Newcomer) *node {
 		}
 	}
 	for _, held := range k.cards[c.Enclosure] {
-		n.follows[held.shows.serial], n.follows[held.shows.model] = true, true
+		n.numbered[held.part] = true
 		n.follows[absentKey(held.part)], n.silent[absentKey(held.part)] = true, true
 	}
-	says := k.saysKeys(c.Enclosure)
-	for _, key := range []string{k.shareKey(c.Enclosure), k.perstKey(c.Enclosure), says.serial, says.model} {
+	if part := k.cardPart(c.Enclosure); part != "" {
+		n.numbered[part] = true
+	}
+	for _, key := range []string{k.shareKey(c.Enclosure), k.perstKey(c.Enclosure)} {
 		if key != "" {
 			n.follows[key] = true
 		}

@@ -48,6 +48,9 @@ const (
 	NoAct     = "no-act"    // the node's API does not have it
 	NoAnswer  = "no-answer" // and yet it may have been done
 	TooBig    = "too-big"   // the answer to a read is
+	// Of a read for whoever may only read: there is no token of the node's for that, or the node does not take it.
+	NoReadToken      = "no-read-token"
+	ReadTokenRefused = "read-token-refused" //nolint:gosec // a word is no token
 )
 
 // HeldError is an act or a read that would change behind the site's back what it holds or does itself. By enclosure it has the
@@ -57,7 +60,8 @@ type HeldError struct{ Calls map[string]string }
 func (*HeldError) Error() string { return "reconcile: the site holds that itself" }
 
 // HeldByAnotherError is an act that would change what another enclosure holds: PERST, which the one does that it sits in, or the
-// part that one is which sits in it. By enclosure it has the one that holds it, and what is done to that one changes it.
+// part that one is which sits in it, or a number of that. By enclosure it has the one that holds it, and what is done to that one
+// changes it.
 type HeldByAnotherError struct{ By map[string]string }
 
 func (*HeldByAnotherError) Error() string { return "reconcile: another enclosure holds that" }
@@ -211,6 +215,9 @@ func (k *Keeper) Operate(ctx context.Context, at time.Time, o Operator) (Waiting
 	if len(lack) > 0 {
 		return Waiting{}, nil, &LackError{lack}
 	}
+	if by := k.heldAtPlaces(ctx, o); len(by) > 0 {
+		return Waiting{}, nil, &HeldByAnotherError{by}
+	}
 	w, waits, err := k.admit(ctx, at, Waiting{Operator: &o}, func(w *Waiting) { w.At = k.gate.next(w.At) })
 	if err != nil || waits {
 		return w, nil, err
@@ -273,7 +280,7 @@ func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, direct
 	o := *w.Operator
 	act := nodeapi.Act{Name: o.Act, Body: o.Body}
 	nodes := k.joinedOf(o.Enclosures)
-	under := k.begin(nodes, o.Act)
+	under := k.begin(nodes, o)
 	var all map[string]Outcome
 	var results []timing.Result
 	if directly {
@@ -341,7 +348,7 @@ func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, direct
 }
 
 // begin counts an act among those under way at nodes, and gives these by enclosure.
-func (k *Keeper) begin(nodes map[string]nodeapi.Node, act string) map[string]*node {
+func (k *Keeper) begin(nodes map[string]nodeapi.Node, o Operator) map[string]*node {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	under := map[string]*node{}
@@ -349,11 +356,12 @@ func (k *Keeper) begin(nodes map[string]nodeapi.Node, act string) map[string]*no
 		if n := k.nodes[name]; n != nil {
 			under[name] = n
 			n.acts++
-			if act == actLevel {
+			if o.Act == actLevel {
 				n.levels++
 			}
 		}
 	}
+	k.giving(under, o)
 	return under
 }
 
@@ -366,6 +374,7 @@ func (k *Keeper) endActs(under map[string]*node, results []timing.Result) {
 	}
 	for _, n := range under {
 		n.acts--
+		n.gave = n.reads
 	}
 }
 
@@ -387,8 +396,8 @@ func outcome(err error) Outcome {
 }
 
 // Read is the answer of an enclosure's node to a read of its own API, by the operation id, as the node wrote it. The Outcome is
-// of a read that came to nothing.
-func (k *Keeper) Read(ctx context.Context, enclosure, id, query string) (json.RawMessage, Outcome, error) {
+// of a read that came to nothing. For a reader, who may do no more than read, the node is asked by its token for such alone.
+func (k *Keeper) Read(ctx context.Context, enclosure, id, query string, reader bool) (json.RawMessage, Outcome, error) {
 	if _, is := k.site.Enclosures[enclosure]; !is {
 		return nil, Outcome{}, ErrUnknown
 	}
@@ -400,7 +409,53 @@ func (k *Keeper) Read(ctx context.Context, enclosure, id, query string) (json.Ra
 		return nil, Outcome{Reason: NotJoined}, nil
 	}
 	answer, err := nodeapi.Ask(ctx, k.base, k.pace.Limit, func(ctx context.Context) (json.RawMessage, error) {
+		if reader {
+			return n.ReadAsReader(ctx, id, query)
+		}
 		return n.Read(ctx, id, query)
 	})
+	if reader {
+		return answer, readersOutcome(err), nil
+	}
 	return answer, outcome(err), nil
+}
+
+// readersOutcome is of what the node was asked by its token that may only read.
+func readersOutcome(err error) Outcome {
+	switch {
+	case errors.Is(err, nodeapi.ErrNoReadToken):
+		return Outcome{Reason: NoReadToken}
+	case errors.Is(err, nodeapi.ErrToken):
+		return Outcome{Reason: ReadTokenRefused}
+	}
+	return outcome(err)
+}
+
+// QuestionAsReader asks nodes the act nodeapi.Question for a reader, all side by side, and says what became of it at each. It
+// leaves no event and counts as no act, as a reader changes nothing. The instant is the one at which all had answered.
+func (k *Keeper) QuestionAsReader(ctx context.Context, enclosures []string, body json.RawMessage) (
+	map[string]Outcome, time.Time, error) {
+	o := Operator{Enclosures: enclosures, Act: nodeapi.Question, Body: body}
+	if err := k.takes(o); err != nil {
+		return nil, time.Time{}, err
+	}
+	if _, lack := k.known(ctx, o); len(lack) > 0 {
+		return nil, time.Time{}, &LackError{lack}
+	}
+	nodes := k.joinedOf(enclosures)
+	all := each.In(nodes, len(nodes), func(_ string, n nodeapi.Node) Outcome {
+		answer, err := nodeapi.Ask(ctx, k.base, k.limit(), func(ctx context.Context) (json.RawMessage, error) {
+			return n.QuestionAsReader(ctx, body)
+		})
+		out := readersOutcome(err)
+		out.Answer, out.At = answer, k.timing.Now()
+		return out
+	})
+	at := k.timing.Now()
+	for _, name := range enclosures {
+		if _, asked := all[name]; !asked {
+			all[name] = Outcome{Reason: NotJoined, At: at}
+		}
+	}
+	return all, at, nil
 }

@@ -74,6 +74,8 @@ func (s *server) notDone(err error) error {
 	case errors.Is(err, facts.ErrAct), errors.Is(err, facts.ErrValue), errors.Is(err, reconcile.ErrOperator),
 		errors.Is(err, reconcile.ErrFault):
 		return bad(operator.BadBody)
+	case errors.Is(err, reconcile.ErrNoFeed):
+		return &refusal{status: http.StatusConflict, Reason: noFeed}
 	case errors.Is(err, facts.ErrTaken):
 		return &refusal{status: http.StatusConflict, Reason: "conflict"}
 	case errors.As(err, &lack):

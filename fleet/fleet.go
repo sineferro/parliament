@@ -109,11 +109,12 @@ type Config struct {
 	Clock    clock.Clock  // the wall's, never the site's: that may stand still, and a node must still be stopped
 }
 
-// Node is where a node's operator API is, as host:port or unix:PATH, and the token it takes. Both outlast a restart. Incarnation
-// is how many times its process was started here, so 0 for an attached one.
+// Node is where a node's operator API is, as host:port or unix:PATH, and the token it takes. Both outlast a restart. ReadToken
+// is that which may only read, "" for an attached one. Incarnation is how many times its process was
+// started here, so 0 for an attached one.
 type Node struct {
-	Operator, Token string
-	Incarnation     int
+	Operator, Token, ReadToken string
+	Incarnation                int
 }
 
 // Exit is a node that ended by itself. Code is 128 and the signal's number where a signal ended it.
@@ -200,7 +201,7 @@ func prepare(cfg Config) (*Fleet, error) {
 		if len(f.path(name, ".sock")) > maxSocket {
 			return nil, ErrSocketPath
 		}
-		n.Node = Node{Operator: "unix:" + f.path(name, ".sock"), Token: rand.Text()}
+		n.Node = Node{Operator: "unix:" + f.path(name, ".sock"), Token: rand.Text(), ReadToken: rand.Text()}
 		redfish, ipmi, ok := next()
 		if !ok {
 			return nil, ErrAddresses

@@ -146,6 +146,11 @@ func absentKey(component string) string {
 	return statekey.Faulted(component, statekey.FaultAbsent).String()
 }
 
+// bmcOutKey is there while an enclosure's BMC is out. A kind that no roost told of has it by the name that most have.
+func (k *Keeper) bmcOutKey(enclosure string) string {
+	return absentKey(cmp.Or(k.site.Kinds[k.site.Enclosures[enclosure].Kind].BMC, nodeapi.BMC))
+}
+
 // beside is the keys that a node is followed at for the sake of a target, and not told of.
 func (t target) beside() []string {
 	if t.of != ofWidth && t.of != ofHealth {

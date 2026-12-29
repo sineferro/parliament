@@ -101,7 +101,8 @@ The lab needs logins, a token and a certificate. Only you have these, so parliam
 mkdir -m 0700 secrets
 echo 'admin:example-password-1:Administrator' > secrets/accounts        # the login of every BMC
 openssl rand -hex 24 > secrets/token                                    # the token of parliament's API
-openssl rand -hex 24 > secrets/node-token                               # only a lab with groups reads it
+openssl rand -hex 24 > secrets/node-token                               # only a lab with groups reads it, and the next
+openssl rand -hex 24 > secrets/node-read-token
 cat > secrets/user-data <<END
 #cloud-config
 users:
@@ -114,6 +115,17 @@ chmod 0644 secrets/*
 
 Each line of `accounts` is `NAME:PASSWORD:ROLE`. With `powered`, or in [groups](lab-groups.md), the lab uses the first of the
 role `Administrator` itself, and does not start if there is none.
+
+**For whoever is only to look**, as a dashboard, write [tokens that may only read](operator.md#tokens-that-may-only-read) into
+`secrets/read-tokens`, one a line. In compose a second file, as `readers.yaml` beside `lab.yaml`, gives it to the lab. Start with
+`-f compose/compose.yaml -f readers.yaml` then:
+
+```yaml
+services: {lab: {secrets: [read-tokens]}}
+secrets: {read-tokens: {file: ../secrets/read-tokens}}
+```
+
+In Kubernetes it is the key `read-tokens` of the Secret `lab`.
 
 Other users cannot open the directory. The files in it are open, because the lab runs as another user than you. Keep `secrets/`
 out of git.
@@ -254,7 +266,7 @@ slots: {1: {vfio-user: /cards, part: card1, control: true}}
 - **It needs `part`**, whose numbers these are.
 - **The program has to take the call**: [cuckoo](https://github.com/sineferro/cuckoo) v0.3.0 or later, or another that does.
 
-[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.15.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
+[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.16.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
 
 ## In a cluster
 
@@ -284,7 +296,7 @@ The secrets are [the same files](#make-the-secrets). The nodes of the cluster ne
 parliament lab kustomize lab.yaml --out base
 kubectl create namespace lab
 kubectl -n lab create secret generic lab --from-file=secrets/accounts --from-file=secrets/token --from-file=secrets/node-token \
-  --from-file=secrets/user-data
+  --from-file=secrets/node-read-token --from-file=secrets/user-data
 kubectl -n lab create secret tls lab-tls --cert=secrets/tls.crt --key=secrets/tls.key
 kubectl -n lab apply -k base
 kubectl -n lab rollout status statefulset/lab
@@ -322,7 +334,8 @@ Kubernetes does not let you change the volume of a StatefulSet. If you change th
 
 ### Change a secret
 
-- The lab reads a new token at its next start. Kubernetes gives it a new certificate without a new start.
+- The lab reads a new token at its next start. Kubernetes gives it a new certificate without a new start, and so it does other
+  `read-tokens`, some time after the Secret has changed. In compose they are for the next start too.
 - cloud-init reads `user-data` at the first boot of a machine, and the lab makes a disk only once. If you change `user-data`,
   `disk`, `network` or `dhcp`, delete the machines' disks. If the addresses are fixed, do the same after a change of `address`.
 

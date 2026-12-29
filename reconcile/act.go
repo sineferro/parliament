@@ -41,7 +41,17 @@ func (k *Keeper) check(a facts.Act) error {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.model.Check(a)
+	if err := k.model.Check(a); err != nil || a.Enclosure == nil || !a.Enclosure.Out {
+		return err
+	}
+	for name := range k.site.Enclosures {
+		for in := name; in != ""; in = k.site.Enclosures[in].In {
+			if kind := k.site.Kinds[k.site.Enclosures[name].Kind]; in == a.Enclosure.Enclosure && len(kind.External()) == 0 {
+				return ErrNoFeed
+			}
+		}
+	}
+	return nil
 }
 
 // Lead is how far ahead of its instant an act must be known for every node to be in time, by the most that any may have to do and

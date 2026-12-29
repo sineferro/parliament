@@ -6,7 +6,8 @@ set -eu
 settings=$1 secrets=$2 address=$3 roost=$4 dir=$5
 . "$settings/env"
 TYTO_ADMIN_TOKEN=$(cat "$secrets/node-token")
-export TYTO_ADMIN_TOKEN
+TYTO_ADMIN_READ_TOKEN=$(cat "$secrets/node-read-token")
+export TYTO_ADMIN_TOKEN TYTO_ADMIN_READ_TOKEN
 # tyto refuses a file of accounts that others may read, as the one that compose mounts is. And a node that is started again takes
 # those of the others, whatever Kubernetes has made of the Secret since
 (umask 077 && cat "$secrets/accounts" > "$dir/accounts")

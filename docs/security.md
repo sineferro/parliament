@@ -8,6 +8,7 @@ Parliament runs simulated machines for labs and CI. This page says what it prote
 | Asset | Why it matters |
 |---|---|
 | The token of the operator API | Whoever has it can switch off and break everything in the site, and [reaches the file system](#boundaries) |
+| The API's tokens that may only read | Whoever has one sees the site and the addresses of its BMCs, and changes nothing |
 | The nodes' operator tokens | The same for one node |
 | The logins of the BMCs | Each gives control of a simulated machine |
 | A snapshot | It holds the nodes' password digests and keys |
@@ -28,16 +29,23 @@ Parliament runs simulated machines for labs and CI. This page says what it prote
 
 ## Boundaries
 
-**The operator API.** Every request needs the token, also where a client has a certificate. How long the comparison takes tells
-nothing of the token. Without the token every answer is 401, with no body. With `--cert` it speaks TLS 1.2 or later alone, and
-with `--client-ca` it takes only clients with a certificate that one of those has signed. Who the client is by that is not looked
-at. A certificate that is broken, expired or not valid yet is never taken into use: at the start it ends the program, and later
-the last good one stays.
+**The operator API.** Every request needs a token, also where a client has a certificate. A token is compared with all that
+there are, and how long that takes tells nothing of them. Without one every answer is 401, with no body. With `--cert` it speaks
+TLS 1.2 or later alone, and with `--client-ca` it takes only clients with a certificate that one of those has signed. Who the
+client is by that is not looked at. A certificate that is broken, expired or not valid yet is never taken into use: at the start
+it ends the program, and later the last good one stays.
 
 **The token reaches the file system.** `snapshot` makes a file, and `restore` reads one, at any whole path that parliament's user
 may. It never writes over a file, and never says what is in one, but its answers tell whether there is one. With `--cert` that is
 so for a client on another computer too. To keep the token from there, run parliament as a user of its own who may write to the
 run directory alone, or in a container with a root file system that is read only, as [a lab](guides/lab.md) does.
+
+**A token that may only read** [takes the calls](guides/operator.md#tokens-that-may-only-read) that are marked for it. A call
+that is not marked is refused before its body is read. What parliament knows as the nodes' admin and may be a secret is left out
+of what it tells: seeds, the values of settings and image addresses, the bodies of acts, and texts that may name the file of a
+key. For what it hands on from a node it asks that node by a token that may only read there, so the node leaves out its own
+secrets. Parliament never does so by the token that may do everything. The users and addresses of the BMCs are told. There are
+two levels and no users: whoever needs more puts a proxy before the API.
 
 **The networks inside** listen too, where the file of `--networks` says so. UFM's API has a token of its own. NMX-C has no login
 unless it is given a `clientCA`, and with a certificate it may be at any address. InfiniBand's `data` and Ethernet's
@@ -51,8 +59,8 @@ is root's, as Kubernetes has no other way to give a Secret to who is not root. `
 and says nothing at a start. A parliament that is killed while it writes a snapshot leaves a `.parliament-*` beside it, closed to
 others, which has as much in it: remove that.
 
-**No secret is an argument.** A node gets its token in its environment, and no `TYTO_` variable of parliament's own. The API's
-token is in a file, whose name is printed and not its text.
+**No secret is an argument.** A node gets its tokens in its environment, and no `TYTO_` variable of parliament's own. The API's
+tokens are in files, whose names are told and not their text.
 
 **To the nodes.** One that parliament starts is spoken to over a unix socket in the run directory. To that of an attached
 node parliament speaks plain HTTP: whoever can read what goes to it has its token, so keep that on a network of its own. A

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -78,7 +79,7 @@ func TestOperatorRefusals(t *testing.T) {
 		{"a later one that the site holds", "POST", "/v0/schedule/add",
 			`{"act": "operator-schedule-add", "body": {"enclosures": ["a"]}, "after": "9s"}`, 409,
 			`{"reason": "site-holds", "enclosures": {"a": "schedule/add"}}`},
-		{"64 KiB", "POST", button, `{"enclosures": ["a"]` + strings.Repeat(" ", 64<<10) + `}`, 413, `{"reason": "too-large"}`},
+		{"1 MiB", "POST", button, `{"enclosures": ["a"]` + strings.Repeat(" ", 1<<20) + `}`, 413, `{"reason": "too-large"}`},
 		{"no such enclosure", "POST", button, `{"enclosures": ["c"]}`, 400, `{"reason": "invalid"}`},
 		{"what the site holds", "POST", "/v0/operator/machine-link",
 			`{"enclosures": ["a", "b"], "body": {"component": "nv0", "width": 0}}`, 409,
@@ -118,6 +119,88 @@ func TestWhatAnotherEnclosureHolds(t *testing.T) {
 		if status != 409 || !reflect.DeepEqual(got, jsonOf(t, `{"reason": "held-by-another", "heldBy": {"b": "a"}}`)) {
 			t.Errorf("%s answered %d %v", path, status, got)
 		}
+	}
+}
+
+// The numbers of a node go through to it and back like any act and read of it, but for those that a card in it has.
+func TestNumbersOfNodes(t *testing.T) {
+	s := twoTrays()
+	inner := s.Kinds["tray"]
+	inner.Identity = "board"
+	s.Kinds["inner"] = inner
+	s.Enclosures["b"] = site.Enclosure{Kind: "inner", In: "a", Part: "card", From: []string{"whip"}, Need: 1}
+	r := newRigOf(t, s, func(r *rig) {
+		r.nodes["a"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports,
+			Numbers: map[string]string{"q:card.serial": "B-1", "q:nv0.serial": "N-1"},
+			Shows:   map[string]string{"/redfish/v1/Slot#/SerialNumber": "q:card.serial"}})
+		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports,
+			Numbers: map[string]string{"q:board.serial": "B-1"}})
+	})
+	const numbers, baseline = "/v0/operator/machine-identity", "/v0/operator/machine-baseline"
+	one := func(name, body string) (int, any) {
+		t.Helper()
+		status, got := r.call("POST", numbers, `{"enclosures": ["`+name+`"], "body": `+body+`}`)
+		if all, is := got.(map[string]any)["enclosures"].(map[string]any); is {
+			out := all[name].(map[string]any)
+			delete(out, "at")
+			return status, out
+		}
+		return status, got
+	}
+	const own = `{"parts": {"nv0": {"serial": "N-2"}}}`
+	for _, c := range []struct {
+		what, name, body string
+		status           int
+		want             string
+	}{
+		{"its own", "a", own, 200,
+			`{"done": true, "answer": {"parts": {"card": {"serial": "B-1"}, "nv0": {"serial": "N-2"}}}}`},
+		{"one that is none", "a", `{"parts": {"nv0": {"mac.P1": "x"}}}`, 200,
+			`{"done": false, "status": 400, "reason": "invalid"}`},
+		{"no body of the act", "a", `{"parts": {}}`, 200, `{"done": false, "status": 400, "reason": "bad-body"}`},
+		{"a card's beside its own", "a", `{"parts": {"nv0": {"serial": "N-3"}, "card": {"serial": "X"}}}`, 409,
+			`{"reason": "held-by-another", "heldBy": {"a": "b"}}`},
+		{"a card's by the place", "a", `{"resources": {"/redfish/v1/Slot": {"serial": "X"}}}`, 409,
+			`{"reason": "held-by-another", "heldBy": {"a": "b"}}`},
+		{"as it was after both", "a", own, 200,
+			`{"done": true, "answer": {"parts": {"card": {"serial": "B-1"}, "nv0": {"serial": "N-2"}}}}`},
+	} {
+		if status, got := one(c.name, c.body); status != c.status || !reflect.DeepEqual(got, jsonOf(t, c.want)) {
+			t.Errorf("%s: answered %d %v, want %d %s", c.what, status, got, c.status, c.want)
+		}
+	}
+	status, got := r.call("GET", "/v0/operator/machine-identity-read?enclosure=b", "")
+	if want := jsonOf(t, `{"parts": {"board": {"serial": "B-1"}}}`); status != 200 || !reflect.DeepEqual(got, want) {
+		t.Errorf("the read answered %d %v", status, got)
+	}
+	for _, c := range []struct{ body, done, reason string }{
+		{`{"enclosures": ["a", "b"]}`, "true true", ""},
+		{`{"enclosures": ["a", "b"]}`, "false false", "baseline-frozen"},
+		{`{"enclosures": ["a", "b"], "body": {"again": true}}`, "true true", ""},
+	} {
+		_, got := r.call("POST", baseline, c.body)
+		all := got.(map[string]any)["enclosures"].(map[string]any)
+		a, b := all["a"].(map[string]any), all["b"].(map[string]any)
+		if done := fmt.Sprint(a["done"], " ", b["done"]); done != c.done || c.reason != "" && a["reason"] != c.reason {
+			t.Errorf("a baseline of %s: %v", c.body, got)
+		}
+	}
+}
+
+// A tyto that does not know them says so, and is asked for nothing else in their place.
+func TestNumbersOfAnOldNode(t *testing.T) {
+	r := newRig(t, func(r *rig) {
+		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Old: true})
+	})
+	for _, act := range []string{"machine-identity", "machine-baseline"} {
+		status, got := r.call("POST", "/v0/operator/"+act, `{"enclosures": ["a", "b"], "body": {}}`)
+		if status != 400 || !reflect.DeepEqual(got, jsonOf(t, `{"reason": "no-act", "enclosures": {"b": "no-act"}}`)) {
+			t.Errorf("%s answered %d %v", act, status, got)
+		}
+	}
+	status, got := r.call("GET", "/v0/operator/machine-identity-read?enclosure=b", "")
+	if status != 404 || !reflect.DeepEqual(got, jsonOf(t, `{"reason": "no-route", "enclosure": "b"}`)) {
+		t.Errorf("the read answered %d %v", status, got)
 	}
 }
 

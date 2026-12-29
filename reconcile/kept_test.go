@@ -219,14 +219,15 @@ func TestSavedBeforeTold(t *testing.T) {
 // That a reading is of before a loss of AC is kept for as long as it is so, though no fact goes by it.
 func TestWhatIsKeptOfALossOfAC(t *testing.T) {
 	run(t, func(_ *rig, s *site.Site, _, _ *fake.Config) {
-		s.Enclosures["c"] = site.Enclosure{Kind: "shelf", Need: 1}
+		s.Feeds["own"] = site.Feed{}
+		s.Enclosures["c"] = site.Enclosure{Kind: "shelf", From: []string{"own"}, Need: 1}
 	}, func(r *rig) {
 		k := r.keeps()
-		out := func(is bool) facts.Act { return facts.Act{Enclosure: &facts.EnclosureAct{Enclosure: "c", Out: is}} }
+		own := func(on bool) facts.Act { return facts.Act{Feed: &facts.FeedAct{Feed: "own", On: on}} }
 		r.join("c", fake.New(r.clk, fake.Config{}), 1)
 		r.passes(2)
-		r.act(out(true))
-		r.act(out(false))
+		r.act(own(false))
+		r.act(own(true))
 		synctest.Wait()
 		r.want("before it is read", k.kept().Facts.Outdated, []string{"c"})
 		r.passes(3)

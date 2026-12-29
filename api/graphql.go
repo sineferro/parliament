@@ -83,7 +83,7 @@ const (
 // handler serves the API, with the form that GraphQL has over HTTP where a question is asked: a refusal has errors, and the
 // type of an answer is GraphQL's own for a client that wants it.
 func (s *server) handler() http.Handler {
-	api := s.api().Handler(s.Token)
+	api := s.gate(s.api().Handler(s.Token))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == graphqlPath {
 			w = &inGraphQL{ResponseWriter: w, own: wantsGraphQL(strings.Join(r.Header.Values("Accept"), ","))}

@@ -49,6 +49,7 @@ type Kind struct {
 	ReleasesPerst    States            // says that it lets go of PERST at its slots, none where nothing does
 	Perst            string            // its choice that says whether what it sits in holds it in reset, as slot.perst
 	Identity         string            // its component that stands for all of one that sits in another, by its serial number
+	BMC              string            `json:"-"` // its component that is its BMC, as a roost says, "" for not known
 	Leaks            []string          // its leak detectors
 	Flows            []string          // its components that are ok only while coolant flows
 	Ports            map[string]int    // the width of each component that can end a link, with a cable in it

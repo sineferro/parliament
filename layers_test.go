@@ -28,8 +28,8 @@ var layers = map[string][]string{
 	"duration":         {},
 	"internal/timeout": {roost + "/clock"},
 	"site":             {flightpath + "/yamlfile", roost + "/platform/statekey"},
-	"platforms": {"site", roost + "/format/roostdir", roost + "/platform", roost + "/platform/statekey",
-		roost + "/yamlfile"},
+	"platforms": {"site", roost + "/format/roostdir", roost + "/platform", roost + "/platform/answerer",
+		roost + "/platform/statekey", roost + "/yamlfile"},
 	"internal/each":      {},
 	"internal/plain":     {},
 	"internal/secret":    {},
@@ -58,7 +58,7 @@ var layers = map[string][]string{
 	"internal/serve": {"api", "events", "fabrics", "facts", "fleet", "internal/secret", "internal/wholefile", "nodeapi",
 		"reconcile", "site", "snapshot", "timing", flightpath + "/program"},
 	"internal/loopback": {},                                                                               // for tests
-	"internal/realnode": {},                                                                               // for tests
+	"internal/realnode": {"os/exec"},                                                                      // for tests
 	"nodeapi/fake":      {roost + "/clock", "nodeapi", roost + "/identity", roost + "/platform/statekey"}, // for tests
 	"nodeapi/nodetest":  {"nodeapi", "os/exec", roost + "/identity", roost + "/platform/statekey"},        // for tests
 	"internal/command": {roost + "/clock", "fabrics", "facts", "fleet", "internal/serve", "lab", "network", "platforms",

@@ -32,7 +32,7 @@ import (
 )
 
 func TestAttachTokens(t *testing.T) {
-	const one, two = "a-token-of-the-test", "1234567890123456"
+	const one, two, reader = "a-token-of-the-test", "1234567890123456", "one-of-a-reader-only"
 	all := func(token string) map[string]string { return map[string]string{"a": token, "r-1": token, "r-2": token} }
 	for _, c := range []struct {
 		name, text string
@@ -55,6 +55,9 @@ func TestAttachTokens(t *testing.T) {
 			map[string]string{"a": one, "r-1": two, "r-2": two},
 			map[string]fleet.Login{"r-1": {User: "u", Password: "p "}, "r-2": {User: "u", Password: "p "}}, nil},
 
+		{"with one that may only read", "a: {token: " + one + ", readToken: " + reader + "}\nr-1: " + one,
+			map[string]string{"a": one, "r-1": one}, nil, nil},
+
 		{"nothing", "", nil, nil, ErrForm},
 		{"a list", "[" + one + "]", nil, nil, ErrForm},
 		{"no YAML", "a: {" + one, nil, nil, ErrForm},
@@ -73,6 +76,10 @@ func TestAttachTokens(t *testing.T) {
 		{"a token with a brace as a key", "\"" + one + "{\": " + two, nil, nil, ErrForm},
 		{"a list for a token of a token", one + ": []", nil, nil, ErrForm},
 		{"a member that is none", "a: {token: " + one + ", login: u}", nil, nil, ErrForm},
+		{"one that may only read and is a token there", "a: {token: " + one + ", readToken: " + two + "}\nz: " + two, nil, nil,
+			ErrSame},
+		{"a short one that may only read", "a: {token: " + one + ", readToken: short-by-one-ch}", nil, nil, ErrToken},
+		{"one that may only read alone", "a: {readToken: " + one + "}", nil, nil, ErrToken},
 		{"a login without a token", "a: {user: u, password: p}", nil, nil, ErrToken},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -80,11 +87,18 @@ func TestAttachTokens(t *testing.T) {
 				"r-2": {Attach: "h:3"}, "started": {}}}
 			file := filepath.Join(t.TempDir(), "tokens")
 			os.WriteFile(file, []byte(c.text), 0o600)
-			tokens, logins, err := attachTokens(file, false, s)
+			tokens, readers, logins, err := attachTokens(file, false, s)
 			if !maps.Equal(tokens, c.tokens) || !maps.Equal(logins, c.logins) || !errors.Is(err, c.err) {
 				t.Errorf("%v, %v, %v; want %v, %v, %v", tokens, logins, err, c.tokens, c.logins, c.err)
 			}
-			for _, secret := range []string{one, two, "short-by", "a-token"} {
+			want := map[string]string{}
+			if err == nil && strings.Contains(c.text, reader) {
+				want["a"] = reader
+			}
+			if !maps.Equal(readers, want) {
+				t.Errorf("those that may only read are %v, want %v", readers, want)
+			}
+			for _, secret := range []string{one, two, reader, "short-by", "a-token"} {
 				if err != nil && strings.Contains(err.Error(), secret) {
 					t.Errorf("the error quotes the file: %v", err)
 				}

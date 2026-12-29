@@ -199,7 +199,7 @@ func (l *Lab) newPart(s shared, group string) Part {
 
 func (l *Lab) secrets(p *Part) []string {
 	if p.Group != "" {
-		all := []string{"accounts", "node-token"}
+		all := []string{"accounts", "node-token", "node-read-token"}
 		if p.Disks {
 			all = append(all, "user-data")
 		}
@@ -207,7 +207,7 @@ func (l *Lab) secrets(p *Part) []string {
 	}
 	all := []string{"accounts", "token", "tls.crt", "tls.key"}
 	if p.Grouped {
-		all = append(all, "node-token")
+		all = append(all, "node-token", "node-read-token")
 	}
 	if p.Disks || p.Wired && !p.Grouped {
 		all = append(all, "user-data")

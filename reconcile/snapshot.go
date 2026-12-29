@@ -77,7 +77,7 @@ func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, networks func())
 	k.gate.acts++
 	turn := k.lineUpAll()
 	k.mu.Unlock()
-	under := k.begin(shot.Nodes, act.Name)
+	under := k.begin(shot.Nodes, Operator{Act: act.Name})
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		defer turn.end()
@@ -174,6 +174,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 		readings[name] = n.modelled
 		k.powerAt[name] = instant{at: now}
 	}
+	k.recard()
 	changes, _ := k.model.Restore(s.Facts, readings) // what is saved is of this site
 	k.settle(changes, instant{at: now}, 0)
 	k.recable()

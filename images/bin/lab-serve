@@ -52,14 +52,27 @@ case $(stat -Lc '%u %a' "$key") in
   ;;
 esac
 if [ -n "${APART:-}" ]; then
-  # the token of the groups' nodes, and the login of their BMCs for the inventory, as texts of YAML
+  # the tokens of the groups' nodes, and the login of their BMCs for the inventory, as texts of YAML
   text() { printf '"%s"' "$(printf %s "$1" | sed 's/[\\"]/\\&/g')"; }
-  (umask 077 && printf '"*": {token: %s, user: %s, password: %s}\n' "$(text "$(cat /run/secrets/node-token)")" \
+  (umask 077 && printf '"*": {token: %s, readToken: %s, user: %s, password: %s}\n' \
+    "$(text "$(cat /run/secrets/node-token)")" "$(text "$(cat /run/secrets/node-read-token)")" \
     "$(text "${login%%:*}")" "$(text "${login#*:}")" > /tmp/attach-tokens)
   set -- --attach-tokens /tmp/attach-tokens
 elif [ -e /run/secrets/attach-tokens ]; then
   (umask 077 && cat /run/secrets/attach-tokens > /tmp/attach-tokens)
   set -- --attach-tokens /tmp/attach-tokens
+fi
+if [ -e /run/secrets/read-tokens ]; then
+  # as the key: in place, where parliament sees it change, or as a closed copy
+  readers=/run/secrets/read-tokens
+  case $(stat -Lc '%u %a' "$readers") in
+  "0 "*[04]0) ;;
+  *)
+    (umask 077 && cat "$readers" > /tmp/read-tokens)
+    readers=/tmp/read-tokens
+    ;;
+  esac
+  set -- "$@" --read-token-file "$readers"
 fi
 [ -z "${FRESH:-}" ] || set -- "$@" --fresh
 # it says that this start is over, and not the last one

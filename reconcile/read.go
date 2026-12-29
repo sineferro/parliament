@@ -4,6 +4,7 @@ package reconcile
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -133,7 +134,15 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 // differences is what must have changed for the node to hold what m does.
 func differences(n *node, m nodeapi.Machine) []nodeapi.Change {
 	var all []nodeapi.Change
-	for key := range n.follows {
+	keys := maps.Clone(n.follows)
+	for _, state := range []map[string]nodeapi.Value{n.state, m.State} {
+		for key := range state {
+			if n.of(key) {
+				keys[key] = true
+			}
+		}
+	}
+	for key := range keys {
 		was, had := n.state[key]
 		if v, has := m.State[key]; v != was || has != had {
 			all = append(all, nodeapi.Change{Seq: m.Seq, At: m.Now, Key: key, Value: v, Gone: !has})
@@ -151,7 +160,7 @@ func differences(n *node, m nodeapi.Machine) []nodeapi.Change {
 func (k *Keeper) followed(n *node, all []nodeapi.Change) []change {
 	var out []change
 	for _, c := range all {
-		if n.follows[c.Key] {
+		if n.of(c.Key) {
 			at, within := k.timing.Site(n.enclosure, c.At)
 			if at.IsZero() {
 				at = k.timing.Now() // timing has no offset for a node that refused the scale
@@ -217,6 +226,7 @@ func (k *Keeper) take(n *node, r reading) []order {
 	if r.whole {
 		k.learn(n, instant{at: now})
 	}
+	k.identify(n)
 	if r.more() {
 		return nil
 	}

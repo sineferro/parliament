@@ -18,14 +18,14 @@ type Event struct {
 	Enclosure string            `json:"enclosure,omitempty" doc:"The enclosure that it is of, unless it is of the whole site."`
 	Source    Source            `json:"source,omitzero" doc:"Where the node has it, for a change that a node told of."`
 	Key       string            `json:"key,omitempty" doc:"A machine's key, a shared fact as 'feed/whip-1', or as the kind says."`
-	Value     string            `json:"value,omitempty" doc:"What that has become, or what the kind says."`
+	Value     string            `json:"value,omitempty" doc:"What that has become, or what the kind says. Left out for a token that may only read where it may be a secret."` //nolint:lll // a tag is one line
 	// How the cable of a link is not in order, where the key is a link's: the port that its plug is in or on its way to, the part
 	// of the frames that is lost each way, and how long they take each way.
 	To    string            `json:"to,omitzero" doc:"Of a link: the port that its plug is in, or is on its way to, if not 'b'."`
 	Loss  float64           `json:"loss,omitzero" doc:"Of a link: the part of the frames that is lost, each way."`
 	Delay duration.Duration `json:"delay,omitzero" doc:"Of a link: how long a frame takes, each way."`
 
-	Error string `json:"error,omitempty" doc:"What went wrong, for people. It is no fixed text."`
+	Error string `json:"error,omitempty" doc:"What went wrong, for people. It is no fixed text. Left out for a token that may only read."` //nolint:lll // a tag is one line
 	ActID int    `json:"actId,omitzero" doc:"The number of the act that made it, where that had to wait."`
 }
 

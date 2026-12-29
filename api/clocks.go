@@ -46,6 +46,7 @@ const (
 	notJoined = "not-joined" // no node of the enclosure is there to be asked
 	noAnswer  = "no-answer"  // as from a BMC without power
 	noClock   = "no-clock"   // it answered, and not with a date
+	absent    = nodeapi.ClockAbsent
 )
 
 // clocks reads the clock of every controller, all enclosures at once.
@@ -72,19 +73,44 @@ func (s *server) attached(ctx context.Context, enclosure string) (all []shown) {
 	ctx, cancel := timeout.With(ctx, s.Clock, clockLimit)
 	defer cancel()
 	asked := s.Timing.Now()
-	clocks, err := s.BMCClocks(ctx, enclosure)
+	clocks, err := s.BMCClocks(ctx, enclosure, !mayDoEverything(ctx))
 	now := asked.Add(s.Timing.Now().Sub(asked) / 2)
 	var refusal *nodeapi.Refusal
 	switch {
+	case errors.Is(err, nodeapi.ErrNoReadToken):
+		return []shown{{Enclosure: enclosure, Reason: reconcile.NoReadToken}}
+	case !mayDoEverything(ctx) && errors.Is(err, nodeapi.ErrToken):
+		return []shown{{Enclosure: enclosure, Reason: reconcile.ReadTokenRefused}}
 	case err != nil && !errors.As(err, &refusal):
 		return []shown{{Enclosure: enclosure, Reason: noAnswer}}
 	case len(clocks) == 0:
 		return []shown{{Enclosure: enclosure, Reason: noClock}}
 	}
 	for _, c := range clocks {
-		all = append(all, showing(enclosure, c.Controller, c.Now, now))
+		one := shown{Enclosure: enclosure, Controller: c.Controller, Reason: noClock}
+		switch c.Reason {
+		case "":
+			one = showing(enclosure, c.Controller, c.Now, now)
+		case absent:
+			one.Reason = absent
+		}
+		all = append(all, one)
 	}
 	return all
+}
+
+// silent is a BMC that parliament cannot reach. Its node knows whether it is out, and has a time of its own to say so, as the
+// BMC may have taken up all that it had.
+func (s *server) silent(ctx context.Context, enclosure string) shown {
+	ctx, cancel := timeout.With(ctx, s.Clock, clockLimit)
+	defer cancel()
+	clocks, err := s.BMCClocks(ctx, enclosure, !mayDoEverything(ctx))
+	if err == nil && slices.ContainsFunc(clocks, func(c nodeapi.ControllerClock) bool {
+		return c.Controller == nodeapi.BMC && c.Reason == absent
+	}) {
+		return shown{Enclosure: enclosure, Controller: nodeapi.BMC, Reason: absent}
+	}
+	return shown{Enclosure: enclosure, Reason: noAnswer}
 }
 
 func showing(enclosure, controller string, shows, now time.Time) shown {
@@ -92,26 +118,29 @@ func showing(enclosure, controller string, shows, now time.Time) shown {
 	return shown{Enclosure: enclosure, Controller: controller, Now: shows.Format(time.RFC3339Nano), Ahead: &ahead}
 }
 
-func (s *server) controllers(ctx context.Context, r fleet.Record) (all []shown) {
-	ctx, cancel := timeout.With(ctx, s.Clock, clockLimit)
+func (s *server) controllers(whole context.Context, r fleet.Record) (all []shown) {
+	ctx, cancel := timeout.With(whole, s.Clock, clockLimit)
 	defer cancel()
 	transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // a BMC signs its own
 	defer transport.CloseIdleConnections()
 	// A redirect would take the login to where it says.
 	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c := &http.Client{Transport: transport, CheckRedirect: stay}
+	// Once for all addresses, or a node that hangs would take its time for each.
+	silent := sync.OnceValue(func() shown { return s.silent(whole, r.Name) })
 	for _, b := range r.BMCs {
 		var list struct {
 			Members []struct {
 				ID string `json:"@odata.id"`
 			}
 		}
-		if word := get(ctx, c, b, "/redfish/v1/Managers", &list); word != "" {
-			all = append(all, shown{Enclosure: r.Name, Reason: word})
+		switch word := get(ctx, c, b, "/redfish/v1/Managers", &list); {
+		case word == noAnswer:
+			all = append(all, silent())
 			continue
-		}
-		if len(list.Members) == 0 {
+		case word != "" || len(list.Members) == 0:
 			all = append(all, shown{Enclosure: r.Name, Reason: noClock})
+			continue
 		}
 		for _, m := range list.Members {
 			all = append(all, s.controller(ctx, c, r.Name, b, m.ID))

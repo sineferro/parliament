@@ -361,13 +361,18 @@ func TestGroupPods(t *testing.T) {
 	_, group, _ := strings.Cut(text, "metadata: {name: lab-r1}")
 	holds(t, "r1's pod", []byte(group), []string{"serviceName: lab-groups", "part-of: lab}", "/data/run/up",
 		"{port: redfish-1}",
-		"{secret: {name: lab, items: [{key: accounts, path: accounts}, {key: node-token, path: node-token}]}}"},
+		"{secret: {name: lab, items: [{key: accounts, path: accounts}, {key: node-token, path: node-token}, " +
+			"{key: node-read-token, path: node-read-token}]}}"},
 		[]string{"lab-tls"})
-	holds(t, "kustomization.yaml", base["kustomization.yaml"], []string{"keys accounts, token and node-token, and\n",
+	holds(t, "kustomization.yaml", base["kustomization.yaml"], []string{
+		"keys accounts, token, node-token and node-read-token, and\n",
 		"- name: lab-r1-config\n  files:\n  - groups/r1/env\n  - groups/r1/nodes\n"}, nil)
 	holds(t, "compose.yaml", project["compose.yaml"], []string{"\n# lab-r1:10002 r1-shelf\n", "\n# lab:10001 cooler\n",
 		"\n  lab-r1:\n", `["./groups/r1:/etc/lab:ro", "../my-rack:/opt/roost:ro"]`, `tmpfs: [/tmp, "/data:mode=1777"]`,
-		"[accounts, node-token]\n", "  node-token: {file:"}, []string{"data-r1", "devices"})
+		"[accounts, node-token, node-read-token]\n",
+		"[accounts, token, tls.crt, tls.key, node-token, node-read-token]\n",
+		"  node-token: {file:", "  node-read-token: {file:"},
+		[]string{"data-r1", "devices"})
 	holds(t, "ready", kustomize(t, "racks: 2\ntrays: 1\n")["statefulset.yaml"],
 		[]string{"{port: https}", "{port: redfish-1}"}, nil)
 }

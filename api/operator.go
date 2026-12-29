@@ -36,8 +36,15 @@ type operateIn struct {
 	Body operateBody
 }
 
-// operate gives enclosures an act of their nodes' own API.
-func (s *server) operate(_ context.Context, in *operateIn) (operated, error) {
+// operate gives enclosures an act of their nodes' own API. From a reader it is a question, as the table lets no other pass.
+func (s *server) operate(ctx context.Context, in *operateIn) (operated, error) {
+	if !mayDoEverything(ctx) {
+		all, at, err := s.Keeper.QuestionAsReader(ctx, in.Body.Enclosures, in.Body.body())
+		if err != nil {
+			return operated{}, s.notDone(err)
+		}
+		return operated{Done{at}, all}, nil
+	}
 	w, all, err := s.give(time.Time{}, in)
 	return operated{Done{w.At}, all}, err
 }
@@ -47,12 +54,16 @@ func (s *server) operateLater(_ context.Context, at time.Time, in *operateIn) (o
 	return operator.Due{ID: w.ID, Due: w.At}, err
 }
 
-func (s *server) give(at time.Time, in *operateIn) (reconcile.Waiting, map[string]reconcile.Outcome, error) {
-	b := in.Body
+func (b operateBody) body() json.RawMessage {
 	if b.Body == nil {
-		b.Body = json.RawMessage("{}")
+		return json.RawMessage("{}")
 	}
-	w, all, err := s.Keeper.Operate(s.site, at, reconcile.Operator{Enclosures: b.Enclosures, Act: in.ID, Body: []byte(b.Body)})
+	return b.Body
+}
+
+func (s *server) give(at time.Time, in *operateIn) (reconcile.Waiting, map[string]reconcile.Outcome, error) {
+	w, all, err := s.Keeper.Operate(s.site, at,
+		reconcile.Operator{Enclosures: in.Body.Enclosures, Act: in.ID, Body: in.Body.body()})
 	if err != nil {
 		err = s.notDone(err)
 	}
@@ -60,7 +71,7 @@ func (s *server) give(at time.Time, in *operateIn) (reconcile.Waiting, map[strin
 }
 
 func (s *server) read(ctx context.Context, in *ofRead) (json.RawMessage, error) {
-	answer, not, err := s.Keeper.Read(ctx, in.Enclosure, in.ID, in.rest.Encode())
+	answer, not, err := s.Keeper.Read(ctx, in.Enclosure, in.ID, in.rest.Encode(), !mayDoEverything(ctx))
 	switch {
 	case err != nil:
 		return nil, s.notDone(err)
@@ -71,7 +82,7 @@ func (s *server) read(ctx context.Context, in *ofRead) (json.RawMessage, error) 
 	switch not.Reason {
 	case reconcile.NoAct:
 		status, not.Reason = http.StatusNotFound, operator.NoRoute
-	case reconcile.NotJoined:
+	case reconcile.NotJoined, reconcile.NoReadToken:
 		status = http.StatusConflict
 	}
 	return nil, &refusal{status: cmp.Or(not.Status, status), Reason: cmp.Or(not.Reason, "refused"), Enclosure: in.Enclosure}

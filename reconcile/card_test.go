@@ -62,8 +62,11 @@ func TestASlotShowsTheCardInIt(t *testing.T) {
 		r.swap("B-1")
 		r.slot("with the first again", "B-1", true)
 		r.want("what differs", r.k.State().Enclosures["a"].Differs, []Difference(nil))
-		r.want("events", r.events(), []string{"change b q:board.serial=B-2", "change a q:card.serial=B-2",
-			"change b q:board.serial=B-1", "change a q:card.serial=B-1"})
+		r.want("events", r.events(), []string{
+			"change b q:board.serial=B-2", "change a q:card.guid=B-2 in place of N/A",
+			"change a q:card.mac.P1=B-2 in place of " + firstMAC, "change a q:card.serial=B-2",
+			"change b q:board.serial=B-1", "change a q:card.guid=N/A", "change a q:card.mac.P1=" + firstMAC,
+			"change a q:card.serial=B-1"})
 		r.want("acts for an instant", len(r.timing.asked), 0)
 	})
 }

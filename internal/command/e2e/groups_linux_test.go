@@ -26,7 +26,10 @@ import (
 	"github.com/sineferro/parliament/platforms"
 )
 
-const groupsToken = "a-token-for-the-groups"
+const (
+	groupsToken  = "a-token-for-the-groups"
+	groupsReader = "a-token-to-read-the-groups"
+)
 
 // groupUp runs a group of a lab as its container does, by the script of the image, and gives what kills it like a computer that
 // fails. It returns once the group says that all of it is up.
@@ -149,9 +152,14 @@ func TestLabByGroups(t *testing.T) {
 			secrets := filepath.Dir(run)
 			// as a Secret often has it, with a newline at its end
 			os.WriteFile(filepath.Join(secrets, "node-token"), []byte(groupsToken+"\n"), 0o600)
+			os.WriteFile(filepath.Join(secrets, "node-read-token"), []byte(groupsReader+"\n"), 0o600)
 			accountsBeside(run)
 			tokens := filepath.Join(secrets, "attach-tokens")
-			os.WriteFile(tokens, []byte(`"*": {token: "`+groupsToken+`", user: "admin", password: "0123456789abcdef"}`), 0o600)
+			os.WriteFile(tokens, []byte(`"*": {token: "`+groupsToken+`", readToken: "`+groupsReader+
+				`", user: "admin", password: "0123456789abcdef"}`), 0o600)
+			const reader = "a-reader-of-the-lab"
+			readers := filepath.Join(secrets, "read-tokens")
+			os.WriteFile(readers, []byte(reader), 0o600)
 
 			l, text, dir := labOf(t, together)
 			kills := map[string]func(){}
@@ -162,7 +170,15 @@ func TestLabByGroups(t *testing.T) {
 				kills[group] = groupUp(t, filepath.Join(dir, "groups", group), secrets, address)
 			}
 			text = strings.NewReplacer(hosts...).Replace(text)
-			o, stop := launch(t, run, text, "--roost", examplesRoost, "--name", "lab", "--attach-tokens", tokens)
+			o, stop := launch(t, run, text, "--roost", examplesRoost, "--name", "lab", "--attach-tokens", tokens,
+				"--read-token-file", readers)
+
+			for _, name := range []string{"r1-shelf", "r2-tray-1"} {
+				code, got := o.told(reader, "GET", "/v0/operator/status?enclosure="+name, "")
+				if code != 200 || strings.Contains(got, `"seed"`) {
+					t.Errorf("a reader is told of %s %d %.300s", name, code, got)
+				}
+			}
 
 			who := serials(t, run)
 			if same == nil {
@@ -220,6 +236,7 @@ func TestGroupStartsANodeAgain(t *testing.T) {
 	run := runDir(t)
 	secrets := filepath.Dir(run)
 	os.WriteFile(filepath.Join(secrets, "node-token"), []byte(groupsToken), 0o600)
+	os.WriteFile(filepath.Join(secrets, "node-read-token"), []byte(groupsReader), 0o600)
 	accountsBeside(run)
 	_, _, dir := labOf(t, "rack")
 	groupUp(t, filepath.Join(dir, "groups", "r1"), secrets, "127.0.20.1")

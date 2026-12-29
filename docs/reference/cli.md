@@ -336,6 +336,7 @@ Flags:
       --parallel int                  how many nodes may be starting at once (default the number of processors)
       --port uint16                   the port of Redfish, and of IPMI without --ipmi-port: of each BMC with --prefix, of the first one with --address (default 8443)
       --prefix string                 a prefix, as 127.1.0.0/24 or 10.0.5.20/24, of which each BMC gets an address of its own
+      --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
       --restart[=true|false]          start a node again that ends by itself
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
       --token-file string             the file of the API's token, mode 0600, made if missing (default DIR/token)
@@ -383,6 +384,7 @@ Flags:
       --parallel int                  how many nodes may be starting at once (default the number of processors)
       --port uint16                   the port of Redfish, and of IPMI without --ipmi-port: of each BMC with --prefix, of the first one with --address (default 8443)
       --prefix string                 a prefix, as 127.1.0.0/24 or 10.0.5.20/24, of which each BMC gets an address of its own
+      --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
       --restart[=true|false]          start a node again that ends by itself
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
       --token-file string             the file of the API's token, mode 0600, made if missing (default DIR/token)

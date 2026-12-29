@@ -50,9 +50,11 @@ it at the server is refused with the name of who holds it.
 
 **It is read from the card's node that runs, and not worked out before a node starts.** The number is a draw of tyto's, or an
 operator's by now, and tyto has no call that gives one without a node. To draw it here too would be tyto's rule written twice. And
-a node takes it while it runs, by the act for a new part, so there is no order in which the two have to start, and one way covers
-the start, another card and a restart. The price is that the act is made for a new card: parliament states the part's other
-numbers as they were, and a virtual machine sees the device go and come back.
+a node takes it while it runs, so there is no order in which the two have to start.
+
+**Other numbers of a card are told as such, and another card as another one.** The one leaves the faults of the slot, and the
+other ends them. A node shows its numbers and not how it came by them, so what tells the two apart is the acts that parliament
+handed to the card. The price is that a number given to the node directly is taken for another card's.
 
 **A question in GraphQL walks the graph that the facts are worked out by.** A second one beside it could say something else. The
 facts are copied for the first question after a change, and that copy serves all until the next. So no act waits for a question,
