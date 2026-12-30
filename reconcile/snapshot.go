@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
@@ -108,7 +108,7 @@ func (k *Keeper) free() (at time.Time, is bool) {
 func (k *Keeper) saved(at time.Time) Saved {
 	s := Saved{Facts: k.model.Save(), Waiting: []Left{}, Refused: map[string][]string{}, Stuck: map[string][]string{}}
 	for _, w := range k.waiting.acts {
-		s.Waiting = append(s.Waiting, Left{w.ID, duration.Duration(w.At.Sub(at)), w.Act, w.Operator, w.Network})
+		s.Waiting = append(s.Waiting, Left{w.ID, duration.Of(w.At.Sub(at)), w.Act, w.Operator, w.Network})
 	}
 	for name, n := range k.nodes {
 		if keys := n.errandsOf(func(e *errand) bool { return e.reply == saidNo }); len(keys) > 0 {
@@ -159,6 +159,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 	for _, name := range slices.Sorted(maps.Keys(nodes)) {
 		n, m := k.nodes[name], nodes[name].Machine
 		n.life = m.Life
+		n.hardware++
 		source := events.Source{Incarnation: n.incarnation, Life: n.life, Seq: m.Seq}
 		for _, c := range differences(n, m) {
 			n.set(c)
@@ -199,7 +200,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 	}
 	var waiting []Waiting
 	for _, l := range s.Waiting {
-		waiting = append(waiting, Waiting{l.ID, now.Add(time.Duration(l.In)), l.Act, l.Operator, l.Network})
+		waiting = append(waiting, Waiting{l.ID, now.Add(l.In.Duration), l.Act, l.Operator, l.Network})
 		k.lastID = max(k.lastID, l.ID)
 	}
 	k.waiting.set(waiting)

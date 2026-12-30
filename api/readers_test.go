@@ -17,19 +17,21 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/libhootl/clock"
+
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
-	"github.com/sineferro/roost/clock"
 )
 
 const readerToken = "a-token-of-a-reader"
 
 func withReaders(tokens ...string) func(*rig) {
-	return func(r *rig) { r.cfg.ReadTokens = func() []string { return tokens } }
+	return func(r *rig) { r.tokens.Readers = func() []string { return tokens } }
 }
 
 // as is call by another token, and gives the body as it is.
@@ -57,10 +59,10 @@ func (r *rig) as(token, method, path, body string) (int, string) {
 }
 
 // readable is the calls that a token which may only read is for. One more belongs here only once it was looked at for secrets.
-var readable = []string{"changes", "clock", "controller-clocks", "enclosures", "graphql", "openapi", "operator-read", "site",
-	"status"}
+var readable = []string{"changes", "clock", "controller-clocks", "enclosures", "graphql", "openapi", "operator-graphql",
+	"operator-read", "site", "status"}
 
-func askable(c call) string {
+func askable(c operator.Call) string {
 	path := strings.Replace(c.Path, "{id}", "updates", 1)
 	if c.ID == "operator-read" {
 		path += "?enclosure=a"
@@ -69,17 +71,21 @@ func askable(c call) string {
 }
 
 func TestAReaderMayOnlyRead(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, withReaders(readerToken))
 	before := r.get("/v0/status")["seq"]
+	readOnly := "`read-only`: " + reasonTexts[operator.ReadOnly]
 	var may []string
 	for _, c := range new(server).calls() {
 		status, got := r.as(readerToken, c.Method, askable(c), c.Example)
-		says := child(document(t).paths[c.Path][strings.ToLower(c.Method)], forReaders)
-		if says != (status != 403) {
-			t.Errorf("%s answered %d, and the document says %v", c.ID, status, says)
+		in := document(t).paths[c.Path][strings.ToLower(c.Method)]
+		says, refuses := child(in, forReaders), child(in, "responses", "403", "description")
+		text, _ := refuses.(string)
+		if says != (status != 403) || strings.Contains(text, readOnly) != (status == 403) {
+			t.Errorf("%s answered %d, and the document says %v and %q", c.ID, status, says, text)
 		}
 		if status != 403 {
-			if may = append(may, c.ID); status != 200 && c.ID != "graphql" { // whose example is of another site
+			if may = append(may, c.ID); status != 200 && !strings.HasSuffix(c.ID, "graphql") { // which are of another site
 				t.Errorf("%s answered %d %s", c.ID, status, got)
 			}
 		} else if got != `{"reason":"read-only"}`+"\n" {
@@ -105,16 +111,8 @@ func TestAReaderMayOnlyRead(t *testing.T) {
 	}
 }
 
-// One that says nothing of readers is not for them.
-func TestACallThatSaysNothingIsTheAdmins(t *testing.T) {
-	for _, c := range gated([]call{{}, {Readers: true}})[:1] {
-		if len(c.Refuses) != 1 || c.Refuses[0].Word != readOnly || c.Refuses[0].Status != 403 {
-			t.Errorf("it refuses with %+v", c.Refuses)
-		}
-	}
-}
-
 func TestAReaderIsRefusedBeforeItsBody(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, withReaders(readerToken))
 	first := func(token, path string) string {
 		t.Helper()
@@ -148,57 +146,9 @@ func TestAReaderIsRefusedBeforeItsBody(t *testing.T) {
 	}
 }
 
-func TestTokensOfReadersComeAndGo(t *testing.T) {
-	tokens := []string{"the-first-of-the-readers", "the-second-of-the-readers", ""}
-	r := newRig(t, func(r *rig) { r.cfg.ReadTokens = func() []string { return tokens } })
-	is := func(token string, want int) {
-		t.Helper()
-		if status, _ := r.as(token, "GET", "/v0/clock", ""); status != want {
-			t.Errorf("%q answered %d, want %d", token, status, want)
-		}
-	}
-	all := func(first, second, admin int) {
-		t.Helper()
-		is("the-first-of-the-readers", first)
-		is("the-second-of-the-readers", second)
-		is(testToken, admin)
-		is("", 401)
-		is("the-first-of-the-reader", 401)
-	}
-	all(200, 200, 200)
-	tokens = tokens[1:]
-	all(401, 200, 200)
-	tokens = nil
-	all(401, 401, 200)
-
-	req := r.request(r.ctx, "GET", "/v0/clock", "")
-	req.Header.Set("Authorization", "Basic "+testToken)
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Body.Close(); res.StatusCode != 401 || res.Header.Get("WWW-Authenticate") != "Bearer" {
-		t.Errorf("another scheme answered %d %v", res.StatusCode, res.Header)
-	}
-}
-
-// Whatever becomes of the file of the readers' tokens, the admin's token is taken without it, as is a request without any.
-func TestTheAdminDoesNotWaitForTheReaders(t *testing.T) {
-	asked := 0
-	r := newRig(t, func(r *rig) { r.cfg.ReadTokens = func() []string { asked++; return []string{readerToken} } })
-	for _, c := range []struct {
-		token       string
-		status, all int
-	}{{testToken, 200, 0}, {"", 401, 0}, {readerToken, 200, 1}, {"another-token-than-that", 401, 2}} {
-		if status, _ := r.as(c.token, "GET", "/v0/clock", ""); status != c.status || asked != c.all {
-			t.Errorf("%q answered %d, and the readers' tokens were read %d times, want %d and %d", c.token, status, asked,
-				c.status, c.all)
-		}
-	}
-}
-
 // The nodes that a request is of are asked in the one context that it was given for a reader.
 func TestAReadersRequestHasOneContext(t *testing.T) {
+	t.Parallel()
 	type key struct{}
 	var given, met atomic.Int32
 	r := newRig(t, withReaders(readerToken), func(r *rig) {
@@ -225,6 +175,7 @@ func TestAReadersRequestHasOneContext(t *testing.T) {
 
 // What a node leaves out for a token of its own that may only read, or refuses it, a reader does not get here either.
 func TestANodeDecidesWhatAReaderIsTold(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, withReaders(readerToken))
 	const read = "/v0/operator/status?enclosure=a"
 	if status, got := r.as(testToken, "GET", read, ""); status != 200 || !strings.Contains(got, "seed") {
@@ -258,6 +209,7 @@ func TestANodeDecidesWhatAReaderIsTold(t *testing.T) {
 
 // A question to the nodes changes nothing for a reader, and is an act with its event for the admin.
 func TestAReaderAsksNodes(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, withReaders(readerToken))
 	const path, question = "/v0/operator/graphql", `{"enclosures": ["a", "b"], "body": {"query": "{machine {state {key}}}"}}`
 	seq := func() any { return r.get("/v0/status")["seq"] }
@@ -301,6 +253,7 @@ func TestAReaderAsksNodes(t *testing.T) {
 
 // No node is asked where one has no such act.
 func TestAReaderAsksANodeThatTakesNoQuestion(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, withReaders(readerToken), func(r *rig) {
 		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Old: true})
 	})
@@ -311,6 +264,7 @@ func TestAReaderAsksANodeThatTakesNoQuestion(t *testing.T) {
 }
 
 func TestClocksOfAttachedForAReader(t *testing.T) {
+	t.Parallel()
 	for want, err := range map[string]error{"no-read-token": nodeapi.ErrNoReadToken, "read-token-refused": nodeapi.ErrToken,
 		"no-answer": nodeapi.ErrNoAnswer} {
 		var asked []bool
@@ -396,6 +350,7 @@ func everyField(r *rig) string {
 // Each place where the site can have a secret has a marked one, which the admin gets by status or changes and no reader gets by
 // anything.
 func TestAReaderIsToldNoSecret(t *testing.T) {
+	t.Parallel()
 	const mark = "MARKED"
 	const password, staged, image = "host.setting.AdminPassword", "host.staged.AdminPassword", "bmc.media.Cd1"
 	for _, key := range []string{password, staged, image} {
@@ -460,8 +415,11 @@ func TestAReaderIsToldNoSecret(t *testing.T) {
 		}
 		for _, path := range paths {
 			body := ""
-			if c.ID == "graphql" {
+			switch c.ID {
+			case "graphql":
 				body = question
+			case "operator-graphql":
+				body = nodesQuestion
 			}
 			status, got := r.as(readerToken, c.Method, path, body)
 			if asked++; strings.Contains(got, mark) || strings.Contains(got, testToken) {
@@ -485,6 +443,7 @@ func TestAReaderIsToldNoSecret(t *testing.T) {
 }
 
 func TestWhatDiffersForAReader(t *testing.T) {
+	t.Parallel()
 	is := reconcile.State{Enclosures: map[string]reconcile.Enclosure{"a": {Seed: "s", Differs: []reconcile.Difference{
 		{Key: "host.setting.P", Has: "x", Wants: "y"}, {Key: "nv0.link-width", Has: "1", Wants: "2"}}}}}
 	got := stateForReaders(is).Enclosures["a"]

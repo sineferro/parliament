@@ -14,6 +14,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/sineferro/libhootl/files/secret"
+
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -61,7 +63,7 @@ func (a *access) UnmarshalYAML(n *yaml.Node) error {
 // that the site does not have are passed over, so that one file can be that of several sites.
 func attachTokens(path string, insecure bool, s *site.Site) (tokens, readers map[string]string, logins map[string]fleet.Login,
 	err error) {
-	b, err := readSecret(path, insecure)
+	b, err := secret.Files{TakeOpen: insecure}.Read(path, maxSecret)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -86,12 +88,12 @@ func attachTokens(path string, insecure bool, s *site.Site) (tokens, readers map
 			return nil, nil, nil, fmt.Errorf("%w: %s", ErrForm, where)
 		}
 		a.Token = strings.TrimRightFunc(a.Token, unicode.IsSpace)
-		if checkToken(a.Token) != nil {
-			return nil, nil, nil, fmt.Errorf("%w: %s", ErrToken, where)
+		if secret.CheckToken(a.Token) != nil {
+			return nil, nil, nil, fmt.Errorf("%w: %s", secret.ErrToken, where)
 		}
 		a.ReadToken = strings.TrimRightFunc(a.ReadToken, unicode.IsSpace)
-		if a.ReadToken != "" && checkToken(a.ReadToken) != nil {
-			return nil, nil, nil, fmt.Errorf("%w: %s", ErrToken, where)
+		if a.ReadToken != "" && secret.CheckToken(a.ReadToken) != nil {
+			return nil, nil, nil, fmt.Errorf("%w: %s", secret.ErrToken, where)
 		}
 		everything[a.Token] = true
 		if (a.User == "") != (a.Password == "") {

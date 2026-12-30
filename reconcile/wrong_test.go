@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -182,7 +182,7 @@ func TestARefusedActOfTheSiteIsNoFault(t *testing.T) {
 
 // whose is what the log got of the kinds, each with the act that made it.
 func (r *record) whose(seq uint64, kinds ...string) map[string]int {
-	evs, _, _ := r.log.After(seq, 100000)
+	evs := r.log.After(seq, 100000).Events
 	all := map[string]int{}
 	for _, e := range evs {
 		if slices.Contains(kinds, e.Kind) {

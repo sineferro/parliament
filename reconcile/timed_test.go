@@ -13,7 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -199,7 +199,7 @@ func TestScaleRefusedForAWhile(t *testing.T) {
 // last is the last event of a kind on a key.
 func (r *timed) last(kind, enclosure, key string) events.Event {
 	r.Helper()
-	evs, _, _ := r.log.After(0, 100000)
+	evs := r.log.After(0, 100000).Events
 	for _, e := range slices.Backward(evs) {
 		if e.Kind == kind && e.Enclosure == enclosure && e.Key == key {
 			return e
@@ -246,7 +246,7 @@ func TestWaitingOverChangesOfScale(t *testing.T) {
 					r.Errorf("the cable was pulled at %v, asked for %v", at, asked)
 				}
 				for _, name := range []string{"a", "b"} {
-					if e := r.last(events.Change, name, "nv0.link-width"); e.At.Sub(at).Abs() > time.Duration(e.Within)+perTick {
+					if e := r.last(events.Change, name, "nv0.link-width"); e.At.Sub(at).Abs() > e.Within.Duration+perTick {
 						r.Errorf("%s did it at %v within %v, want %v", name, e.At, e.Within, at)
 					}
 				}
@@ -279,7 +279,7 @@ func TestWhatFollowsFromAReadingIsOneInstant(t *testing.T) {
 		out("off")
 		time.Sleep(time.Second)
 		a, b := r.last(events.Change, "a", keyPower), r.last(events.Change, "b", keyPower)
-		if a.Value != ACOff || b.Value != ACOff || a.At.Sub(b.At).Abs() > time.Duration(a.Within+b.Within)+perTick {
+		if a.Value != ACOff || b.Value != ACOff || a.At.Sub(b.At).Abs() > a.Within.Duration+b.Within.Duration+perTick {
 			r.Errorf("a has %s at %v, and b %s at %v within %v", a.Value, a.At, b.Value, b.At, b.Within)
 		}
 		read, fell := r.last(events.Change, "shelf", "out"), r.last(events.Fact, "", "bus/bar")

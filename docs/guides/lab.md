@@ -266,7 +266,7 @@ slots: {1: {vfio-user: /cards, part: card1, control: true}}
 - **It needs `part`**, whose numbers these are.
 - **The program has to take the call**: [cuckoo](https://github.com/sineferro/cuckoo) v0.3.0 or later, or another that does.
 
-[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.16.0/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
+[The guide to tyto](https://github.com/sineferro/tyto/blob/v0.16.1/docs/guides/serve.md#the-guests-pcie-slots) has the rest.
 
 ## In a cluster
 

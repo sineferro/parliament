@@ -21,7 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/internal/realnode"
@@ -52,12 +53,17 @@ var driven = []struct {
 // TestDriven has whoever drives a site hold it to the contract, by its operator API alone. The nodes are of a real tyto where the
 // environment names one, and else in memory.
 func TestDriven(t *testing.T) {
+	t.Parallel()
 	for _, d := range driven {
-		t.Run(d.name, func(t *testing.T) { d.test(t, drivenSite(t)) })
+		t.Run(d.name, func(t *testing.T) {
+			t.Parallel()
+			d.test(t, drivenSite(t))
+		})
 	}
 }
 
 func TestContractNamesItsTests(t *testing.T) {
+	t.Parallel()
 	text, err := os.ReadFile("../../docs/reference/contract.md")
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +90,7 @@ func drivenSite(t *testing.T) Config {
 		Enclosures: map[string]site.Enclosure{},
 		Links: []site.Link{{A: site.End{Enclosure: "n-1", Component: port, Width: width},
 			B: site.End{Enclosure: "n-2", Component: port, Width: width}, Path: "cable"}}}
-	dir := shortDir(t)
+	dir := isolate.SocketDir(t)
 	cfg := Config{Listen: "unix:" + filepath.Join(dir, "s"), Log: slog.New(slog.DiscardHandler), Keep: true,
 		Fleet: fleet.Config{Name: "demo", Dir: filepath.Join(dir, "run"), Clock: clock.Real(), Site: s, Parallel: 2}}
 	for _, name := range []string{"n-1", "n-2"} {
@@ -587,7 +593,7 @@ func takenBackOrTooLate(t *testing.T, cfg Config) {
 
 func aSnapshotIsAnInstant(t *testing.T, cfg Config) {
 	d := drive(t, cfg)
-	file := filepath.Join(shortDir(t), "snapshot")
+	file := filepath.Join(isolate.SocketDir(t), "snapshot")
 	d.act("clock/scale", `{"scale": 0}`) // so that the time left is the same to the nanosecond
 	d.act("facts/path", "{"+pathOut+"}")
 	pending := d.later("facts-feed", 3600, feedOff)
@@ -622,7 +628,7 @@ func aSnapshotIsAnInstant(t *testing.T, cfg Config) {
 }
 
 func aBadSnapshotChangesNothing(t *testing.T, cfg Config) {
-	dir := shortDir(t)
+	dir := isolate.SocketDir(t)
 	other, broken := filepath.Join(dir, "other"), filepath.Join(dir, "broken")
 	another := cfg
 	another.Fleet.Name, another.Keep = "another", false

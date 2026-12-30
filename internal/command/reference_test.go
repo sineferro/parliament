@@ -3,15 +3,11 @@
 package command
 
 import (
-	"flag"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/reference"
 )
-
-var update = flag.Bool("update", false, "write the reference")
 
 func TestReferenceIsWritten(t *testing.T) {
 	pages, err := program.Reference(rootCommand())
@@ -19,14 +15,6 @@ func TestReferenceIsWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range pages {
-		file := filepath.Join("docs/reference", name)
-		if *update {
-			if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if is, err := os.ReadFile(file); err != nil || string(is) != text {
-			t.Errorf("%s is not what the code makes: run make reference (%v)", file, err)
-		}
+		reference.Matches(t, name, text)
 	}
 }

@@ -16,7 +16,7 @@ SKIPPED   = [ -n "$$PARLIAMENT_TYTO" ] || echo "NOT RUN: the tests with real nod
 ## build: every package, and the program as ./parliament
 build:
 	$(GO) build ./...
-	$(GO) build -ldflags '-X github.com/sineferro/flightpath/program.stamped=$(STAMP)' -o ./parliament .
+	$(GO) build -ldflags '-X main.stamped=$(STAMP)' -o ./parliament .
 
 ## test: every test. Those with real nodes are skipped where the environment names none
 test:

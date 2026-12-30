@@ -124,6 +124,7 @@ func textsOf(t reflect.Type, before string) (all []string) {
 // TestTextsComeBack has every text of a lab file, and of the site beside it, refused by its place or read back as it was given
 // from each file that the lab writes. A new member of the lab file wants its line in places.
 func TestTextsComeBack(t *testing.T) {
+	t.Parallel()
 	for _, key := range textsOf(reflect.TypeFor[file](), "") {
 		if places[key] == nil {
 			t.Errorf("no line for %s", key)

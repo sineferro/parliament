@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/nodeapi"
@@ -17,6 +17,7 @@ import (
 )
 
 func TestOperator(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	status, got := r.call("POST", "/v0/operator/"+fake.Stall, `{"enclosures": ["a", "b"], "body": {"phase": "apply"}}`)
 	took, _ := got.(map[string]any)
@@ -41,6 +42,7 @@ func TestOperator(t *testing.T) {
 }
 
 func TestOperatorWaits(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	status, got := r.call("POST", "/v0/schedule/add",
 		`{"act": "operator-machine-button", "body": {"enclosures": ["a"], "body": {"computer": "host"}}, "after": "1h"}`)
@@ -59,6 +61,7 @@ func TestOperatorWaits(t *testing.T) {
 }
 
 func TestOperatorRefusals(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(r *rig) {
 		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Seats: true})
 	})
@@ -92,7 +95,8 @@ func TestOperatorRefusals(t *testing.T) {
 		{"a read that is not there", "GET", "/v0/operator/x?enclosure=a", ``, 404, `{"reason": "no-route", "enclosure": "a"}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if status, got := r.call(c.method, c.path, c.body); status != c.status || !reflect.DeepEqual(got, jsonOf(t, c.want)) {
+			if status, got := r.call(c.method, c.path, c.body); status != c.status ||
+				!reflect.DeepEqual(apart(got), jsonOf(t, c.want)) {
 				t.Errorf("answered %d %v, want %d %s", status, got, c.status, c.want)
 			}
 		})
@@ -101,6 +105,7 @@ func TestOperatorRefusals(t *testing.T) {
 
 // Who holds it is an enclosure, and no call.
 func TestWhatAnotherEnclosureHolds(t *testing.T) {
+	t.Parallel()
 	s := twoTrays()
 	tray := s.Kinds["tray"]
 	tray.ReleasesPerst = site.States{{fake.HostPower: "on"}}
@@ -124,6 +129,7 @@ func TestWhatAnotherEnclosureHolds(t *testing.T) {
 
 // The numbers of a node go through to it and back like any act and read of it, but for those that a card in it has.
 func TestNumbersOfNodes(t *testing.T) {
+	t.Parallel()
 	s := twoTrays()
 	inner := s.Kinds["tray"]
 	inner.Identity = "board"
@@ -165,7 +171,7 @@ func TestNumbersOfNodes(t *testing.T) {
 		{"as it was after both", "a", own, 200,
 			`{"done": true, "answer": {"parts": {"card": {"serial": "B-1"}, "nv0": {"serial": "N-2"}}}}`},
 	} {
-		if status, got := one(c.name, c.body); status != c.status || !reflect.DeepEqual(got, jsonOf(t, c.want)) {
+		if status, got := one(c.name, c.body); status != c.status || !reflect.DeepEqual(apart(got), jsonOf(t, c.want)) {
 			t.Errorf("%s: answered %d %v, want %d %s", c.what, status, got, c.status, c.want)
 		}
 	}
@@ -189,6 +195,7 @@ func TestNumbersOfNodes(t *testing.T) {
 
 // A tyto that does not know them says so, and is asked for nothing else in their place.
 func TestNumbersOfAnOldNode(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(r *rig) {
 		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Old: true})
 	})
@@ -205,6 +212,7 @@ func TestNumbersOfAnOldNode(t *testing.T) {
 }
 
 func TestOperatorReads(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	status, got := r.call("GET", "/v0/operator/machine-changes?after=7&enclosure=a", "")
 	if want := jsonOf(t, `{"read": "machine-changes", "query": "after=7"}`); status != 200 || !reflect.DeepEqual(got, want) {

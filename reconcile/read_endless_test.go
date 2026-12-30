@@ -18,10 +18,11 @@ func TestChangesWithoutEnd(t *testing.T) {
 		o.changes = func(after uint64) nodeapi.Changes {
 			pages++
 			c := nodeapi.Changes{Seed: s.Seed, Whole: true, Now: epoch}
-			n := fullPage
+			n := nodeapi.MaxChanges
 			if !endless || pages > 1000 { // or the test would have no end either
 				n = 1
 			}
+			c.More = n > 1
 			for i := range uint64(n) {
 				c.Seq = after + 1 + i
 				c.Changes = append(c.Changes, nodeapi.Change{Seq: c.Seq, At: epoch, Key: "load",
@@ -46,7 +47,7 @@ func TestChangesWithoutEnd(t *testing.T) {
 		if gaps := count("gap a"); gaps != passes {
 			r.Errorf("it is read whole %d times in %d reads", gaps, passes)
 		}
-		if most := mostPages * fullPage; len(told) > most+2*passes {
+		if most := mostPages * nodeapi.MaxChanges; len(told) > most+2*passes {
 			r.Errorf("%d events, want those of %d pages at most", len(told), mostPages)
 		}
 		if !slices.Contains(r.timing.checks, "a") {

@@ -57,10 +57,12 @@ func Behaves(t *testing.T, start func(t *testing.T) Rig) {
 		{"its snapshots are the same while it stands", snapshotStands},
 		{"a restore gives back the machine and leaves the clock and the schedule", snapshotRestored},
 		{"a restore of what is no snapshot is refused and changes nothing", restoreRefused},
+		{"a snapshot is judged without being restored", restoreJudged},
 		{"an act that the API lacks is none", noAct},
 		{"a body with a member too many, or one that is not as the act's, is refused", bodiesRefused},
 		{"an act that answers gives its answer, and one that does not is done", answersActs},
-		{"a read gives so many changes and no more, and the number to read on from", changesInPages},
+		{"a read gives so many changes and no more, up to the end of an instant, and the number to read on from", changesInPages},
+		{"what changed at one instant is given together or not at all", changesOfOneInstant},
 		{"a cancelled request says so, and one past its deadline has no answer", contextEnds},
 	} {
 		t.Run(b.name, func(t *testing.T) { b.run(&rig{t, start(t)}) })
@@ -592,6 +594,16 @@ func restoreRefused(r *rig) {
 	r.holds(map[string]string{r.linkKey(): "0"})
 }
 
+func restoreJudged(r *rig) {
+	saved := need(r, r.Node.Snapshot)
+	r.do(r.width(0))
+	if err := r.Node.Restorable(r.Context(), saved); err != nil {
+		r.Errorf("its own snapshot: %v", err)
+	}
+	r.refused("one of another kind", r.Node.Restorable(r.Context(), json.RawMessage(`{"format":1}`)), 400, "not-snapshot")
+	r.holds(map[string]string{r.linkKey(): "0"})
+}
+
 func noAct(r *rig) {
 	if err := r.Node.Do(r.Context(), nodeapi.Act{Name: "machine-nothing"}); !errors.Is(err, nodeapi.ErrNoAct) {
 		r.Errorf("an act that is none: %v", err)
@@ -641,15 +653,41 @@ func changesInPages(r *rig) {
 		return need(r, func(ctx context.Context) (nodeapi.Changes, error) { return r.Node.Changes(ctx, after) })
 	}
 	down, up := links{width(r.Link, 0), width(r.Other, 0)}.act(), links{width(r.Link, full), width(r.Other, 1)}.act()
+	r.do(r.width(0)) // so that the others do not fill an answer just so
 	for range nodeapi.MaxChanges/4 + 1 {
-		r.do(down, up)
+		r.Pass(time.Microsecond)
+		r.do(up, down)
 	}
 	c := read(from)
-	if len(c.Changes) != nodeapi.MaxChanges || !c.Whole || c.Seq != c.Changes[len(c.Changes)-1].Seq {
-		r.Fatalf("it gives %d changes, whole: %v, and has one read on from %d", len(c.Changes), c.Whole, c.Seq)
+	if n := len(c.Changes); n == 0 || n > nodeapi.MaxChanges || !c.Whole || !c.More || c.Seq != c.Changes[n-1].Seq {
+		r.Fatalf("it gives %d changes, whole: %v, more: %v, and has one read on from %d", n, c.Whole, c.More, c.Seq)
 	}
-	if rest := read(c.Seq); !rest.Whole || len(rest.Changes) == 0 || rest.Changes[0].Seq != c.Seq+1 {
-		r.Errorf("then it gives %d changes, whole: %v, want them from %d", len(rest.Changes), rest.Whole, c.Seq+1)
+	rest := read(c.Seq)
+	if !rest.Whole || len(rest.Changes) == 0 || rest.Changes[0].Seq != c.Seq+1 {
+		r.Fatalf("then it gives %d changes, whole: %v, want them from %d", len(rest.Changes), rest.Whole, c.Seq+1)
+	}
+	if at := rest.Changes[0].At; at.Equal(c.Changes[len(c.Changes)-1].At) {
+		r.Errorf("the first answer ends inside the instant %v", at)
+	}
+}
+
+func changesOfOneInstant(r *rig) {
+	full, from := r.fullWidth(), need(r, r.Node.Machine).Seq
+	read := func(after uint64) nodeapi.Changes {
+		return need(r, func(ctx context.Context) (nodeapi.Changes, error) { return r.Node.Changes(ctx, after) })
+	}
+	r.do(scale(0))
+	for range nodeapi.MaxChanges/2 + 1 {
+		r.do(r.width(0), r.width(full))
+	}
+	if c := read(from); c.Whole || !c.More || c.Seq != from || len(c.Changes) != 0 {
+		r.Errorf("it gives %d changes to %d, whole: %v, more: %v; want none, not whole, to %d", len(c.Changes), c.Seq, c.Whole,
+			c.More, from)
+	}
+	now := need(r, r.Node.Machine).Seq
+	if c := read(now - 1); !c.Whole || c.More || len(c.Changes) != 1 || c.Seq != now {
+		r.Errorf("before the last it gives %d changes to %d, whole: %v, more: %v; want one, to %d", len(c.Changes), c.Seq,
+			c.Whole, c.More, now)
 	}
 }
 

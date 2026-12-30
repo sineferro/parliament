@@ -9,4 +9,6 @@ import (
 	"github.com/sineferro/parliament/internal/command"
 )
 
-func main() { os.Exit(command.Main()) }
+var stamped string // the version, which the build gives by -X main.stamped=
+
+func main() { os.Exit(command.Main(stamped)) }

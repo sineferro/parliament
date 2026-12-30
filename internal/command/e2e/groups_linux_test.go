@@ -144,6 +144,7 @@ func serials(t *testing.T, run string) map[string]string {
 // TestLabByGroups has one site do the same whether it runs in one, by racks or by enclosures: who its computers are, and what a
 // feed and a cable do. A group that is killed is lost, and nothing else is.
 func TestLabByGroups(t *testing.T) {
+	t.Parallel()
 	realnode.Need(t)
 	var same map[string]string
 	for i, together := range []string{"site", "rack", "device"} {
@@ -232,6 +233,7 @@ func TestLabByGroups(t *testing.T) {
 
 // A node of a group that ends by itself is started again, and the others run on.
 func TestGroupStartsANodeAgain(t *testing.T) {
+	t.Parallel()
 	realnode.Need(t)
 	run := runDir(t)
 	secrets := filepath.Dir(run)

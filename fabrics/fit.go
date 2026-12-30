@@ -7,7 +7,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/network/ib"
@@ -166,24 +165,13 @@ func (f *fitter) limits(l ib.Limits) error {
 	return nil
 }
 
-var lastDigits = regexp.MustCompile(`\d+$`)
-
-// numbers is the number of each port of a kind's switch in a network: what is told, or for a kind that tells none what its ports'
-// names end in. bad is a port without one, or with that of another.
+// numbers is the number of each port of a kind's switch in a network. bad is a port without one, or with that of another.
 func numbers(k site.Kind, network string) (by map[string]int, bad string) {
-	by = map[string]int{}
-	told := false
-	for name, p := range k.Network {
-		if p.Network == network && p.Joins != "" {
-			by[name] = p.Number
-			told = told || p.Number > 0
-		}
-	}
+	by, _ = k.PortNumbers(slices.DeleteFunc(sortedKeys(k.Network), func(name string) bool {
+		return k.Network[name].Network != network || k.Network[name].Joins == ""
+	}))
 	taken := map[int]bool{}
 	for _, name := range sortedKeys(by) {
-		if !told {
-			by[name], _ = strconv.Atoi(lastDigits.FindString(name)) //nolint:errcheck // 0 is no number, and is refused
-		}
 		if by[name] < 1 || taken[by[name]] {
 			return nil, name
 		}

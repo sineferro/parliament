@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -100,7 +100,7 @@ func leakAct(at, size string) Act         { return Act{Leak: &LeakAct{at, size}}
 func moveAct(link, to string) Act         { return Act{Link: &LinkAct{Link: link, To: &to}} }
 func lossAct(link string, v float64) Act  { return Act{Link: &LinkAct{Link: link, Loss: &v}} }
 func delayAct(link string, d time.Duration) Act {
-	return Act{Link: &LinkAct{Link: link, Delay: new(duration.Duration(d))}}
+	return Act{Link: &LinkAct{Link: link, Delay: new(duration.Of(d))}}
 }
 func plugAct(links ...string) Act    { return Act{Plugged: &PluggedAct{links}} }
 func loopAct(name, state string) Act { return Act{Loop: &LoopAct{name, state}} }
@@ -427,7 +427,7 @@ func links(m *Model) []string {
 		if l.To != "" {
 			text += " to " + l.To
 		}
-		if l.Loss != 0 || l.Delay != 0 {
+		if l.Loss != 0 || l.Delay.Duration != 0 {
 			text += fmt.Sprintf(" loss %v delay %v", l.Loss, l.Delay)
 		}
 		for _, why := range l.Why {

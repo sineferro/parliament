@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
 )
 
 func TestRoutes(t *testing.T) {

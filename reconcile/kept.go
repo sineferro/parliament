@@ -12,6 +12,7 @@ import (
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/timing"
 )
 
 // keepAgain is how long after it failed Keep's save is tried again, in the base clock's time.
@@ -37,6 +38,9 @@ type Kept struct {
 	Ended   bool                `json:"ended"` // the keeper ended in order, and knows what the nodes made of each act
 
 	Counted map[string]map[string]uint64 `json:"counted"` // Keeper's
+
+	// Found is Timing's, of the attached nodes. It is for the next Timing, and Resume passes over it.
+	Found map[string]timing.Found `json:"found"`
 }
 
 // Keep has save called now, and with all that changes from now on. An act is saved before a node is told of it, and before it is
@@ -85,7 +89,8 @@ func (k *Keeper) store(ended bool) bool {
 func (k *Keeper) kept() Kept {
 	s := Kept{Facts: k.model.Save(), Waiting: k.waiting.all(), Runs: maps.Clone(k.troubles.runs),
 		NewRuns: slices.Sorted(maps.Keys(k.troubles.newRuns)), Half: k.half != nil || k.parting,
-		Failed: map[string][]string{}, Counted: map[string]map[string]uint64{}}
+		Failed: map[string][]string{}, Counted: map[string]map[string]uint64{}, Found: k.timing.Found()}
+	maps.DeleteFunc(s.Found, func(name string, _ timing.Found) bool { return k.site.Enclosures[name].Attach == "" })
 	for name, all := range k.troubles.failures {
 		s.Failed[name] = slices.Sorted(maps.Keys(all))
 	}

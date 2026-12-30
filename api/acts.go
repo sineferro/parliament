@@ -10,7 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/sineferro/flightpath/operator"
+	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"

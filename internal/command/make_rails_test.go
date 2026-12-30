@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/flightpath/program"
 	"github.com/sineferro/flightpath/topology/cabling"
+	"github.com/sineferro/libhootl/cli/program"
 )
 
 // unitRoost makes a roost with the platform "unit", which has so many parts of a kind and the ports nic1 and on. Its network

@@ -7,18 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"mime"
 	"net/http"
-	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/sineferro/flightpath/operator"
-
-	"github.com/sineferro/parliament/graph"
+	"github.com/sineferro/libhootl/api/gqlguard"
+	"github.com/sineferro/libhootl/api/operator"
 )
 
 // The reasons of a question that is not answered.
@@ -60,90 +55,50 @@ func (s *server) graphql(client context.Context, in *operator.Body[questionBody]
 		return answered{}, &refusal{status: http.StatusNotFound, Reason: graphqlOff}
 	}
 	data, seq, err := s.graph.Ask(client, in.Body.Query, in.Body.OperationName, in.Body.Variables)
-	mistakes, are := errors.AsType[graph.Mistakes](err)
+	mistakes, are := errors.AsType[gqlguard.Mistakes](err)
 	switch {
 	case err != nil && client.Err() != nil: // by the end of the site too. Else nobody is there to read this
 		return answered{}, &refusal{status: http.StatusServiceUnavailable, Reason: "stopping"}
 	case are:
 		return answered{}, &refusal{status: http.StatusBadRequest, Reason: badQuestion, Errors: mistakes}
-	case errors.Is(err, graph.ErrDeep):
+	case errors.Is(err, gqlguard.ErrDeep):
 		return answered{}, bad(tooDeep)
-	case errors.Is(err, graph.ErrMuch):
+	case errors.Is(err, gqlguard.ErrMuch):
 		return answered{}, bad(tooMuch)
 	}
-	return answered{data, moment{s.run, s.Timing.Now(), seq}}, err
+	return answered{data, moment{s.Log.Run(), s.Timing.Now(), seq}}, err
 }
 
 const (
 	graphqlPath = "/v0/graphql"
-	graphqlType = "application/graphql-response+json"
 	jsonType    = "application/json"
 )
 
-// handler serves the API, with the form that GraphQL has over HTTP where a question is asked: a refusal has errors, and the
-// type of an answer is GraphQL's own for a client that wants it.
-func (s *server) handler() http.Handler {
-	api := s.gate(s.api().Handler(s.Token))
+// handler serves the API, with the form that GraphQL has over HTTP where a question is asked.
+func (s *server) handler(t operator.Tokens) http.Handler {
+	t.Reader = s.ForReader
+	api := s.api().Handler(t)
+	questions := gqlguard.OverHTTP(api, nil)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == graphqlPath {
-			w = &inGraphQL{ResponseWriter: w, own: wantsGraphQL(strings.Join(r.Header.Values("Accept"), ","))}
+			questions.ServeHTTP(w, r)
+			return
 		}
 		api.ServeHTTP(w, r)
 	})
 }
 
-// wantsGraphQL says whether a client names GraphQL's type, and wants JSON's no more than that.
-func wantsGraphQL(accept string) bool {
-	its, plain, closest := 0., 0., 0
-	for one := range strings.SplitSeq(accept, ",") {
-		name, with, err := mime.ParseMediaType(one)
-		if err != nil {
-			continue
-		}
-		q := 1.
-		if text, is := with["q"]; is {
-			q, _ = strconv.ParseFloat(text, 64) //nolint:errcheck // 0 for none
-		}
-		if name == graphqlType {
-			its = q
-		}
-		if close := 1 + slices.Index([]string{"*/*", "application/*", jsonType}, name); close > closest {
-			plain, closest = q, close
-		}
+// inGraphQL gives a refusal its errors.
+func inGraphQL(no huma.StatusError) any {
+	is, own := no.(*refusal)
+	if !own {
+		of := no.(operator.Refusal)
+		is = &refusal{Reason: of.Reason, Detail: of.Detail}
 	}
-	return its > 0 && its >= plain
-}
-
-type inGraphQL struct {
-	http.ResponseWriter
-	own     bool // answer with GraphQL's type
-	refused bool
-}
-
-// Unwrap is for http.ResponseController, by which a body has its time.
-func (w *inGraphQL) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-func (w *inGraphQL) WriteHeader(status int) {
-	w.refused = status >= http.StatusBadRequest
-	if h := w.Header(); w.own && h.Get("Content-Type") != "" {
-		h.Set("Content-Type", graphqlType)
+	if is.Errors == nil {
+		is.Errors = gqlguard.Mistakes{{Message: inWords(is.Reason)}}
 	}
-	w.ResponseWriter.WriteHeader(status)
-}
-
-// Write is given a refusal whole, as every answer. Those that no call makes have a reason alone.
-func (w *inGraphQL) Write(b []byte) (int, error) {
-	if !w.refused {
-		return w.ResponseWriter.Write(b)
-	}
-	var no refusal
-	if err := json.Unmarshal(b, &no); err != nil {
-		return 0, err
-	}
-	if no.Errors == nil {
-		no.Errors = graph.Mistakes{{Message: inWords(no.Reason)}}
-	}
-	return len(b), json.NewEncoder(w.ResponseWriter).Encode(no)
+	return is
 }
 
 func inWords(reason string) string {

@@ -17,7 +17,7 @@ import (
 	"github.com/sineferro/parliament/nodeapi/nodetest"
 )
 
-// dial starts a real node and is its client.
+// dial starts a real node, with more arguments after its platform, and is its client.
 func dial(t *testing.T, platform ...string) *nodeapi.Client {
 	t.Helper()
 	admin, _ := realnode.Serve(t, nil, platform...)
@@ -30,6 +30,7 @@ func dial(t *testing.T, platform ...string) *nodeapi.Client {
 
 // A real node is held to what the stand-in of the other tests is.
 func TestBehaves(t *testing.T) {
+	t.Parallel()
 	nodetest.Behaves(t, func(t *testing.T) nodetest.Rig {
 		c := dial(t, "riser")
 		return nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a", Link: "card1", Other: "card2"}
@@ -37,13 +38,14 @@ func TestBehaves(t *testing.T) {
 }
 
 func TestInput(t *testing.T) {
+	t.Parallel()
 	tyto, roost := realnode.Need(t)
-	t.Setenv(realnode.Roost, nodetest.InputRoost(t, tyto, roost))
-	c := dial(t, "levels", "--bundle", "b1")
+	c := dial(t, "levels", "--bundle", "b1", "--roost", nodetest.InputRoost(t, tyto, roost))
 	nodetest.TakesInput(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Input)
 }
 
 func TestAReaderIsToldLess(t *testing.T) {
+	t.Parallel()
 	const token = "a-token-that-may-only-read"
 	admin, _ := realnode.Serve(t, []string{"TYTO_ADMIN_READ_TOKEN=" + token}, "levels", "--bundle", "b1")
 	c, err := nodeapi.Dial(admin, realnode.Token)
@@ -62,61 +64,66 @@ func TestAReaderIsToldLess(t *testing.T) {
 }
 
 func TestChoice(t *testing.T) {
+	t.Parallel()
 	tyto, roost := realnode.Need(t)
-	t.Setenv(realnode.Roost, nodetest.ChoiceRoost(t, tyto, roost))
-	c := dial(t, "levels", "--bundle", "b1")
+	c := dial(t, "levels", "--bundle", "b1", "--roost", nodetest.ChoiceRoost(t, tyto, roost))
 	nodetest.TakesChoice(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Choice)
 }
 
 func TestReplacement(t *testing.T) {
+	t.Parallel()
 	c := dial(t, nodetest.CardPlatform, "--bundle", "b1")
 	nodetest.TakesReplacement(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Card, nodetest.CardPort)
 }
 
 func TestNumbers(t *testing.T) {
+	t.Parallel()
 	_, roost := realnode.Need(t)
-	t.Setenv(realnode.Roost, nodetest.CardRoost(t, roost))
-	c := dial(t, nodetest.CardPlatform, "--bundle", "b1")
+	c := dial(t, nodetest.CardPlatform, "--bundle", "b1", "--roost", nodetest.CardRoost(t, roost))
 	nodetest.TakesNumbers(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Card, nodetest.CardPort,
 		nodetest.CardAt)
 }
 
 func TestAGUIDFollowsItsAddress(t *testing.T) {
+	t.Parallel()
 	c := dial(t, nodetest.CardPlatform, "--bundle", "b1")
 	nodetest.GUIDFollows(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.Card, nodetest.CardPort)
 }
 
 func TestCable(t *testing.T) {
+	t.Parallel()
 	c := dial(t, nodetest.CablePlatform, "--bundle", "b1")
 	nodetest.TakesCable(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.CablePort)
 }
 
 func TestPart(t *testing.T) {
+	t.Parallel()
 	c := dial(t, "riser")
 	nodetest.TakesPart(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a", Link: "card1"})
 }
 
 func TestBMC(t *testing.T) {
+	t.Parallel()
 	c := dial(t, "levels", "--bundle", "b1")
 	nodetest.TakesBMC(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"})
 }
 
 func TestCondition(t *testing.T) {
-	realnode.Need(t)
-	t.Setenv(realnode.Roost, "../examples/rack/roost")
-	c := dial(t, nodetest.DetectorPlatform)
+	t.Parallel()
+	c := dial(t, nodetest.DetectorPlatform, "--roost", "../examples/rack/roost")
 	nodetest.TakesCondition(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed"}, nodetest.Detector)
 }
 
 func TestLevel(t *testing.T) {
+	t.Parallel()
 	c := dial(t, "levels", "--bundle", "b1")
 	nodetest.MovesLevel(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, "b2")
 }
 
 func TestRestoreBehindARequest(t *testing.T) {
+	t.Parallel()
 	_, roost := realnode.Need(t)
-	t.Setenv(realnode.Roost, nodetest.SlowRoost(t, roost))
-	admin, redfish := realnode.Serve(t, nil, nodetest.SlowPlatform)
+	admin, redfish := realnode.Serve(t, nil, nodetest.SlowPlatform, "--roost", nodetest.SlowRoost(t, roost))
 	c, err := nodeapi.Dial(admin, realnode.Token)
 	if err != nil {
 		t.Fatal(err)
@@ -159,8 +166,7 @@ func TestRestoreBehindARequest(t *testing.T) {
 }
 
 func TestFeeds(t *testing.T) {
-	realnode.Need(t)
-	t.Setenv(realnode.Roost, "../examples/rack/roost")
-	c := dial(t, nodetest.FeedPlatform)
+	t.Parallel()
+	c := dial(t, nodetest.FeedPlatform, "--roost", "../examples/rack/roost")
 	nodetest.TakesFeeds(t, nodetest.Rig{Node: c, Pass: time.Sleep, Feed: "feed-a"}, nodetest.FeedSupplies)
 }

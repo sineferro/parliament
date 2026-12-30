@@ -13,8 +13,9 @@ site, does the steps of a [scenario](scenarios.md) and stops every node that it 
 and stderr says which and why. A signal before the last step is done ends it with 13, and `interrupted`.
 
 `version`, or `--version`, prints the commit that the program was built from, after the tag of a release, and the releases of
-flightpath and roost in it. A tyto with another release of roost may refuse, or pass over, what parliament takes.
-`check SITE --roost ROOST --tyto TYTO` warns of that on stderr. A start only mentions it there, as `level=INFO`.
+flightpath and roost in it, and the format of the roost that it reads. A tyto for another format does not read the roost:
+`check SITE --roost ROOST --tyto TYTO` and each start warn of that on stderr. One with another release of roost may still refuse,
+or pass over, a key that is newer, which they mention there as `level=INFO`.
 
 `check` prints the size of the site, or what is wrong with the file. It does not look for the files that `vm` names, as they may
 be on another computer: without one, `serve` ends before it is ready. [`report`](fabric-report.md) prints what the site's networks
@@ -36,7 +37,8 @@ second signal, a second or more after the first, ends parliament at once, as a S
 
 A node that is attached is neither started nor stopped. At every end that parliament lives to see it goes on, at the scale that it
 had when it joined. One that parliament could not reach then is warned of on stderr. After a SIGKILL of parliament it keeps the
-scale of the site, or stands where that did.
+scale of the site, or stands where that did. With `--dir` the next `serve` still knows the scale that it had before,
+if the node has not started again since, and sets that at its end.
 
 [The exit codes](../reference/exit-codes.md) are those of tyto: 0 where it did what was asked, 2 where the command line or a file
 is wrong, 4 where a file of tokens, a key or accounts is open to others, and 10 where a node did not start, the site ended by
@@ -57,8 +59,8 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 | `--port` | The port of Redfish: with `--prefix` that of each BMC, with `--address` that of the first | 8443 |
 | `--ipmi-port` | The port of IPMI, which is over UDP, in the same way | That of `--port` |
 | `--parallel` | How many nodes may be starting at once | The number of processors |
-| `--restart` | Start a node again that ends by itself, after 1 s and until it is up | It stays down until the API is asked |
-| `--listen` | The operator API's address: `host:port` of a loopback address, or `unix:/path`. With `--cert` it is `host:port` of any address | `127.0.0.1:0`, a free port |
+| `--restart` | Start a node again that ends by itself, or that did not start in place of one that hung, after 1 s and until it is up | It stays down until the API is asked |
+| `--listen` | The operator API's address: `IP:PORT` of a loopback address, or `unix:/path`. With `--cert` it is `IP:PORT` of any address, or `:PORT` for all. A name, as `localhost`, is refused | `127.0.0.1:0`, a free port |
 | `--cert`, `--key` | The certificate of the operator API and its key, for [TLS](#with-tls) | The API is plain HTTP |
 | `--client-ca` | The CA that signs the clients' certificates | A client needs none |
 | `--token-file` | The file of the API's token | `token` in the run directory |
@@ -72,7 +74,9 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 An option that is given and empty, as by a variable that is not set, is refused with code 2, in every command.
 
 A token is never an argument. Its file must be closed to the group and others, unless `--insecure-files` is given, and hold at
-least 16 characters. The API's is made, with a new token, where it is not there. That of `--read-token-file` is not.
+least 16 characters. The API's is made, with a new token, where it is not there. That of `--read-token-file` is not. Both are read
+again at each request, so a new token counts at once and the old one ends. If a file is wrong, open to others or gone, the last
+good tokens stay, and stderr says why, once.
 
 **One parliament at a time has a run directory**, and takes it before it reads or writes anything there. One that finds nodes of
 an earlier run in it waits up to 5 s for them to end, and is refused with code 2 where one still answers at its `ENCLOSURE.sock`:
@@ -87,7 +91,6 @@ The run directory holds the nodes' secrets, so it is closed to others:
 | `kept` | With `--dir`: the facts, and what else the next `serve` [goes on](#after-parliament-ended) from |
 | `networks/NAME` | What a [network that runs inside](#networks-inside) keeps and writes |
 | `networks-kept` | What those of `kept` had, while or after another run [began anew](#after-parliament-ended) |
-| `lock` | Empty. Whoever holds a lock on it has the directory |
 | `site` | A link to the site file that the directory is of, where neither `--name` nor `--dir` was given |
 | `ENCLOSURE.log` | What the node says of itself, and `ENCLOSURE.log.1` what it said before, each up to 1 MiB |
 | `ENCLOSURE.json` | The node's own inventory |
@@ -322,10 +325,9 @@ file of `--read-token-file`, one a line and 64 at most:
 parliament serve site.yaml --read-token-file readers ...
 ```
 
-Blank lines and those that begin with `#` are passed over. None may be the API's own token, or be there twice. Parliament reads
-the file at each request that bears a token, but for the API's own. So a line that is added counts at once, and one that is taken
-out ends that token and no other. Write the new file beside the old one, closed to the group and others too, and move it there
-with `mv`:
+Blank lines and those that begin with `#` are passed over. None may be the API's own token, or be there twice. A line that is
+added counts at once, and one that is taken out ends that token and no other. Write the new file beside the old one, closed to
+the group and others too, and move it there with `mv`:
 
 ```
 (umask 077; grep -v TOKEN readers > readers.new); mv readers.new readers
@@ -522,7 +524,7 @@ every refusal of this API has. It is an addition to the form of GraphQL. The sta
 | Reason | |
 |---|---|
 | `too-deep` | It has fields within fields for more than 16 levels |
-| `too-much` | It visits more than 30000 parts of the site, has more than 1000 fields once its fragments are written out, has more than 16 operations and fragments, or so many variables, spreads and lists that it would take long to check. A part counts each time that the question comes by it, so one that goes round over the cables grows fast. Each name in `unread` counts too, and each cable that `links(network:)` leaves out. With 16 colons or more, as of fields with other names, or with very long names, a visit counts for more than one |
+| `too-much` | It visits more than 30000 parts of the site, has more than 1000 fields once its fragments are written out, has more than 16 operations and fragments, an answer of more than 8 MiB, or so many variables, spreads and lists that it would take long to check. A part counts each time that the question comes by it, so one that goes round over the cables grows fast. Each name in `unread` counts too, and each cable that `links(network:)` leaves out. With 16 colons or more, as of fields with other names, or with very long names, a visit counts for more than one |
 | `bad-question` | It is no GraphQL, or asks for what the schema does not have. `errors` says where and how |
 | `graphql-off` | Parliament was started with `--graphql=false` |
 
@@ -892,7 +894,9 @@ events are:
 The networks see the cables and the power as the site has them, at the site's time. A link that is `up` has its cable in and power
 at both ends. It does not say that a program is there: that of a card may have died, and the link stays up. While the site stands,
 OpenSM and ibsim go on, as they are programs with clocks of their own. The ids of GPUs that NVLink gives are read from the trays
-by Redfish.
+by Redfish, again after a node starts, after a restore, and after a part of the tray is swapped or gets other numbers. Until then
+NVLink gives the GPUs of that tray without an id. The BMC shows a swapped GPU's own id only if the roost binds it to the key
+`q:<gpu>.guid`, as the example does.
 
 [An example](../../examples/rack/README.md) is a rack with its NVLink and its InfiniBand inside. A network alone, without a site,
 is run by [`flightpath serve`](https://github.com/sineferro/flightpath/blob/main/docs/guides/alone.md), which has cables and power
@@ -1079,7 +1083,7 @@ they were not told already. In a container the directory has to be on a volume t
 | | In the next `serve` |
 |---|---|
 | The facts | As they were. A plug that was on its way to another port arrives two seconds after the start |
-| Acts that waited | None is done, as site time begins anew. Each is `dropped` among the events, with the act as its value, as the schedule had it, and on stderr |
+| Acts that waited | None is done, as site time begins anew. Each is `dropped` among the events, with the act as its value, as the schedule had it. stderr has its number, its name and its instant, and not its body, which may hold a password |
 | Why the run was not valid | What holds until it is accepted still holds. The rest is in `whyBefore`, with what was there. After a kill there is `cut-short` too, and `half-restored` where a restore had not reached every node |
 | A node that ran on | As it is. One that is another run than before is `new-run` |
 | The nodes that parliament had started | They ended with it, or [had to be ended](#nodes-after-a-kill), so each is `new-run` |
@@ -1294,7 +1298,7 @@ Put an image for x86-64 at `server-1/node-1/disk0.raw` and `server-2/node-1/disk
   card's computer is off has no link.
 - **Both lose AC together here**, as both hang on the same feed. The site file says so, and nothing else does.
 - **The BMC of the card does not know the card's mode.** What it shows of a mode is its platform's, and cuckoo has its own.
-- **It needs v0.16.0 of tyto and v0.5.0 of cuckoo.** On a computer that is not Arm, the card's computer runs without KVM: its
+- **It needs v0.16.1 of tyto and v0.5.0 of cuckoo.** On a computer that is not Arm, the card's computer runs without KVM: its
   first boot takes about half a minute, and it may keep as many processors busy as it has.
 
 ## Provisioning by network
@@ -1406,9 +1410,16 @@ within a minute, there is a `network-refused` event that says why, as `no-switch
 The faults that a network has and the snapshot does not are mended. Where the network is still busy with something else after 5 s,
 or does not mend one, they stay, each with a `network-refused` event. The status has them, and each can be mended by hand.
 
-Later releases read the file. One of a later release that has something in it that this one does not know is `other-version`.
+Before the first node is changed, parliament asks each one whether it would take its part. If one would not, the restore is
+refused as `not-restored`, with the enclosure and the node's reason, and the site goes on as it was.
 
-If parliament is killed while it writes one, a `.parliament-*` is left beside it. It has as much in it as the file: remove it.
+Later releases of parliament read the file. The nodes' parts are tyto's, and another release of tyto may refuse them, as
+`not-snapshot`. So the file has the version of the tyto that parliament started the nodes with, and `detail` of the refusal gives
+it, beside the version of now if that is another. One of a later release that has something in it that this one does not know is
+`other-version`.
+
+If parliament is killed while it writes `NAME`, it leaves `.NAME.tmp` there. That has as much in it as the file: remove it. The
+next snapshot of the same name does so too.
 
 A file that `--from` does not take ends the program with 2, and stderr names the file and says why. That is before any node is
 started, but for another roost and other networks, which only the running site can tell. Where a node is the reason, and not the
@@ -1431,8 +1442,9 @@ by `POST clock/scale`, or by another restore, once they take it.
 
 ### A restore that does not reach every node
 
-A node may refuse its part, or end or hang just then, or be another run after it (`moved`). Then some nodes are of the snapshot
-and others are not. The site stands at scale 0 and is not `valid`, `why` has `half-restored`,
-and `halfRestored` in the status gives the enclosures with their words. The answer has the words of the last restore, which may be
-others where that changed nothing. Parliament reads the nodes and tells them nothing. The way out is another restore, of this
-snapshot or another. A node that ended or hangs has to be started again first, by `POST enclosures/start`.
+Every node said before that it would take its part. But one may end or hang just then, or change and refuse after all, or be
+another run after it (`moved`). Then some nodes are of the snapshot and others are not. The site stands at scale 0 and is not
+`valid`, `why` has `half-restored`, and `halfRestored` in the status gives the enclosures with their words. The answer has the
+words of the last restore, which may be others where that changed nothing. Parliament reads the nodes and tells them nothing. The
+way out is another restore, of this snapshot or another. A node that ended or hangs has to be started again first, by `POST
+enclosures/start`.

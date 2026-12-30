@@ -171,7 +171,6 @@ func traysOf(t *testing.T, n int) (b *trays, stop func()) {
 func traysIn(t *testing.T, file string, but *strings.Replacer) (b *trays, stop func()) {
 	t.Helper()
 	tyto, roost := realnode.Need(t)
-	t.Setenv("PARLIAMENT_ROOST", labRoost(t, tyto, roost))
 	l, err := lab.Read(strings.NewReader("apiVersion: parliament/v0\nkind: Lab\n"+file), "", "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +179,7 @@ func traysIn(t *testing.T, file string, but *strings.Replacer) (b *trays, stop f
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, ends := launch(t, runDir(t), but.Replace(string(files["config/site.yaml"])))
+	o, ends := launch(t, runDir(t), but.Replace(string(files["config/site.yaml"])), "--roost", labRoost(t, tyto, roost))
 	return bmcsOf(o), func() {
 		t.Helper()
 		if err := ends(); err != nil {
@@ -207,6 +206,7 @@ func bmcsOf(o *operated) *trays {
 
 // tyto alone knows a platform's parts, so what it says of a slot whose part is none has to reach who starts the lab.
 func TestPartOfALabsSlot(t *testing.T) {
+	t.Parallel()
 	tyto, roost := realnode.Need(t)
 	roost = labRoost(t, tyto, roost)
 	for part, says := range map[string]string{
@@ -241,6 +241,7 @@ func TestPartOfALabsSlot(t *testing.T) {
 
 // An installer that inspects a tray by Redfish needs its processors and its memory, and gives up without them.
 func TestInspectionOfALabsTrays(t *testing.T) {
+	t.Parallel()
 	b, stop := traysOf(t, 1)
 	defer stop()
 	const tray = "r1-tray-01"
@@ -279,6 +280,7 @@ func TestInspectionOfALabsTrays(t *testing.T) {
 
 // A tool raises each part of a tray and lowers it, by fetch and by push, and each runs what it was given after its own restart.
 func TestFirmwareOfALabsTrays(t *testing.T) {
+	t.Parallel()
 	b, stop := traysOf(t, 2)
 	defer stop()
 	b.call("POST", "/v0/clock/scale", `{"scale": 10}`, nil)
@@ -401,6 +403,7 @@ func (b *trays) answers(tray string) {
 
 // What a tool boots a tray from, by Redfish and by IPMI, its power, and its console.
 func TestBootAndConsoleOfALabsTrays(t *testing.T) {
+	t.Parallel()
 	b, stop := traysOf(t, 1)
 	defer stop()
 	const tray, iso = "r1-tray-01", "http://media.example.net/os.iso"
@@ -508,6 +511,7 @@ func (b *trays) booted(tray string) {
 
 // A service that hangs takes what is asked and does not answer before it is let, while the other of the same BMC goes on.
 func TestHangsOfALabsTrays(t *testing.T) {
+	t.Parallel()
 	b, stop := traysOf(t, 1)
 	defer stop()
 	const tray = "r1-tray-01"
@@ -566,6 +570,7 @@ func TestHangsOfALabsTrays(t *testing.T) {
 
 // A rack that gets its power back has its switch running again by itself, and its trays off until somebody turns them on.
 func TestPowerComesBackToALab(t *testing.T) {
+	t.Parallel()
 	const tray, sw = "r1-tray-01", "switch-r1"
 	b, stop := traysIn(t, "trays: 1\nmachines: 1\nethernet: true\n", strings.NewReplacer(", vm: vm-"+tray+".yaml", ""))
 	defer stop()
@@ -595,6 +600,7 @@ func TestPowerComesBackToALab(t *testing.T) {
 
 // What the guide says that an image is has the digest that the platform knows it by.
 func TestImagesOfALabsTrays(t *testing.T) {
+	t.Parallel()
 	text, err := os.ReadFile("images/roost/platforms/tray/images.yaml")
 	if err != nil {
 		t.Fatal(err)

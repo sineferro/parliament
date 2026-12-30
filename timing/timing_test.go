@@ -11,7 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/nodeapi"
@@ -597,6 +597,43 @@ func TestForeignScale(t *testing.T) {
 	})
 }
 
+// deaf answers no question for its clock while mute, and none for an act that it does while losing.
+type deaf struct {
+	nodeapi.Node
+	mute, losing bool
+}
+
+func (d *deaf) Clock(ctx context.Context) (nodeapi.Clock, error) {
+	if d.mute {
+		return nodeapi.Clock{}, nodeapi.ErrNoAnswer
+	}
+	return d.Node.Clock(ctx)
+}
+
+func (d *deaf) Do(ctx context.Context, a nodeapi.Act) error {
+	if err := d.Node.Do(ctx, a); err != nil || !d.losing {
+		return err
+	}
+	return nodeapi.ErrNoAnswer
+}
+
+// A node that was put right is at the site's own scale, also where nobody heard that it was.
+func TestOwnScaleIsNotForeign(t *testing.T) {
+	play(t, 1, func(r *rig) {
+		n := &deaf{Node: fake.New(r.clk, fake.Config{})}
+		r.ok(r.Join(r.Context(), "a", n))
+		n.mute = true
+		r.ok(r.SetScale(r.Context(), 5))
+		n.mute, n.losing = false, true
+		if err := r.Check(r.Context(), "a"); !errors.Is(err, nodeapi.ErrNoAnswer) {
+			r.Errorf("Check = %v, want %v", err, nodeapi.ErrNoAnswer)
+		}
+		n.losing = false
+		r.ok(r.Check(r.Context(), "a"))
+		r.tells(events.Event{Kind: events.Missed, Enclosure: "a", Key: "clock-scale", Value: "5"})
+	})
+}
+
 // A clock that is where it should not be, at the right scale, is no proof of what somebody did.
 func TestClockWentOtherwise(t *testing.T) {
 	play(t, 1, func(r *rig) {
@@ -752,14 +789,17 @@ func TestGiveBack(t *testing.T) {
 		}
 		a := fake.New(r.clk, fake.Config{})
 		r.nodes["a"] = a
-		r.ok(a.Do(r.Context(), nodeapi.Act{Name: "clock-scale", Body: map[string]float64{"scale": 2}}))
-		r.ok(r.Join(r.Context(), "a", a))
+		its := func(scale float64) {
+			t.Helper()
+			r.ok(a.Do(r.Context(), nodeapi.Act{Name: "clock-scale", Body: map[string]float64{"scale": scale}}))
+			r.ok(r.Join(r.Context(), "a", a))
+		}
+		its(3)
+		a.Restart()
+		its(2)
 		r.Leave("a")
 		r.ok(r.Join(r.Context(), "a", a)) // it is found at the site's scale, which is not its own
-		is("after two joins", 2)
-		a.Restart()
-		r.ok(r.Join(r.Context(), "a", a))
-		is("as another run", 1)
+		is("as another run that joined twice", 2)
 	})
 }
 

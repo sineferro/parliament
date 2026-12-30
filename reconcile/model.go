@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/site"
@@ -53,7 +53,7 @@ func (k *Keeper) settleBy(changes []facts.Change, when func(facts.Change) instan
 		evs := make([]events.Event, len(changes))
 		for i, c := range changes {
 			t := k.dated(c, when(c))
-			evs[i] = events.Event{At: t.at, Within: duration.Duration(t.within), Kind: events.Fact,
+			evs[i] = events.Event{At: t.at, Within: duration.Of(t.within), Kind: events.Fact,
 				Enclosure: c.Enclosure, Key: c.Key, Value: c.Value, To: c.To, Loss: c.Loss, Delay: c.Delay, ActID: by}
 		}
 		k.log.Append(evs...)

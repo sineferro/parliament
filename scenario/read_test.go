@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 )
 
@@ -43,7 +43,7 @@ func TestRead(t *testing.T) {
 		{"no loss", `facts-link: {link: "a/p{0..1}", loss: 0}`, shared{act: act{"facts", "link"}, names: []string{"a/p0", "a/p1"},
 			bodies: []map[string]any{{"link": "a/p0", "loss": 0.}, {"link": "a/p1", "loss": 0.}}}},
 		{"delay", `facts-link: {link: a/p0, delay: 5ms}`, one("link", "a/p0", map[string]any{"link": "a/p0",
-			"delay": duration.Duration(5 * time.Millisecond)})},
+			"delay": duration.Of(5 * time.Millisecond)})},
 		{"leak", `facts-leak: {place: tray-1, size: small}`, one("leak", "tray-1",
 			map[string]any{"place": "tray-1", "size": "small"})},
 		{"enclosure", `facts-enclosure: {enclosure: sw-1, out: false}`,
@@ -111,7 +111,7 @@ func TestReadRefuses(t *testing.T) {
 		{"another kind", "apiVersion: parliament/v0\nkind: Site\nsteps: [{clock-scale: {scale: 1}}]", ErrForm, "kind"},
 		{"no steps", head + "steps: []", ErrForm, "steps"},
 		{"a second document", steps(ok) + "---\n", ErrForm, "more than one document"},
-		{"too large", steps(ok) + strings.Repeat("#", MaxBytes), ErrForm, "is too large"},
+		{"too large", steps(ok) + strings.Repeat("#", MaxBytes), ErrForm, "is too long"},
 		{"an unknown member", steps("facts-feed: {feed: a, on: true, off: true}"), ErrForm, "off"},
 		{"no kind", steps(ok, "name: x"), ErrForm, "steps[1]"},
 		{"two kinds", steps("{clock-scale: {scale: 1}, facts-bus: {bus: b, broken: true}}"), ErrForm, "steps[0]"},
@@ -158,7 +158,7 @@ func TestReadRefuses(t *testing.T) {
 		{"a pointer twice", steps(`wait: {limit: 1s, status: {/1: 1, "/{1..2}": 2}}`), ErrName, "steps[0].wait.status"},
 		{"no keys", steps("wait: {limit: 1s, machine: {enclosure: a}}"), ErrForm, "steps[0].wait.machine.keys"},
 		{"a key with no text", steps("wait: {limit: 1s, machine: {enclosure: a, keys: {b: }}}"), ErrForm,
-			"steps[0].wait.machine.keys"},
+			"/steps/0/wait/machine/keys/b: nothing"},
 		{"a scale below any", steps("clock-scale: {scale: 0.0001}"), ErrForm, "steps[0].clock-scale.scale"},
 		{"a scale above any", steps("clock-scale: {scale: 61}"), ErrForm, "steps[0].clock-scale.scale"},
 		{"events since a step below", steps("changes: {since: x, order: [{kind: fact}, {kind: network}]}",

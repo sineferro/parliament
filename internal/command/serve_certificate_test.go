@@ -18,11 +18,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/await"
 )
 
 // issued is a certificate and its key, in two files too.
@@ -106,58 +106,23 @@ func siteOfNone(t *testing.T, more ...string) []string {
 		"--dir", filepath.Join(dir, "run")}, more...)
 }
 
-// spoken is what a program says on its standard error, which a test may wait for while it runs.
-type spoken struct {
-	mu   sync.Mutex
-	all  strings.Builder
-	more chan struct{} // has room for one
-}
-
-func (s *spoken) Write(b []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	n, err := s.all.Write(b)
-	select {
-	case s.more <- struct{}{}:
-	default:
-	}
-	return n, err
-}
-
-func (s *spoken) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.all.String()
-}
-
-func (s *spoken) await(t *testing.T, text string) {
-	t.Helper()
-	for over := time.After(time.Minute); !strings.Contains(s.String(), text); {
-		select {
-		case <-s.more:
-		case <-over:
-			t.Fatalf("it never said %q, but %q", text, s)
-		}
-	}
-}
-
 // secured is a site that serves with TLS at every address.
 type secured struct {
 	*testing.T
 	port, token string
 	ca          *issued
-	stderr      *spoken
+	stderr      *await.Output
 }
 
-func serveSecured(t *testing.T, ca *issued, more ...string) (s *secured, stop func() (stderr string)) {
+// serving runs a command line until stop, or the end of the test, and gives where its API is.
+func serving(t *testing.T, args []string) (api, tokenFile string, stderr *await.Output, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	first, ended := make(chan []byte, 1), make(chan program.Code, 1)
-	stderr := &spoken{more: make(chan struct{}, 1)}
-	args := siteOfNone(t, append([]string{"--listen", "0.0.0.0:0"}, more...)...)
+	stderr = new(await.Output)
 	go func() { ended <- Run(ctx, args, writer(func(b []byte) { first <- bytes.Clone(b) }), stderr) }()
-	stop = func() string { cancel(); ended <- <-ended; return stderr.String() }
-	t.Cleanup(func() { stop() })
+	stop = func() { cancel(); ended <- <-ended }
+	t.Cleanup(stop)
 	var ready struct{ API, TokenFile string }
 	select {
 	case b := <-first:
@@ -168,16 +133,22 @@ func serveSecured(t *testing.T, ca *issued, more ...string) (s *secured, stop fu
 		ended <- code
 		t.Fatalf("it ended with %d, %s", code, stderr)
 	}
-	address, ok := strings.CutPrefix(ready.API, "https://")
+	return ready.API, ready.TokenFile, stderr, stop
+}
+
+func serveSecured(t *testing.T, ca *issued, more ...string) (s *secured, stop func() (stderr string)) {
+	t.Helper()
+	api, tokenFile, stderr, end := serving(t, siteOfNone(t, append([]string{"--listen", "0.0.0.0:0"}, more...)...))
+	address, ok := strings.CutPrefix(api, "https://")
 	_, port, err := net.SplitHostPort(address)
 	if !ok || err != nil {
-		t.Fatalf("it is ready at %s", ready.API)
+		t.Fatalf("it is ready at %s", api)
 	}
-	token, err := os.ReadFile(ready.TokenFile)
+	token, err := os.ReadFile(tokenFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &secured{t, port, strings.TrimSpace(string(token)), ca, stderr}, stop
+	return &secured{t, port, strings.TrimSpace(string(token)), ca, stderr}, func() string { end(); return stderr.String() }
 }
 
 // ask gives the status of an answer to a client with a certificate, or nil for none, and the server's own certificate.
@@ -210,33 +181,22 @@ func (s *secured) ask(scheme, token string, with *issued) (int, *x509.Certificat
 	return res.StatusCode, res.TLS.PeerCertificates[0], nil
 }
 
-func TestServeWithTLS(t *testing.T) {
+func TestServeForKnownClients(t *testing.T) {
 	ca := authority(t)
 	server := issue(t, ca, x509.Certificate{ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
 	client := x509.Certificate{ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	known, stranger := issue(t, ca, client), issue(t, authority(t), client)
-	for _, c := range []struct {
-		name    string
-		more    []string
-		answers map[*issued]bool // nil for a client without a certificate
-	}{
-		{"any client", nil, map[*issued]bool{nil: true}},
-		{"known clients", []string{"--client-ca", ca.cert}, map[*issued]bool{nil: false, stranger: false, known: true}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			s, _ := serveSecured(t, ca, append([]string{"--cert", server.cert, "--key", server.key}, c.more...)...)
-			for with, answers := range c.answers {
-				for token, want := range map[string]int{s.token: http.StatusOK, "": http.StatusUnauthorized} {
-					got, _, err := s.ask("https", token, with)
-					if answers && (got != want || err != nil) || !answers && err == nil {
-						t.Errorf("a client with %+v and the token %q: %d, %v", with, token, got, err)
-					}
-				}
+	s, _ := serveSecured(t, ca, "--cert", server.cert, "--key", server.key, "--client-ca", ca.cert)
+	for with, answers := range map[*issued]bool{nil: false, stranger: false, known: true} { // nil is a client without one
+		for token, want := range map[string]int{s.token: http.StatusOK, "": http.StatusUnauthorized} {
+			got, _, err := s.ask("https", token, with)
+			if answers && (got != want || err != nil) || !answers && err == nil {
+				t.Errorf("a client with %+v and the token %q: %d, %v", with, token, got, err)
 			}
-			if got, _, err := s.ask("http", s.token, nil); got != http.StatusBadRequest {
-				t.Errorf("without TLS: %d, %v", got, err)
-			}
-		})
+		}
+	}
+	if got, _, err := s.ask("http", s.token, nil); got != http.StatusBadRequest {
+		t.Errorf("without TLS: %d, %v", got, err)
 	}
 }
 
@@ -269,7 +229,7 @@ func TestRenewedCertificate(t *testing.T) {
 	if _, _, err := s.ask("https", s.token, client); err == nil {
 		t.Error("a client of the CA before is taken")
 	}
-	s.stderr.await(t, "client=127.0.0.1") // a site that ends before it says so gives its end as the reason
+	s.stderr.Await(t, "client=127.0.0.1") // a site that ends before it says so gives its end as the reason
 	client = issue(t, other, x509.Certificate{})
 	serves("with another CA of clients", third)
 	said := strings.Split(strings.TrimSpace(stop()), "\n")
@@ -297,11 +257,11 @@ func TestCertificateFiles(t *testing.T) {
 		{anywhere, good.cert, "", "", program.Usage, "", "[cert key]"},
 		{anywhere, "", good.key, "", program.Usage, "", "[cert key]"},
 		{"127.0.0.1:0", "", "", good.cert, program.Usage, "", "--client-ca is for --cert"},
-		{"unix:" + filepath.Join(t.TempDir(), "s"), good.cert, good.key, "", program.Usage, "", "with a certificate"},
-		{"localhost:0", good.cert, good.key, "", program.Usage, "", "with a certificate"},
+		{"unix:" + filepath.Join(t.TempDir(), "s"), good.cert, good.key, "", program.Usage, "", "takes no certificate"},
+		{"localhost:0", good.cert, good.key, "", program.Usage, "", "not IP:PORT"},
 		{anywhere, nowhere, good.key, "", program.Usage, nowhere, "no such file"},
 		{anywhere, broken, good.key, "", program.Usage, broken, "a certificate in"},
-		{anywhere, good.key, good.key, "", program.Usage, good.key, "no certificate"},
+		{anywhere, good.key, good.key, "", program.Usage, good.key, "no PEM certificate"},
 		{anywhere, old.cert, old.key, "", program.Usage, old.cert, "expired"},
 		{anywhere, early.cert, early.key, "", program.Usage, early.cert, "is not valid before"},
 		{anywhere, good.cert, nowhere, "", program.Usage, nowhere, "no such file"},

@@ -9,18 +9,19 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"fmt"
-	"io"
+	"errors"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/sineferro/libhootl/files/bounded"
+	"github.com/sineferro/libhootl/files/sealed"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/internal/wholefile"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -53,6 +54,8 @@ type Node struct {
 	Roost    string            `json:"roost"`
 	Captures map[string]string `json:"captures"`
 	Snapshot json.RawMessage   `json:"snapshot"`
+
+	Tyto string `json:"tyto,omitempty"` // the version of the program, "" where parliament did not start it or it is not known
 }
 
 // OfSite is the Of of a site by its name, and by the file of its accounts, "" for none.
@@ -112,94 +115,56 @@ func digest(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// format is a kind of file and its version. A file is a line, of the program, these two and the digest of the rest, and then what
-// it holds as JSON. One is read over releases: docs/development.md says what may change under a version.
-type format struct{ kind, version string }
-
+// The kinds of file, and the version of each. A file holds JSON and is read over releases: docs/development.md says what may
+// change under a version.
 var (
-	snapshotFormat = format{"Snapshot", "1"}
-	keptFormat     = format{"Kept", "1"}
+	snapshotFormat = sealed.Format{Program: "parliament", Kind: "Snapshot", Version: 1, Most: noLimit}
+	keptFormat     = sealed.Format{Program: "parliament", Kind: "Kept", Version: 1, Most: noLimit}
 )
 
-const maxPerNode = 3 * nodeapi.MaxAnswer // a file has no more bytes for each enclosure, nor for the site beside them
+const noLimit = math.MaxInt64
 
-func (f format) line() string { return "parliament " + f.kind + " " }
+const maxPerNode = 3 * nodeapi.MaxAnswer // a file has no more bytes for each enclosure, nor for the site beside them
 
 // Write makes a file of the snapshot that take gives, which its owner alone can read as it holds the nodes' secrets. It is there
 // whole or not at all, and one that is there is not written over: the error is an fs.ErrExist. Nothing is taken where no file can
 // be made.
 func Write(path string, take func() (*Snapshot, error)) error {
-	return wholefile.New(path, func(w io.Writer) error {
+	return snapshotFormat.New(path, func() ([]byte, error) {
 		s, err := take()
 		if err != nil {
-			return err
+			return nil, err
 		}
-		body, err := json.Marshal(s)
-		if err != nil {
-			return err
-		}
-		return snapshotFormat.seal(w, body)
+		return json.Marshal(s)
 	})
-}
-
-// seal writes a body after its line.
-func (f format) seal(w io.Writer, body []byte) error {
-	if _, err := fmt.Fprintf(w, "%s%s %s\n", f.line(), f.version, digest(body)); err != nil {
-		return err
-	}
-	_, err := w.Write(body)
-	return err
 }
 
 // Read gives the snapshot in a file, for a site. The error is an Error where the file or the site is not the one, and else is
 // that of reading a file.
 func Read(path string, of Of, s *site.Site) (*Snapshot, error) {
-	// To open or to read what is no regular file may wait for somebody who never comes, and no context ends that.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f := snapshotFormat
+	f.Most = most(s)
+	body, err := f.Read(path)
 	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil {
-		return nil, err
-	} else if !fi.Mode().IsRegular() {
-		return nil, &Error{Reason: NotSnapshot}
-	}
-	b, err := io.ReadAll(io.LimitReader(f, most(s)+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > most(s) {
-		return nil, &Error{Reason: NotSnapshot}
-	}
-	return parse(b, of, s)
-}
-
-// most is how many bytes the file of a site's snapshot may have.
-func most(s *site.Site) int64 { return int64(len(s.Enclosures)+1) * maxPerNode }
-
-func parse(b []byte, of Of, s *site.Site) (*Snapshot, error) {
-	body, err := snapshotFormat.unseal(b)
-	if err != nil {
-		return nil, err
+		return nil, unread(err)
 	}
 	return decode(body, of, s)
 }
 
-func (f format) unseal(b []byte) ([]byte, error) {
-	line, body, _ := bytes.Cut(b, []byte("\n"))
-	rest, is := strings.CutPrefix(string(line), f.line())
-	version, sum, _ := strings.Cut(rest, " ")
+// unread is an Error where a file was read and is not the one.
+func unread(err error) error {
+	is := func(of error) bool { return errors.Is(err, of) }
 	switch {
-	case !is || version == "":
-		return nil, &Error{Reason: NotSnapshot}
-	case version != f.version:
-		return nil, &Error{Reason: OtherVersion}
-	case sum != digest(body):
-		return nil, &Error{Reason: NotSnapshot}
+	case is(sealed.ErrVersion):
+		return &Error{Reason: OtherVersion}
+	case is(sealed.ErrOther), is(sealed.ErrDamaged), is(bounded.ErrTooLong):
+		return &Error{Reason: NotSnapshot}
 	}
-	return body, nil
+	return err
 }
+
+// most is how many bytes the file of a site's snapshot may have.
+func most(s *site.Site) int64 { return int64(len(s.Enclosures)+1) * maxPerNode }
 
 // opened reads what a file holds. It is whole, as its digest is right, so what is not known here is of a later release.
 func opened(body []byte, v any) error {
@@ -279,7 +244,7 @@ func (snap *Snapshot) sound(s *site.Site) bool {
 	}
 	ids := map[int]bool{}
 	for _, l := range snap.Site.Waiting {
-		if !waits(m, s, l) || l.ID < 1 || l.In < 0 || ids[l.ID] {
+		if !waits(m, s, l) || l.ID < 1 || l.In.Duration < 0 || ids[l.ID] {
 			return false
 		}
 		ids[l.ID] = true

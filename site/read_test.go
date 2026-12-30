@@ -218,8 +218,8 @@ func TestReadStates(t *testing.T) {
     powered: {a.power: "on", b.health: ok}
     delivers: [{a.power: "on"}, {b.power: "on"}]
     releasesPerst: {e.power: "on"}
-    ports: {"p{0..1}": {width: 2, powered: [{c.power: "on"}, {d.x.active: far, a.power: "on"}]}, p2: &wide 4,
-      p3: *wide, h.cable.1: {powered: {a.power: "on"}}}
+    ports: {"p{0..1}": {width: 2, powered: [{c.power: "on"}, {d.x.active: far, a.power: "on"}]}, p2: 4,
+      p3: 4, h.cable.1: {powered: {a.power: "on"}}}
 `)
 	either := States{{"c.power": "on"}, {"d.x.active": "far", "a.power": "on"}}
 	want := Kind{Left: Left{Feed: true}, Platform: "demo", Powered: States{{"a.power": "on", "b.health": "ok"}},
@@ -340,7 +340,7 @@ func TestReadRefuses(t *testing.T) {
 		{"a scale too low", head + "clock: {scale: 0.0009}", ErrForm, "clock.scale"},
 		{"a scale too high", head + "clock: {scale: 60.01}", ErrForm, "clock.scale"},
 		{"a scale that is no number", head + "clock: {scale: .nan}", ErrForm, "clock.scale"},
-		{"a file too large", head + "#" + strings.Repeat("x", maxBytes), ErrForm, "is too large"},
+		{"a file too large", head + "#" + strings.Repeat("x", maxBytes), ErrForm, "is too long"},
 
 		{"two ranges", enclosure(`"e{1..2}-{1..2}": {kind: k, at: r1}`), ErrForm, "one range"},
 		{"a range not closed", enclosure(`"e{1..2": {kind: k, at: r1}`), ErrForm, "one range"},

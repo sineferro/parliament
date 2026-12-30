@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	flightpath "github.com/sineferro/flightpath/api"
+	"github.com/sineferro/libhootl/api/operator"
 )
 
 // The calls that flightpath has when it runs by itself are this API's too, in one contract. These are all the differences that
@@ -210,7 +211,7 @@ func (c *compared) calls(ours, theirs map[string]any) {
 	differs := slices.Sorted(slices.Values(slices.Concat(less(a, b), less(b, a))))
 	want := slices.Clone(refusals[c.op])
 	if ours[forReaders] == false { // flightpath by itself has no tokens that may only read
-		want = append(want, "403 "+readOnly)
+		want = append(want, "403 "+operator.ReadOnly)
 	}
 	if slices.Sort(want); !slices.Equal(differs, want) {
 		c.Errorf("%s: one of the two alone refuses with %q, and that may be %q", c.op, differs, want)
@@ -220,6 +221,7 @@ func (c *compared) calls(ours, theirs map[string]any) {
 // TestOneContractWithFlightpath holds the document of this API and that of flightpath by itself together, so that who drives one
 // can drive what the other shares with it.
 func TestOneContractWithFlightpath(t *testing.T) {
+	t.Parallel()
 	text, err := jsonv2.Marshal(flightpath.Document())
 	if err != nil {
 		t.Fatal(err)

@@ -21,11 +21,12 @@ func stateOf(c reconcile.Cables) fabric.State {
 	s := fabric.State{Links: make([]fabric.Link, len(c.Links)), Enclosures: map[string]fabric.Enclosure{}}
 	for i, l := range c.Links {
 		link := fabric.Link{A: endOf(l.A), B: endOf(l.B), To: endOf(l.To), Up: l.Up, Loss: l.Loss,
-			Delay: time.Duration(l.Delay)}
+			Delay: l.Delay.Duration}
 		s.Links[i] = link
 		for _, name := range []string{link.A.Enclosure, link.B.Enclosure, link.To.Enclosure} {
 			if e, is := c.Enclosures[name]; is {
-				s.Enclosures[name] = fabric.Enclosure{Powered: e.On, Run: fabric.Run{Incarnation: e.Incarnation, Life: e.Life}}
+				s.Enclosures[name] = fabric.Enclosure{Powered: e.On,
+					Run: fabric.Run{Incarnation: e.Incarnation, Life: e.Life, Hardware: e.Hardware}}
 			}
 		}
 	}

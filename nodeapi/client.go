@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,9 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sineferro/roost/clock"
-
-	"github.com/sineferro/parliament/internal/timeout"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/files/bounded"
 )
 
 var (
@@ -28,9 +26,10 @@ var (
 	ErrAddress = errors.New("nodeapi: an operator address is host:port or unix:/path")
 	// ErrNoAct is an act that the node's API does not have. Nothing was asked of the node's machine.
 	ErrNoAct = errors.New("nodeapi: the node has no such act")
-	// ErrTooOld is a node whose tyto lacks MachineLinks, SnapshotTake, MachineIdentity or the seed in Changes.
-	ErrTooOld = errors.New("nodeapi: the node's tyto is too old, and v0.16.0 is needed: it has no " + MachineLinks + ", no " +
-		SnapshotTake + ", no " + MachineIdentity + " or no seed with the changes of its machine")
+	// ErrTooOld is a node whose tyto lacks one of these calls, or the seed or More in Changes.
+	ErrTooOld = errors.New("nodeapi: the node's tyto is too old, and v0.16.1 is needed: it has no " + MachineLinks + ", no " +
+		SnapshotTake + ", no " + MachineIdentity + ", no " + RestoreCheck +
+		", or no seed or 'more' with the changes of its machine")
 	// ErrBody is an act whose body or instant has no JSON form. Nothing was sent.
 	ErrBody = errors.New("nodeapi: the act cannot be written as JSON")
 )
@@ -59,6 +58,7 @@ var (
 	getSnapshot         = operation{http.MethodGet, "/admin/v1/snapshot"}
 	getTaken            = operation{http.MethodGet, "/admin/v1/snapshot/taken"}
 	restoreSnapshot     = operation{http.MethodPost, "/admin/v1/restore"}
+	checkRestore        = operation{http.MethodPost, "/admin/v1/restore/check"}
 	getDocument         = operation{http.MethodGet, "/admin/v1/openapi.json"}
 )
 
@@ -115,7 +115,8 @@ func Transport(address string) (host string, t *http.Transport, err error) {
 	}, nil
 }
 
-// In the wire types a pointer is a member that an answer must have. A list may be null, which is an empty one.
+// In the wire types a pointer is a member that an answer must have. One that an old tyto lacks is
+// for the caller to see. A list may be null, which is an empty one.
 type (
 	statusWire struct {
 		Seed     string           `json:"seed"`
@@ -147,6 +148,7 @@ type (
 		Life    *int         `json:"life"`
 		Seq     *uint64      `json:"seq"`
 		Whole   *bool        `json:"whole"`
+		More    *bool        `json:"more" lacking:"old"`
 		Seed    string       `json:"seed"`
 		Changes []changeWire `json:"changes"`
 	}
@@ -195,12 +197,12 @@ type (
 	}
 )
 
-// Suits is ErrTooOld for a node that lacks an act that every site needs. It reads the node's document anew, as the next run of a
+// Suits is ErrTooOld for a node that lacks a call that every site needs. It reads the node's document anew, as the next run of a
 // node may be of another tyto.
 func (c *Client) Suits(ctx context.Context) error {
 	return c.within(ctx, func(ctx context.Context) error {
 		all, err := c.operations(ctx, true)
-		for _, id := range []string{MachineLinks, SnapshotTake, MachineIdentity} {
+		for _, id := range []string{MachineLinks, SnapshotTake, MachineIdentity, RestoreCheck} {
 			if op, ok := all[id]; err == nil && (!ok || op.method == http.MethodGet) {
 				err = ErrTooOld
 			}
@@ -256,10 +258,10 @@ func (c *Client) Changes(ctx context.Context, after uint64) (Changes, error) {
 	if err := c.call(ctx, getMachineChanges, "after="+strconv.FormatUint(after, 10), nil, &w); err != nil {
 		return Changes{}, err
 	}
-	if w.Seed == "" { // a new run would go unnoticed
+	if w.Seed == "" || w.More == nil { // a new run would go unnoticed, or that there is more to read
 		return Changes{}, ErrTooOld
 	}
-	out := Changes{Now: *w.Now, Life: *w.Life, Seq: *w.Seq, Whole: *w.Whole, Seed: w.Seed}
+	out := Changes{Now: *w.Now, Life: *w.Life, Seq: *w.Seq, Whole: *w.Whole, More: *w.More, Seed: w.Seed}
 	for _, v := range w.Changes {
 		out.Changes = append(out.Changes, Change{
 			Seq: *v.Seq, At: *v.At, Key: *v.Key, Value: Value{Text: v.Value, Validity: v.Validity}, Gone: v.Gone,
@@ -480,6 +482,11 @@ func (c *Client) snapshot(ctx context.Context, op operation, query string) (json
 
 func isObject(value json.RawMessage) bool { return value[0] == '{' }
 
+// Restorable says whether the node would take a snapshot.
+func (c *Client) Restorable(ctx context.Context, snapshot json.RawMessage) error {
+	return c.within(ctx, func(ctx context.Context) error { return c.send(ctx, checkRestore, "", snapshot, nil) })
+}
+
 // Restore makes a snapshot the node's state.
 func (c *Client) Restore(ctx context.Context, snapshot json.RawMessage) error {
 	return c.within(ctx, func(ctx context.Context) error { return c.send(ctx, restoreSnapshot, "", snapshot, nil) })
@@ -570,7 +577,7 @@ func (c *Client) call(ctx context.Context, op operation, query string, in, out a
 func (c *Client) within(caller context.Context, f func(context.Context) error) error {
 	ctx := caller
 	if _, ok := caller.Deadline(); !ok {
-		limited, cancel := timeout.With(caller, c.clock, defaultLimit)
+		limited, cancel := clock.WithTimeout(caller, c.clock, defaultLimit)
 		defer cancel()
 		ctx = limited
 	}
@@ -606,12 +613,11 @@ func (c *Client) ask(ctx context.Context, token string, op operation, query stri
 		return 0, nil, unanswered(ctx, err)
 	}
 	defer resp.Body.Close()
-	got, err := io.ReadAll(io.LimitReader(resp.Body, MaxAnswer+1))
-	if err != nil {
-		return 0, nil, unanswered(ctx, err)
-	}
-	if len(got) > MaxAnswer {
+	got, err := bounded.Read(resp.Body, MaxAnswer)
+	if errors.Is(err, bounded.ErrTooLong) {
 		return 0, nil, ErrTooBig
+	} else if err != nil {
+		return 0, nil, unanswered(ctx, err)
 	}
 	return resp.StatusCode, got, nil
 }
@@ -681,7 +687,7 @@ func complete(v reflect.Value) bool {
 			return true
 		}
 		for i := range v.NumField() {
-			if !complete(v.Field(i)) {
+			if v.Type().Field(i).Tag.Get("lacking") == "" && !complete(v.Field(i)) {
 				return false
 			}
 		}

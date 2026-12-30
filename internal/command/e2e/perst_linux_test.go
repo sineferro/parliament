@@ -50,6 +50,7 @@ steps:
 
 // A server whose AC is away for less than it takes to read it holds what is in it all the while, and is dated so.
 func TestPerstAfterAShortLossOfAC(t *testing.T) {
+	t.Parallel()
 	tyto, roost := realnode.Need(t)
 	roost = nodetest.ChoiceRoost(t, tyto, roost)
 	run := runDir(t)
@@ -93,6 +94,7 @@ func TestPerstAfterAShortLossOfAC(t *testing.T) {
 
 // A real node hears from the server that it sits in when it is out of reset.
 func TestPerstOfRealNodes(t *testing.T) {
+	t.Parallel()
 	tyto, roost := realnode.Need(t)
 	roost = nodetest.ChoiceRoost(t, tyto, roost)
 	run := runDir(t)

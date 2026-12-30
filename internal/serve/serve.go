@@ -10,12 +10,15 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/api/endpoint"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/files/reread"
+	"github.com/sineferro/libhootl/files/secret"
 
 	"github.com/sineferro/parliament/api"
 	"github.com/sineferro/parliament/events"
@@ -42,7 +45,7 @@ const restartPause = time.Second // so that a node which cannot stay up is not s
 type Config struct {
 	Fleet         fleet.Config
 	SiteFile      string // the whole path of the one file that the run directory is of, "" for any
-	Listen        string // the operator API's address, host:port of loopback or unix:/path, with Cert host:port of any
+	Listen        string // the operator API's address, IP:PORT of loopback or unix:/path, with Cert IP:PORT of any
 	Cert, Key     string // the files of the operator API's certificate, "" for plain HTTP
 	ClientCA      string // the file of the CA that signs the clients' certificates, "" where they need none
 	TokenFile     string // the operator API's token, made where there is none, "" for one in the run directory
@@ -61,12 +64,12 @@ type Config struct {
 
 	Networks *fabrics.Config // those that run inside, nil for none
 	Version  string          // of the program, for whoever asks a network
+	Tyto     string          // the version of Fleet.Tyto, for the snapshots, "" where it is not known
 }
 
 // Ready is where a running site is reached.
 type Ready struct {
-	API       string `json:"api"` // a URL, http:// or https://, or unix:/path
-	TokenFile string `json:"tokenFile"`
+	endpoint.Ready
 	Inventory string `json:"inventory"`
 
 	Nodes map[string]Node `json:"-"`
@@ -99,7 +102,9 @@ func coded(err error, starts bool) error {
 	switch {
 	case is && no.OfFile(): // some of which only the nodes can tell
 		return program.Usage.Of(err)
-	case slices.ContainsFunc([]error{ErrOpen, ErrOtherSite, snapshot.ErrKeptOther, snapshot.ErrKeptRoost, fleet.ErrOpenDir},
+	case errors.Is(err, secret.ErrOpen):
+		return program.Refused.Of(fmt.Errorf("%w, or give --insecure-files", err))
+	case slices.ContainsFunc([]error{ErrOtherSite, snapshot.ErrKeptOther, snapshot.ErrKeptRoost, fleet.ErrOpenDir},
 		func(e error) bool { return errors.Is(err, e) }):
 		return program.Refused.Of(err)
 	case starts || not:
@@ -130,24 +135,30 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 			return err
 		}
 	}
-	token, tokenFile, err := apiToken(cfg.TokenFile, cfg.Fleet.Dir, cfg.InsecureFiles)
+	at, err := endpoint.Open(endpoint.Config{Address: cfg.Listen,
+		TokenFile:     cmp.Or(cfg.TokenFile, filepath.Join(cfg.Fleet.Dir, "token")), // no enclosure's file is without a suffix
+		ReadTokenFile: cfg.ReadTokenFile, Cert: cfg.Cert, Key: cfg.Key, ClientCA: cfg.ClientCA, InsecureFiles: cfg.InsecureFiles,
+		Log: cfg.Log})
 	if err != nil {
 		return err
 	}
-	var readers func() []string
-	if cfg.ReadTokenFile != "" {
-		if readers, err = readersOf(cfg, token); err != nil {
-			return err
-		}
-	}
+	defer at.Close()
+	var attachedReaders *reread.Value[map[string]string]
 	if cfg.AttachTokens != "" {
 		cfg.Fleet.Tokens, _, cfg.Fleet.Logins, err = attachTokens(cfg.AttachTokens, cfg.InsecureFiles, cfg.Fleet.Site)
 		if err != nil {
 			return err
 		}
+		attachedReaders, err = reread.New(func() (map[string]string, error) {
+			_, readers, _, err := attachTokens(cfg.AttachTokens, cfg.InsecureFiles, cfg.Fleet.Site)
+			return readers, err
+		}, stays(cfg.Log, "the attached nodes' tokens that may only read"))
+		if err != nil {
+			return err
+		}
 	}
 	if cfg.Fleet.Accounts != "" {
-		if _, err := readSecret(cfg.Fleet.Accounts, cfg.InsecureFiles); err != nil {
+		if _, err := (secret.Files{TakeOpen: cfg.InsecureFiles}).Read(cfg.Fleet.Accounts, maxSecret); err != nil {
 			return err
 		}
 		cfg.Fleet.InsecureFiles = cfg.InsecureFiles
@@ -172,25 +183,15 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 			return kept.refused(err)
 		}
 	}
-	l, address, err := listen(cfg.Listen, cfg.Cert != "")
-	if err != nil {
-		return err
-	}
-	defer l.Close()
-	if cfg.Cert != "" {
-		if l, err = secure(l, cfg); err != nil {
-			return err
-		}
-		address = "https://" + address
-	} else if !strings.HasPrefix(address, "unix:") {
-		address = "http://" + address
-	}
 	var unkept error
 	cfg.Fleet.Log = cfg.Log
 	err = dir.Run(ctx, cfg.Fleet, func(f *fleet.Fleet) error {
 		starts()
 		s := newSite(f, cfg, of)
-		defer s.giveBack(slices.Collect(maps.Keys(s.turns))...)
+		s.attachedReaders = attachedReaders
+		if kept.last != nil {
+			s.timing.Remember(kept.last.Found)
+		}
 		if last != nil {
 			if err := s.resume(*last); err != nil {
 				return err
@@ -215,6 +216,7 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 			startKeeping()
 		}
 		defer func() {
+			s.giveBack(slices.Collect(maps.Keys(s.turns))...) // before the last save, which has whom that did not reach
 			s.keeper.End()
 			if s.unkept != nil {
 				unkept = fmt.Errorf("%w: %w", ErrUnkept, s.unkept)
@@ -224,6 +226,26 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		var wg sync.WaitGroup
 		defer wg.Wait()
 		defer cancel()
+		if cfg.Restart {
+			retries := make(chan string) // as a request may outlive what waits for wg
+			s.retry = func(name string) {
+				select {
+				case retries <- name:
+				case <-ctx.Done():
+				}
+			}
+			wg.Go(func() {
+				for {
+					select {
+					case name := <-retries:
+						ctx := s.trying(ctx, name)
+						wg.Go(func() { s.again(ctx, name) })
+					case <-ctx.Done():
+						return
+					}
+				}
+			})
+		}
 		wg.Go(func() { s.keeper.Run(ctx) })
 		wg.Go(func() { s.watch(ctx) })
 		if s.networks != nil {
@@ -235,11 +257,12 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 
 		served := make(chan error, 1)
 		wg.Go(func() {
-			served <- api.Serve(ctx, l, api.Config{Name: cfg.Fleet.Name, Token: token, ReadTokens: readers,
-				ForReader: s.forReader, Keeper: s.keeper, Timing: s.timing, Log: s.log, Site: s.snapshots,
+			served <- at.Serve(ctx, api.New(ctx, api.Config{Name: cfg.Fleet.Name, ForReader: s.forReader,
+				Keeper: s.keeper, Timing: s.timing, Log: s.log, Site: s.snapshots,
 				Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks, Start: s.asked, Clock: cfg.Fleet.Clock,
-				Errors: &handshakes{log: cfg.Log}, Networks: s.shown, StartNetwork: s.startNetwork, Period: s.period,
-				GraphQL: cfg.GraphQL})
+				Errors:   slog.NewLogLogger(cfg.Log.Handler(), slog.LevelError).Writer(),
+				Networks: s.shown, StartNetwork: s.startNetwork, Period: s.period,
+				GraphQL: cfg.GraphQL}, at.Tokens()))
 		})
 		all, err := s.dial(slices.Collect(maps.Keys(s.turns))...)
 		if err != nil {
@@ -283,7 +306,7 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 				}
 				nodes[r.Name] = n
 			}
-			ready(Ready{API: address, TokenFile: tokenFile, Inventory: f.Inventory(), Nodes: nodes})
+			ready(Ready{Ready: at.Ready(), Inventory: f.Inventory(), Nodes: nodes})
 		}
 		return <-served
 	})
@@ -293,16 +316,9 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 	return cmp.Or(err, unkept)
 }
 
-// readersOf gives the tokens that may only read as they are at each use.
-func readersOf(cfg Config, admin string) (func() []string, error) {
-	path, insecure := cfg.ReadTokenFile, cfg.InsecureFiles
-	k := &reread[[]string]{log: cfg.Log, what: "the tokens that may only read",
-		read: func() ([]string, error) { return readTokens(path, insecure, admin) }}
-	var err error
-	if k.last, err = k.read(); err != nil {
-		return nil, err
-	}
-	return k.now, nil
+// stays tells that what a file has is no longer what goes by it.
+func stays(log *slog.Logger, what string) func(error) {
+	return func(err error) { log.Error(what+" stay as they were", "error", err) }
 }
 
 type running struct {
@@ -315,10 +331,12 @@ type running struct {
 	networks  *fabrics.Networks      // nil for none
 	turns     map[string]*sync.Mutex // one end or restart of an enclosure's node at a time
 
-	attachedReaders *reread[map[string]string] // the tokens of the attached nodes that may only read, by enclosure
+	attachedReaders *reread.Value[map[string]string] // the tokens of the attached nodes that may only read, by enclosure
 
 	mu    sync.Mutex
 	tries map[string]context.CancelFunc // by enclosure, ends the last of its again
+
+	retry func(enclosure string) // begins again, for a node that parliament itself ended. It is nil without Config.Restart
 
 	unkept error // of the last time that what the site is was kept, which the keeper does one at a time
 }
@@ -348,15 +366,10 @@ func newSite(f *fleet.Fleet, cfg Config, of snapshot.Of) *running {
 	site, base := cfg.Fleet.Site, cfg.Fleet.Clock
 	s := &running{fleet: f, cfg: cfg, log: events.New(logSize(site)), turns: map[string]*sync.Mutex{},
 		tries: map[string]context.CancelFunc{}}
-	s.attachedReaders = &reread[map[string]string]{log: cfg.Log, what: "the attached nodes' tokens that may only read",
-		read: func() (map[string]string, error) {
-			_, readers, _, err := attachTokens(cfg.AttachTokens, cfg.InsecureFiles, site)
-			return readers, err
-		}}
 	s.timing = timing.New(base, site.Start, site.Scale, func(e events.Event) { s.log.Append(e) })
 	s.keeper = reconcile.New(site, facts.New(site), s.timing, s.log, base, reconcile.Pace{})
 	s.snapshots = snapshot.New(snapshot.Config{Of: of, Plan: site, Keeper: s.keeper, Timing: s.timing, Log: s.log, Clock: base,
-		End: s.end})
+		End: s.end, Tyto: cfg.Tyto})
 	for name := range site.Enclosures {
 		s.turns[name] = new(sync.Mutex)
 	}
@@ -418,10 +431,9 @@ func (s *running) resume(k reconcile.Kept) error {
 	}
 	doubts, _ := s.log.Doubts()
 	s.cfg.Log.Info("the site goes on from what the run directory kept", "why", doubts)
-	evs, _, _ := s.log.After(0, int(s.log.Last())) //nolint:gosec // it is small, as nothing ran yet
-	for _, e := range evs {
-		if e.Kind == events.Dropped {
-			s.cfg.Log.Warn("an act that waited will not be done", "act", e.Value)
+	for _, w := range k.Waiting {
+		if e, is := w.Entry(); is { // its body may have a password, and is in the event alone
+			s.cfg.Log.Warn("an act that waited will not be done", "id", e.ID, "act", e.Act, "due", e.Due)
 		}
 	}
 	return nil
@@ -470,14 +482,14 @@ type readersKey struct{}
 // forReader has a request read the file of the attached nodes' tokens once, however many nodes it is of, and only if it needs one
 // of them.
 func (s *running) forReader(ctx context.Context) context.Context {
-	return context.WithValue(ctx, readersKey{}, sync.OnceValue(s.attachedReaders.now))
+	return context.WithValue(ctx, readersKey{}, sync.OnceValue(s.attachedReaders.Now))
 }
 
 func (s *running) readersIn(ctx context.Context) map[string]string {
 	if once, is := ctx.Value(readersKey{}).(func() map[string]string); is {
 		return once()
 	}
-	return s.attachedReaders.now()
+	return s.attachedReaders.Now()
 }
 
 // clocks asks the node of an enclosure for its controllers' clocks, for a reader by the token for that.
@@ -526,9 +538,9 @@ func (s *running) warn(text, enclosure string, more ...any) {
 
 // tell warns of what comes to nodes after event number seq, until ctx ends.
 func (s *running) tell(ctx context.Context, seq uint64) {
-	for {
-		evs, next, _ := s.log.After(seq, 1000)
-		for _, e := range evs {
+	for ctx.Err() == nil {
+		is := s.log.Follow(ctx, seq, 1000)
+		for _, e := range is.Events {
 			switch {
 			case e.Kind == events.Lost && e.Value == "": // whoever sees to the others tells of them
 				s.warn("a node does not answer", e.Enclosure, "error", s.keeper.Failure(e.Enclosure))
@@ -539,10 +551,7 @@ func (s *running) tell(ctx context.Context, seq uint64) {
 					"key", e.Key)
 			}
 		}
-		seq = next
-		if s.log.Wait(ctx, seq) != nil {
-			return
-		}
+		seq = is.Next
 	}
 }
 
@@ -672,6 +681,9 @@ func (s *running) start(ctx context.Context, name string, asked bool) (run int, 
 	if err := s.fleet.Restart(ctx, name); err != nil {
 		if s.fleet.Node(name).Incarnation != was || lost && !errors.Is(err, fleet.ErrNotExited) {
 			s.keeper.Leave(name) // or it would wait on for a run that is over
+			if lost && s.retry != nil {
+				s.retry(name)
+			}
 		}
 		return 0, nil, err
 	}

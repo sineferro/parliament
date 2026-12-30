@@ -26,10 +26,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/flightpath/operator"
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/net/httpserver"
+	"github.com/sineferro/libhootl/testing/await"
 
-	"github.com/sineferro/parliament/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
@@ -56,6 +57,7 @@ type rig struct {
 	ctx     context.Context
 	clock   *clock.Driven
 	cfg     Config
+	tokens  operator.Tokens
 	nodes   map[string]*fake.Node
 	records []fleet.Record
 	base    string
@@ -98,7 +100,8 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 	log := events.New(20_000)
 	tm := timing.New(clock.Real(), epoch, 1, func(e events.Event) { log.Append(e) })
 	k := reconcile.New(s, facts.New(s), tm, log, clock.Real(), reconcile.Pace{Every: 5 * time.Millisecond, Limit: time.Second})
-	r.cfg = Config{Name: "demo", Token: testToken, Keeper: k, Timing: tm, Log: log, Clock: r.clock, Errors: io.Discard,
+	r.tokens.Admin = func() string { return testToken }
+	r.cfg = Config{Name: "demo", Keeper: k, Timing: tm, Log: log, Clock: r.clock, Errors: io.Discard,
 		Plan: s, GraphQL: true,
 		Records: func() []fleet.Record { return r.records },
 		BMCClocks: func(context.Context, string, bool) ([]nodeapi.ControllerClock, error) {
@@ -134,19 +137,16 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 	r.base = "http://" + l.Addr().String()
 	serving, over := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- Serve(serving, l, r.cfg) }()
+	go func() {
+		served <- httpserver.Serve(serving, l, httpserver.Config{Handler: New(serving, r.cfg, r.tokens)})
+	}()
 	r.stop = func() {
 		t.Helper()
 		over()
-		select {
-		case err := <-served:
-			served <- nil
-			if err != nil {
-				t.Errorf("Serve ended with %v", err)
-			}
-		case <-time.After(failsafe):
-			t.Error("Serve does not end with its context")
+		if err := await.Within(t, served, "the end of Serve"); err != nil {
+			t.Errorf("Serve ended with %v", err)
 		}
+		served <- nil
 	}
 	t.Cleanup(r.stop)
 	return r
@@ -196,14 +196,16 @@ func (r *rig) get(path string) map[string]any {
 func (r *rig) until(what string, is func(events.Event) bool) events.Event {
 	r.Helper()
 	for seq := uint64(0); ; {
-		evs, next, _ := r.cfg.Log.After(seq, 1000)
+		page := r.cfg.Log.After(seq, 1000)
+		evs, next := page.Events, page.Next
 		for _, e := range evs {
 			if is(e) {
 				return e
 			}
 		}
 		seq = next
-		if err := r.cfg.Log.Wait(r.ctx, seq); err != nil {
+		r.cfg.Log.Follow(r.ctx, seq, 1)
+		if err := r.ctx.Err(); err != nil {
 			r.Fatalf("%s: %v", what, err)
 		}
 	}
@@ -228,36 +230,8 @@ func jsonOf(t *testing.T, text string) any {
 	return v
 }
 
-func TestToken(t *testing.T) {
-	r := newRig(t)
-	for _, header := range []string{"", "Bearer ", "Bearer another", "Bearer " + strings.Repeat("x", len(testToken)),
-		testToken, "Bearer " + testToken + "x"} {
-		req := r.request(r.ctx, "GET", "/v0/clock", "")
-		req.Header.Set("Authorization", header)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _ := io.ReadAll(res.Body)
-		res.Body.Close()
-		if res.StatusCode != 401 || len(b) != 0 {
-			t.Errorf("with %q it answered %d %q, want 401 and no body", header, res.StatusCode, b)
-		}
-	}
-	all := r.request(r.ctx, "OPTIONS", "/", "")
-	all.Header.Del("Authorization")
-	all.URL.Path = "*"
-	res, err := http.DefaultClient.Do(all)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != 401 {
-		t.Errorf("OPTIONS * without a token answered %d, want 401", res.StatusCode)
-	}
-}
-
 func TestStatus(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	from := r.cfg.Timing.Now()
 	got := r.get("/v0/status")
@@ -296,6 +270,7 @@ func TestStatus(t *testing.T) {
 }
 
 func TestActs(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	acts := []struct{ path, members string }{
 		{"feed", `"feed": "whip", "on": false`},
@@ -349,6 +324,7 @@ func TestActs(t *testing.T) {
 
 // An act on a leak takes an instant as the others do, and each is given back in UTC.
 func TestActAtAnInstant(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	for i, act := range [][2]string{{"feed", `"feed": "whip", "on": false`}, {"leak", `"place": "a", "size": "large"`}} {
 		at := epoch.Add(5 * time.Hour)
@@ -361,22 +337,8 @@ func TestActAtAnInstant(t *testing.T) {
 	}
 }
 
-func TestAnotherMethod(t *testing.T) {
-	r := newRig(t)
-	for path, want := range map[string]string{"/v0/status": "GET, HEAD", "/v0/facts/feed": "POST",
-		"/v0/schedule/clear": "POST"} {
-		res, err := http.DefaultClient.Do(r.request(r.ctx, "PATCH", path, ""))
-		if err != nil {
-			t.Fatal(err)
-		}
-		res.Body.Close()
-		if res.StatusCode != 405 || res.Header.Get("Allow") != want {
-			t.Errorf("%s answered %d, and allows %q", path, res.StatusCode, res.Header.Get("Allow"))
-		}
-	}
-}
-
 func TestActAtOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	status, got := r.call("POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`)
 	if m, _ := got.(map[string]any); status != 200 || len(m) != 1 || siteInstant(t, m["at"]).Before(epoch) {
@@ -390,6 +352,7 @@ func TestActAtOnce(t *testing.T) {
 }
 
 func TestRestoreOutlivesItsClient(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	snap := r.taken()
 	file := filepath.Join(t.TempDir(), "s")
@@ -443,6 +406,7 @@ func TestRestoreOutlivesItsClient(t *testing.T) {
 
 // The keeper would tell the nodes in the end, and yet not at one instant. So they are looked at just as the act is over.
 func TestActOutlivesItsClient(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	for _, n := range r.nodes {
 		n.Delay(20*time.Millisecond, 20*time.Millisecond)
@@ -451,7 +415,7 @@ func TestActOutlivesItsClient(t *testing.T) {
 	leave()
 	s := &server{Config: r.cfg, site: r.ctx}
 	w := httptest.NewRecorder()
-	s.handler().ServeHTTP(w, r.request(gone, "POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`))
+	s.handler(r.tokens).ServeHTTP(w, r.request(gone, "POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`))
 	if w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -464,6 +428,7 @@ func TestActOutlivesItsClient(t *testing.T) {
 }
 
 func TestRefusals(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(r *rig) {
 		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Guest: true})
 		r.cfg.Start = func(context.Context, string) error {
@@ -562,7 +527,9 @@ func TestRefusals(t *testing.T) {
 			case c.enclosure != "":
 				want["enclosure"] = c.enclosure
 			}
-			if status, got := r.call(c.method, c.path, c.body); status != c.status || !reflect.DeepEqual(got, any(want)) {
+			status, got := r.call(c.method, c.path, c.body)
+			got = apart(got)
+			if status != c.status || !reflect.DeepEqual(got, any(want)) {
 				t.Errorf("answered %d %v, want %d %v", status, got, c.status, want)
 			}
 		})
@@ -574,6 +541,7 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestWhyANodeDoesNotStart(t *testing.T) {
+	t.Parallel()
 	var gave *fleet.StartError
 	r := newRig(t, func(r *rig) { r.cfg.Start = func(context.Context, string) error { return gave } })
 	taken := func(network string, port int, why error) error {
@@ -614,6 +582,7 @@ func TestWhyANodeDoesNotStart(t *testing.T) {
 }
 
 func TestScale(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	from := r.cfg.Timing.Now()
 	status, got := r.call("POST", "/v0/clock/scale", `{"scale": 10}`)
@@ -633,6 +602,7 @@ func TestScale(t *testing.T) {
 
 // The keeper has its part in a change of the scale: it moves an act that nobody could be told of in time.
 func TestScaleMovesAnActThatWaits(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	_, got := r.call("POST", "/v0/schedule/add",
 		`{"act": "facts-path", "body": {"path": "cable", "out": true}, "after": "1s"}`)
@@ -645,8 +615,9 @@ func TestScaleMovesAnActThatWaits(t *testing.T) {
 }
 
 func TestEvents(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
-	_, last, _ := r.cfg.Log.After(math.MaxUint64, 0)
+	last := r.cfg.Log.After(math.MaxUint64, 0).Next
 	for _, value := range []string{"1", "2", "3"} {
 		r.cfg.Log.Append(events.Event{At: epoch, Kind: events.Gap, Value: value})
 	}
@@ -678,7 +649,7 @@ func jsonText(v any) string { b, _ := json.Marshal(v); return string(b) }
 // waiting starts a request for the next event, and returns once it waits.
 func (r *rig) waiting(ctx context.Context) <-chan map[string]any {
 	r.Helper()
-	_, last, _ := r.cfg.Log.After(math.MaxUint64, 0)
+	last := r.cfg.Log.After(math.MaxUint64, 0).Next
 	answers := make(chan map[string]any, 1)
 	go func() {
 		defer close(answers)
@@ -699,6 +670,7 @@ func (r *rig) waiting(ctx context.Context) <-chan map[string]any {
 }
 
 func TestEventsWait(t *testing.T) {
+	t.Parallel()
 	t.Run("for an event", func(t *testing.T) {
 		r := newRig(t)
 		answers := r.waiting(r.ctx)
@@ -735,6 +707,7 @@ func TestEventsWait(t *testing.T) {
 }
 
 func TestValid(t *testing.T) {
+	t.Parallel()
 	why := func(r *rig) []any {
 		got := r.get("/v0/status")
 		if got["valid"] != (len(got["why"].([]any)) == 0) {
@@ -823,6 +796,7 @@ func TestValid(t *testing.T) {
 
 // A site that is to become a snapshot is not valid, whatever its state is, and cannot be accepted as that.
 func TestRestoringIsNotValid(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	is := func(when string, valid bool, why ...any) {
 		t.Helper()
@@ -845,6 +819,7 @@ func TestRestoringIsNotValid(t *testing.T) {
 }
 
 func TestEnclosures(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.cfg.Keeper.Leave("b")
 	_, got := r.call("GET", "/v0/enclosures", "")
@@ -858,40 +833,8 @@ func TestEnclosures(t *testing.T) {
 	}
 }
 
-// Even one that does not heed its context is over when Serve returns.
-func TestServeWaitsForWhatIsUnderWay(t *testing.T) {
-	asked, left := make(chan struct{}), make(chan struct{})
-	over := false
-	r := newRig(t, func(r *rig) {
-		r.cfg.Start = func(context.Context, string) error {
-			close(asked)
-			<-left
-			time.Sleep(20 * time.Millisecond) // in which a Serve that did not wait would have returned
-			over = true
-			return nil
-		}
-	})
-	go func() {
-		defer close(left)
-		if res, err := http.DefaultClient.Do(r.request(r.ctx, "POST", "/v0/enclosures/start",
-			`{"enclosure": "a"}`)); err == nil {
-			res.Body.Close()
-			t.Errorf("answered %d", res.StatusCode)
-		}
-	}()
-	<-asked
-	go func() {
-		if r.clock.BlockUntil(1, failsafe) == nil {
-			r.clock.Advance(grace)
-		}
-	}()
-	r.stop()
-	if !over {
-		t.Error("the request is still under way")
-	}
-}
-
 func TestStart(t *testing.T) {
+	t.Parallel()
 	var asked []string
 	r := newRig(t, func(r *rig) {
 		r.cfg.Start = func(ctx context.Context, name string) error {
@@ -925,6 +868,7 @@ func redfish(t *testing.T, answers map[string]func() string) fleet.BMC {
 }
 
 func TestClocks(t *testing.T) {
+	t.Parallel()
 	members := func(paths ...string) func() string {
 		var all []map[string]string
 		for _, p := range paths {
@@ -986,7 +930,28 @@ func TestClocks(t *testing.T) {
 	}
 }
 
+// A BMC may answer without end, so what begins as a date is none where more follows than is read.
+func TestAnAnswerThatIsTooLong(t *testing.T) {
+	t.Parallel()
+	for more, want := range map[int]any{0: nil, 1: "no-clock"} {
+		r := newRig(t, func(r *rig) {
+			r.records[0].BMCs = []fleet.BMC{redfish(t, map[string]func() string{
+				"/redfish/v1/Managers": func() string { return `{"Members": [{"@odata.id": "/redfish/v1/Managers/1"}]}` },
+				"/redfish/v1/Managers/1": func() string {
+					const date = `{"DateTime": "2026-01-31T12:00:00Z"}`
+					return date + strings.Repeat(" ", maxAnswer+more-len(date))
+				},
+			})}
+		})
+		_, got := r.call("GET", "/v0/controller/clocks", "")
+		if reason := child(child(got, "clocks").([]any)[0], "reason"); reason != want {
+			t.Errorf("with %d bytes more than are read the reason is %v, want %v", more, reason, want)
+		}
+	}
+}
+
 func TestClocksLimit(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		hangs bool
 		want  string
@@ -1026,6 +991,7 @@ func TestClocksLimit(t *testing.T) {
 
 // A node that hangs has its time once, whatever number of addresses its BMC has.
 func TestClocksLimitOfSeveralAddresses(t *testing.T) {
+	t.Parallel()
 	asked := make(chan struct{}, 4)
 	r := newRig(t, func(r *rig) {
 		r.records = r.records[:1]
@@ -1048,6 +1014,7 @@ func TestClocksLimitOfSeveralAddresses(t *testing.T) {
 
 // Whoever pulls an enclosure whose node nobody can tell of it learns so, also of one that would go out with another.
 func TestAnEnclosureWithoutAFeedIsNotPulled(t *testing.T) {
+	t.Parallel()
 	s := twoTrays()
 	bare := s.Kinds["tray"]
 	bare.Feed = ""
@@ -1076,6 +1043,7 @@ func TestAnEnclosureWithoutAFeedIsNotPulled(t *testing.T) {
 
 // The login is for the BMC alone.
 func TestClocksFollowNoRedirect(t *testing.T) {
+	t.Parallel()
 	never := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		t.Errorf("it was followed, with the login %q", r.Header["Authorization"])
 	})
@@ -1103,6 +1071,7 @@ func TestClocksFollowNoRedirect(t *testing.T) {
 
 // A BMC that is out is absent whoever started its node, and has no time. Only a node whose BMC gave no answer is asked.
 func TestClocksOfOneThatIsOut(t *testing.T) {
+	t.Parallel()
 	out := []nodeapi.ControllerClock{{Controller: "bmc", Reason: nodeapi.ClockAbsent}}
 	in := []nodeapi.ControllerClock{{Controller: "bmc", Now: epoch}}
 	const absent = `[{"enclosure": "a", "controller": "bmc", "reason": "absent"}]`
@@ -1149,6 +1118,7 @@ func TestClocksOfOneThatIsOut(t *testing.T) {
 
 // An enclosure whose BMCs' addresses nobody here knows is asked for its clocks through its node.
 func TestClocksOfAttached(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		clocks []nodeapi.ControllerClock
@@ -1197,6 +1167,7 @@ func TestClocksOfAttached(t *testing.T) {
 
 // The status and the event of a link both have its whole state.
 func TestLink(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	for _, member := range []string{`"loss": 0.25`, `"delay": "2ms"`, `"to": "b/nv1"`} {
 		if status, got := r.call("POST", "/v0/facts/link", `{"link": "a/nv0", `+member+`}`); status != 200 {
@@ -1227,10 +1198,11 @@ func TestLink(t *testing.T) {
 
 // An operator who read why a run is not valid takes it as it is, and what that did not say still holds.
 func TestAcceptARun(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.cfg.Keeper.Keep(func(reconcile.Kept) error { return errors.New("no space") })
 	r.nodes["a"].Restart()
-	for r.cfg.Log.Wait(r.ctx, r.cfg.Log.Last()) == nil {
+	for r.cfg.Log.Follow(r.ctx, r.cfg.Log.Last(), 1); r.ctx.Err() == nil; r.cfg.Log.Follow(r.ctx, r.cfg.Log.Last(), 1) {
 		if doubts, _ := r.cfg.Log.Doubts(); slices.Contains(doubts, "new-run") {
 			break
 		}
@@ -1257,12 +1229,10 @@ func length(t *testing.T, v any) time.Duration {
 	return d
 }
 
-// The types of lengths here have no code in common, and are one in the document.
-func TestOneFormOfALength(t *testing.T) {
-	for _, d := range []time.Duration{0, 1, 190076, 20 * time.Millisecond, 10 * time.Second, -90 * time.Second, 10 * time.Minute,
-		time.Hour, 20 * time.Hour, time.Hour + time.Second, 90 * time.Minute} {
-		if here, there := duration.Duration(d).String(), (operator.Duration{Duration: d}).String(); here != there {
-			t.Errorf("%v is %s here and %s in flightpath", d, here, there)
-		}
+// apart takes the detail of a refusal away, which has no fixed text.
+func apart(answer any) any {
+	if m, is := answer.(map[string]any); is && m["reason"] != nil {
+		delete(m, "detail")
 	}
+	return answer
 }

@@ -5,7 +5,6 @@ package events
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strconv"
 	"sync"
@@ -13,7 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 )
 
 func seqs(evs []Event) []uint64 {
@@ -48,7 +47,8 @@ func TestAfter(t *testing.T) {
 		{"no room", 8, 0, nil, 8, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, next, whole := l.After(c.seq, c.limit)
+			is := l.After(c.seq, c.limit)
+			got, next, whole := is.Events, is.Next, is.Whole
 			if !slices.Equal(seqs(got), c.want) || next != c.next || whole != c.whole {
 				t.Errorf("After(%d, %d) = %v, %d, %v; want %v, %d, %v",
 					c.seq, c.limit, seqs(got), next, whole, c.want, c.next, c.whole)
@@ -64,12 +64,12 @@ func TestCopies(t *testing.T) {
 	if in[0].Seq != 99 {
 		t.Errorf("Append wrote Seq %d into the caller's event", in[0].Seq)
 	}
-	got, _, _ := l.After(0, 1)
+	got := l.After(0, 1).Events
 	if len(got) != 1 {
 		t.Fatalf("After(0, 1) gave %d events", len(got))
 	}
 	got[0].Kind = Lost
-	if again, _, _ := l.After(0, 1); again[0].Kind != Fact {
+	if again := l.After(0, 1).Events; again[0].Kind != Fact {
 		t.Errorf("the list holds %q after a reader changed what it was given", again[0].Kind)
 	}
 }
@@ -95,10 +95,11 @@ func TestConcurrent(t *testing.T) {
 	defer cancel()
 	var all []Event
 	for seq := uint64(0); len(all) < total; {
-		if err := l.Wait(ctx, seq); err != nil {
-			t.Fatalf("Wait(%d) = %v", seq, err)
+		is := l.Follow(ctx, seq, 7)
+		if ctx.Err() != nil {
+			t.Fatalf("nothing came after %d", seq)
 		}
-		page, next, whole := l.After(seq, 7)
+		page, next, whole := is.Events, is.Next, is.Whole
 		if !whole {
 			t.Fatalf("After(%d) is not whole with nothing dropped", seq)
 		}
@@ -119,50 +120,50 @@ func TestConcurrent(t *testing.T) {
 	}
 }
 
-func TestWait(t *testing.T) {
+func TestFollow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := New(4)
-		done := make(chan error, 2)
+		l.Append(Event{})
+		done := make(chan []uint64, 2)
 		for range cap(done) {
-			go func() { done <- l.Wait(t.Context(), 1) }()
+			go func() { done <- seqs(l.Follow(t.Context(), 1, 9).Events) }()
 		}
 		asleep := func(after string) {
 			t.Helper()
 			synctest.Wait()
-			select {
-			case err := <-done:
-				t.Fatalf("Wait(1) returned %v after %s", err, after)
-			default:
+			if len(done) > 0 {
+				t.Fatalf("Follow(1) returned %v after %s", <-done, after)
 			}
 		}
 		asleep("nothing")
 		l.Append()
 		asleep("an empty append")
 		l.Append(Event{})
-		asleep("event 1")
-		l.Append(Event{})
 		synctest.Wait()
 		if len(done) != cap(done) {
 			t.Fatalf("%d of %d waiters returned when event 2 was appended", len(done), cap(done))
 		}
 		for range cap(done) {
-			if err := <-done; err != nil {
-				t.Errorf("Wait(1) = %v with event 2 there", err)
+			if got := <-done; !slices.Equal(got, []uint64{2}) {
+				t.Errorf("Follow(1) = %v with event 2 there", got)
 			}
 		}
 	})
 }
 
-func TestWaitContext(t *testing.T) {
+func TestFollowEndsWithItsContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := New(4)
 		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() { done <- l.Wait(ctx, 0) }()
+		done := make(chan int, 1)
+		go func() { done <- len(l.Follow(ctx, 0, 9).Events) }()
 		synctest.Wait()
+		if len(done) > 0 {
+			t.Fatal("it did not wait")
+		}
 		cancel()
-		if err := <-done; !errors.Is(err, context.Canceled) {
-			t.Errorf("Wait = %v, want the context's error", err)
+		if n := <-done; n != 0 {
+			t.Errorf("it gives %d events, and there are none", n)
 		}
 	})
 }
@@ -175,9 +176,9 @@ func TestJSON(t *testing.T) {
 		want string
 	}{
 		{"every member", Event{
-			Seq: 7, At: at, Within: duration.Duration(2 * time.Millisecond), Kind: Change, Enclosure: "tray-1",
+			Seq: 7, At: at, Within: duration.Of(2 * time.Millisecond), Kind: Change, Enclosure: "tray-1",
 			Source: Source{Incarnation: 2, Life: 3, Seq: 41}, Key: "host.power", Value: "on",
-			To: "sw-1/p1", Loss: 0.25, Delay: duration.Duration(time.Second), Error: "it broke", ActID: 5,
+			To: "sw-1/p1", Loss: 0.25, Delay: duration.Of(time.Second), Error: "it broke", ActID: 5,
 		}, `{"seq":7,"at":"2026-11-21T12:00:01.5Z","within":"2ms","kind":"change","enclosure":"tray-1",` +
 			`"source":{"incarnation":2,"life":3,"seq":41},"key":"host.power","value":"on",` +
 			`"to":"sw-1/p1","loss":0.25,"delay":"1s","error":"it broke","actId":5}`},
@@ -203,8 +204,8 @@ func TestJSON(t *testing.T) {
 // An instant is known no better than to the millisecond, and is never told as better known than it is.
 func TestWithinIsRoundedUp(t *testing.T) {
 	l := New(1)
-	l.Append(Event{Within: duration.Duration(1500 * time.Microsecond)})
-	if evs, _, _ := l.After(0, 1); evs[0].Within != duration.Duration(2*time.Millisecond) {
+	l.Append(Event{Within: duration.Of(1500 * time.Microsecond)})
+	if evs := l.After(0, 1).Events; evs[0].Within != duration.Of(2*time.Millisecond) {
 		t.Errorf("within %v", evs[0].Within)
 	}
 }
@@ -224,7 +225,7 @@ func TestDoubts(t *testing.T) {
 	is("two", []string{"late", "missed"}, nil)
 	l.Restore(time.Time{}, []string{"foreign-scale", "refused"}, l.Last())
 	is("a restore", []string{"foreign-scale", "refused"}, []string{"late", "missed"})
-	if evs, _, _ := l.After(0, 1); evs[0].Kind != Restored || evs[0].Value != "foreign-scale refused" {
+	if evs := l.After(0, 1).Events; evs[0].Kind != Restored || evs[0].Value != "foreign-scale refused" {
 		t.Errorf("it is told as %+v", evs[0])
 	}
 	begun := l.Last()
@@ -255,7 +256,7 @@ func TestAccept(t *testing.T) {
 		!slices.Equal(before, []string{"cut-short", "dropped", "late", "refused"}) {
 		t.Errorf("the doubts are %q, those before %q, and it was told of %d", now, before, raised)
 	}
-	evs, _, _ := l.After(0, 9)
+	evs := l.After(0, 9).Events
 	if len(evs) != 5 || evs[0].Kind != Resumed || evs[0].Value != "dropped cut-short" || evs[4].Kind != Accepted ||
 		evs[4].Value != "cut-short dropped" {
 		t.Errorf("the events are %+v", evs)

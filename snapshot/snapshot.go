@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/internal/each"
@@ -54,6 +54,8 @@ type Config struct {
 	End func(enclosures []string, restore func() bool)
 
 	Networks Networks // that run inside, nil for none
+
+	Tyto string // the version of the program that the nodes of the plan are started with, "" where it is not known
 }
 
 // Site takes and restores the snapshots of a site that runs, one at a time. The scale is changed here too, as both need
@@ -95,7 +97,7 @@ func (s *Site) whole(ctx context.Context) error {
 	}
 	if half := s.Keeper.Half(); half != nil {
 		<-s.turn
-		return &Error{HalfRestored, half}
+		return &Error{Reason: HalfRestored, Enclosures: half}
 	}
 	return nil
 }
@@ -123,7 +125,7 @@ func (s *Site) setScale(ctx context.Context, scale float64) error {
 			not[no.Enclosure] = word(no.Refusal)
 		}
 	}
-	return &Error{ScaleRefused, not}
+	return &Error{Reason: ScaleRefused, Enclosures: not}
 }
 
 // Take gives the site's snapshot, which all nodes take at one instant. The site goes on meanwhile.
@@ -136,10 +138,10 @@ func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 		return nil, err
 	}
 	// Another run of parliament may have had an attached node take one too.
-	name := rand.Text()
+	taken := rand.Text()
 	var networks map[string]Network
 	var doubts []string
-	shot, err := s.Keeper.Snapshot(ctx, nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": name}},
+	shot, err := s.Keeper.Snapshot(ctx, nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}},
 		func() {
 			networks = s.Networks.Save()
 			doubts, _ = s.Log.Doubts()
@@ -148,7 +150,7 @@ func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 		return nil, err
 	}
 	if len(shot.Not) > 0 {
-		return nil, &Error{NotJoined, shot.Not}
+		return nil, &Error{Reason: NotJoined, Enclosures: shot.Not}
 	}
 	not := map[string]string{}
 	for _, r := range shot.Results {
@@ -159,7 +161,7 @@ func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 		}
 	}
 	if len(not) > 0 {
-		return nil, &Error{NoSnapshot, not}
+		return nil, &Error{Reason: NoSnapshot, Enclosures: not}
 	}
 	// What went wrong up to the instant may be told of only since, and what was accepted since is in the snapshot all the same.
 	since, _ := s.Log.Doubts()
@@ -167,15 +169,19 @@ func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 	slices.Sort(doubts)
 	snap := &Snapshot{Of: s.Of, Site: shot.Saved, Networks: networks, Doubts: slices.Compact(doubts),
 		At: shot.At, Seq: shot.Seq}
-	snap.Nodes, err = ofEach(ctx, NoSnapshot, shot.Nodes, func(_ string, n nodeapi.Node) (Node, error) {
+	snap.Nodes, err = ofEach(ctx, NoSnapshot, shot.Nodes, func(name string, n nodeapi.Node) (Node, error) {
 		body, err := nodeapi.Ask(ctx, s.Clock, patience, func(ctx context.Context) (json.RawMessage, error) {
-			return n.Taken(ctx, name)
+			return n.Taken(ctx, taken)
 		})
 		if err != nil {
 			return Node{}, err
 		}
 		status, err := nodeapi.Ask(ctx, s.Clock, patience, n.Status)
-		return Node{Roost: status.Roost, Captures: status.Captures, Snapshot: body}, err
+		is := Node{Roost: status.Roost, Captures: status.Captures, Snapshot: body}
+		if s.Plan.Enclosures[name].Attach == "" {
+			is.Tyto = s.Tyto
+		}
+		return is, err
 	})
 	if err != nil {
 		return nil, err
@@ -214,7 +220,7 @@ func (s *Site) takes(ctx context.Context) error {
 func (s *Site) joined() (map[string]nodeapi.Node, error) {
 	nodes, not := s.Keeper.Nodes()
 	if len(not) > 0 {
-		return nil, &Error{NotJoined, not}
+		return nil, &Error{Reason: NotJoined, Enclosures: not}
 	}
 	return nodes, nil
 }
@@ -304,7 +310,7 @@ func (s *Site) suits(ctx context.Context, snap *Snapshot, nodes map[string]nodea
 		}
 	}
 	if len(not) > 0 {
-		return &Error{NotJoined, not}
+		return &Error{Reason: NotJoined, Enclosures: not}
 	}
 	statuses, err := s.survey(ctx, nodes)
 	if err != nil {
@@ -323,9 +329,35 @@ func (s *Site) suits(ctx context.Context, snap *Snapshot, nodes map[string]nodea
 		}
 	}
 	if len(not) > 0 {
-		return &Error{OtherRoost, not}
+		return &Error{Reason: OtherRoost, Enclosures: not}
 	}
-	return nil
+	own := maps.Clone(nodes)
+	maps.DeleteFunc(own, func(name string, _ nodeapi.Node) bool { _, ok := snap.Nodes[name]; return !ok })
+	_, err = ofEach(ctx, NotRestored, own, func(name string, n nodeapi.Node) (struct{}, error) {
+		return struct{}{}, nodeapi.Tell(ctx, s.Clock, patience, func(ctx context.Context) error {
+			return n.Restorable(ctx, snap.Nodes[name].Snapshot)
+		})
+	})
+	if no := new(Error); errors.As(err, &no) {
+		no.Note = s.versions(snap, no.Enclosures)
+	}
+	return err
+}
+
+// versions says by which tyto a snapshot was taken, where one of enclosures has that, as a tyto may refuse what another took.
+func (s *Site) versions(snap *Snapshot, enclosures map[string]string) string {
+	for _, name := range slices.Sorted(maps.Keys(enclosures)) {
+		its := snap.Nodes[name].Tyto
+		if its == "" {
+			continue
+		}
+		note := "the snapshot is of tyto " + its
+		if s.Tyto != "" && s.Tyto != its {
+			note += ", and the nodes run " + s.Tyto
+		}
+		return note
+	}
+	return ""
 }
 
 // become has every node and then the keeper take what a snapshot has of them. touched is that a node may have changed.
@@ -354,7 +386,7 @@ func (s *Site) become(ctx context.Context, snap *Snapshot, begun uint64, nodes m
 	s.End(slices.Sorted(maps.Keys(snap.Site.Facts.Gone)), func() bool {
 		changed := s.Keeper.Restore(snap.Site, snap.Doubts, begun, restored)
 		if changed != "" {
-			err = &Error{HalfRestored, map[string]string{changed: string(errMoved)}}
+			err = &Error{Reason: HalfRestored, Enclosures: map[string]string{changed: string(errMoved)}}
 		}
 		return changed == ""
 	})
@@ -459,7 +491,7 @@ func ofEach[T any](ctx context.Context, reason string, nodes map[string]nodeapi.
 		return nil, ctx.Err()
 	}
 	if len(not) > 0 {
-		return nil, &Error{reason, not}
+		return nil, &Error{Reason: reason, Enclosures: not}
 	}
 	return all, nil
 }

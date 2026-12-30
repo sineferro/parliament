@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/sineferro/libhootl/process/group"
 )
 
 const (
@@ -24,6 +26,7 @@ const (
 
 type process struct {
 	cmd       *exec.Cmd
+	group     *group.Group // it alone, but for what it leaves behind: tyto has its programs in groups of their own
 	log       *logFile
 	announced chan struct{} // closed when it has printed its addresses
 	done      chan struct{} // closed when it has ended
@@ -42,7 +45,7 @@ func (f *Fleet) spawn(name string) (*process, error) {
 		return nil, err
 	}
 	go func() {
-		p.cmd.Wait() //nolint:errcheck // ProcessState says it
+		<-p.group.Done()
 		f.finish(name, run, p)
 	}()
 	return p, nil
@@ -85,13 +88,12 @@ func (f *Fleet) begin(name string, p *process) (int, error) {
 		}
 	}
 	p.cmd.Env = append(p.cmd.Env, "TYTO_ADMIN_TOKEN="+n.Token, "TYTO_ADMIN_READ_TOKEN="+n.ReadToken)
-	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // the nodes are stopped in order, and not by a terminal's signals
 	p.cmd.WaitDelay = outputGrace
 	log, err := openLog(LogFile(f.cfg.Dir, name))
 	if err != nil {
 		return 0, &StartError{Enclosure: name, Err: err}
 	}
-	// Nothing is written to it. The system closes it with this process, however that ends, and the node then ends too.
+	// Nothing is written to it. The system closes it with this process, however that ends, and the node then ends in order.
 	if _, err := p.cmd.StdinPipe(); err != nil {
 		log.close()
 		return 0, &StartError{Enclosure: name, Err: err}
@@ -105,7 +107,7 @@ func (f *Fleet) begin(name string, p *process) (int, error) {
 			announce()
 		}
 	}}
-	if err := p.cmd.Start(); err != nil {
+	if p.group, err = group.Start(p.cmd, group.Left); err != nil {
 		log.close()
 		return 0, &StartError{Enclosure: name, Err: fmt.Errorf("%w: %w", ErrProgram, err)}
 	}

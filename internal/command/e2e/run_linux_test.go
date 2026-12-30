@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
 
 	"github.com/sineferro/parliament/internal/realnode"
 	"github.com/sineferro/parliament/internal/serve"
@@ -64,6 +64,7 @@ steps:
 
 // A run's exit code is the scenario's, and it leaves no node behind either way.
 func TestRunScenario(t *testing.T) {
+	t.Parallel()
 	tyto, roost := realnode.Need(t)
 	run := runDir(t)
 	dir := filepath.Dir(run)
@@ -152,6 +153,7 @@ func roostOf(site, other string) string {
 
 // A signal in the middle of a scenario is told as one, whatever its step was about, and no node is left.
 func TestRunInterrupted(t *testing.T) {
+	t.Parallel()
 	tyto, _ := realnode.Need(t)
 	run := runDir(t)
 	const example = "examples/small-rack/"

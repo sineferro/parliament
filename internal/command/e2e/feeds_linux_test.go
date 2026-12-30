@@ -15,6 +15,7 @@ import (
 
 // No node shows which of its feeds is lost, so a node that ended is told of it, and a restore has it from the snapshot.
 func TestOneFeedOfRealNodes(t *testing.T) {
+	t.Parallel()
 	tyto, _ := realnode.Need(t)
 	text, err := os.ReadFile("examples/air-cooled/rack.yaml")
 	if err != nil {

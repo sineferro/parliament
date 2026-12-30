@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/site"
 )
@@ -442,7 +442,7 @@ func (f *Fleet) end(ps ...*process) {
 		break
 	}
 	for _, p := range ps {
-		p.cmd.Process.Kill() //nolint:errcheck // the same
+		p.group.Kill()
 	}
 	for _, p := range ps {
 		<-p.done

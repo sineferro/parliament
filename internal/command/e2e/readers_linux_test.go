@@ -10,6 +10,7 @@ import (
 
 // Whoever read the log may be gone, as after a pipe into head. The site goes on, and ends in order.
 func TestASiteOutlivesItsReaders(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Dir(runDir(t))
 	site, scenario := filepath.Join(dir, "site.yaml"), filepath.Join(dir, "scenario.yaml")
 	os.WriteFile(site, []byte("apiVersion: parliament/v0\nkind: Site\nplaces: {hall: {kind: hall}}\n"), 0o600)

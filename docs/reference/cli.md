@@ -36,9 +36,9 @@ Use "parliament [command] --help" for more information about a command.
 ```text
 Read a site file and print the size of the site. With --roost its kinds are held to the
 platforms that they name, as serve and run do before they start a node: every feed, port, width and machine key that a platform
-cannot have is an error. With --tyto it warns on stderr where that program reads the roost by the rules of another release of
-roost. With --networks the file for the networks of serve and run is held to the site too. The files that vm names are not looked
-for, as they may be on another computer.
+cannot have is an error. With --tyto it warns on stderr where that program reads another format of a roost, and mentions another
+release of roost. With --networks the file for the networks of serve and run is held to the site too. The files that vm names are
+not looked for, as they may be on another computer.
 
 Exit codes:
   0   done
@@ -330,16 +330,16 @@ Flags:
   -h, --help[=true|false]             help for run
       --insecure-files[=true|false]   take files of tokens, keys and accounts that others than their owner can read
       --ipmi-port uint16              the port of IPMI in the same way (default that of --port)
-      --listen string                 the operator API's address: host:port of loopback, or unix:/path (default "127.0.0.1:0")
+      --listen string                 the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path (default "127.0.0.1:0")
       --name string                   the site's name, which gives the nodes their identities (default the file's)
       --networks string               a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)
       --parallel int                  how many nodes may be starting at once (default the number of processors)
       --port uint16                   the port of Redfish, and of IPMI without --ipmi-port: of each BMC with --prefix, of the first one with --address (default 8443)
       --prefix string                 a prefix, as 127.1.0.0/24 or 10.0.5.20/24, of which each BMC gets an address of its own
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
-      --restart[=true|false]          start a node again that ends by itself
+      --restart[=true|false]          start a node again that ends by itself, or that did not start in place of one that hung
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
-      --token-file string             the file of the API's token, mode 0600, made if missing (default DIR/token)
+      --token-file string             the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)
       --tyto string                   the tyto program (required, unless every enclosure is attached)
 ```
 
@@ -378,16 +378,16 @@ Flags:
       --insecure-files[=true|false]   take files of tokens, keys and accounts that others than their owner can read
       --ipmi-port uint16              the port of IPMI in the same way (default that of --port)
       --key string                    the file of the certificate's key, PEM
-      --listen string                 the operator API's address: host:port of loopback, or unix:/path. With --cert it is host:port of any address (default "127.0.0.1:0")
+      --listen string                 the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path. With --cert it is IP:PORT of any address, or :PORT for all (default "127.0.0.1:0")
       --name string                   the site's name, which gives the nodes their identities (default the file's)
       --networks string               a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)
       --parallel int                  how many nodes may be starting at once (default the number of processors)
       --port uint16                   the port of Redfish, and of IPMI without --ipmi-port: of each BMC with --prefix, of the first one with --address (default 8443)
       --prefix string                 a prefix, as 127.1.0.0/24 or 10.0.5.20/24, of which each BMC gets an address of its own
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
-      --restart[=true|false]          start a node again that ends by itself
+      --restart[=true|false]          start a node again that ends by itself, or that did not start in place of one that hung
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
-      --token-file string             the file of the API's token, mode 0600, made if missing (default DIR/token)
+      --token-file string             the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)
       --tyto string                   the tyto program (required, unless every enclosure is attached)
 ```
 

@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/network"

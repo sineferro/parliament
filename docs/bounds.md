@@ -2,7 +2,7 @@
 
 What parliament reads comes from files, from nodes and BMCs that may be broken, and from clients. This page lists the limits it
 holds them to, and the limits on its own work. A value is named by its constant, `package.name`. One with a small letter is in the
-sources of that package.
+sources of that package. `gqlguard`, `operator` and `secret` are packages of [libhootl](https://github.com/sineferro/libhootl).
 
 ## The model
 
@@ -25,12 +25,14 @@ its line here. Times are of the real clock, whatever the scale of the site, but 
 | A lab file | 1 MiB | `lab.maxBytes` | |
 | The machines of a lab, the ports of each and its slots | 999, 10 and 8 | `lab.maxMachines`, `lab.maxPorts`, `lab.maxSlots` | |
 | The virtual functions of a slot, and all functions of a machine that has any | 127 and 128 | `lab.maxVirtual`, `lab.maxOfAll` | |
+| The accounts, and the tokens of the attached nodes | 16 MiB each | `serve.maxSecret` | Refused |
+| The key of the API's certificate | 1 MiB | `maxKey` of libhootl's `tlsfiles` | Refused at the start. Later the last good one stays |
 | The lines of OpenSM's options and log, for `parliament routes` | 1 GiB | `network.maxLog` | Refused |
 
 The platforms of a roost are read by roost, whose own limits hold. The other files of `parliament routes` and the network of
 `parliament make` are read by flightpath, whose [own page](https://github.com/sineferro/flightpath/blob/main/docs/bounds.md) has
-their limits. These files of the user's are read whole and have no limit: the accounts, the API's token, those of attached
-nodes, the certificates and the status that `parliament report --status` takes.
+their limits. These files of the user's are read whole and have no limit: the certificates and the status that
+`parliament report --status` takes.
 
 ## Files that parliament writes
 
@@ -56,7 +58,7 @@ nodes, the certificates and the status that `parliament report --status` takes.
 | How long a node has for its part of a restore before its clock is moved on by a minute | 1 s, and 4 s after that | `snapshot.nudgeWait`, `snapshot.patience` | It is moved again |
 | How often a node is given its part of one restore | 3 | `snapshot.gives` | `moved` |
 | The links that one request sets | 256, and 16 KiB | `nodeapi.MaxLinks`, `nodeapi.MaxLinksBody` | More requests |
-| The changes of a node that are read without a pause | 4 pages of 4096 | `reconcile.mostPages`, `nodeapi.MaxChanges` | A `gap`: its machine is read whole, at each read until its changes come to an end |
+| The changes of a node that are read without a pause | 4 pages of at most 4096 | `reconcile.mostPages`, `nodeapi.MaxChanges` | A `gap`: its machine is read whole, at each read until its changes come to an end |
 | How long a node may not answer | 5 s, and three reads in a row | `reconcile.DefaultPace`, `reconcile.minTries` | It is `lost`: at once, or up to 10 s later where a look at its clock was under way, which has `timing.settling` |
 | How late an act may be | 100 ms | `timing.grace` | `late` |
 | The lead of an act | 100 to 250 ms, and up to 1 s for many acts to one node | `timing.minLead`, `timing.maxLead`, `timing.maxSend` | A node that is slower is `late` |
@@ -80,33 +82,40 @@ nodes, the certificates and the status that `parliament report --status` takes.
 |---|---|---|---|
 | All that one BMC is asked for its clocks | 5 s | `api.clockLimit` | `no-answer` |
 | Its node, for whether a BMC that gave no answer is out | 5 s more, for all its addresses | `api.clockLimit` | `no-answer` |
-| An answer to that | 1 MiB | `api.maxAnswer` | It is cut there, and is `no-clock` |
+| An answer to that | 1 MiB | `api.maxAnswer` | `no-clock` |
 | A request of a scenario to a BMC | 10 s | `scenario.bmcTime` | No answer |
 
 ## Clients
 
 | What | Limit | Constant | Past it |
 |---|---|---|---|
-| The header of a request | 10 s | `api.headerLimit` | The connection is closed |
-| A connection between two requests | 2 min | `api.idleLimit` | The connection is closed |
+| Connections to the operator API | 64 | `defaultClients` of `httpserver` | The next one waits until one closes |
+| Those that wait for `changes` | Half of these | `MayWait` of `httpserver` | Refused, `busy` |
+| The header of a request, and before it the TLS handshake | 10 s each, and 64 KiB | `headerIn` and `maxHeader` of `httpserver` | The connection is closed |
+| A client that reads nothing of its answer | 1 min | `stuckFor` of `httpserver` | The connection is closed |
+| A connection between two requests | 30 s | `idleFor` of `httpserver` | The connection is closed |
 | The events of one answer | 10000 | `max` of `changes` | Refused, `bad-body` |
-| The body of a request | 64 KiB, and 30 s. 1 MiB for `operator/ACT`, as the numbers of a large machine take | `usualBody` and `bodyIn` of flightpath's `operator`, `api.maxOperated` | Refused |
-| A question in GraphQL, as a text | That of the body of a request, 64 KiB | `usualBody` of flightpath's `operator` | Refused |
-| Fields within fields of a question | 16, one more than clients need to read the schema | `graph.maxDepth` | Refused, `too-deep`, without a part of an answer |
-| The parts of the site that a question visits, each as often as it comes by it | 30000. Each text of a list, as of `unread`, is one, and so is each cable that `links(network:)` leaves out. With each 16 colons in the question, by which fields can have other names, a visit counts for one more, and with each 64 bytes of its names beyond the first 20 of each | `graph.maxVisits`, `graph.freeNames`, `graph.freeLetters`, `graph.usualName` | Refused, `too-much`, as soon as it has counted so many |
-| The fields of a question, with its fragments written out | 1000 | `graph.maxFields` | Refused, `too-much` |
-| The operations and fragments of a question | 16 in all | `graph.maxDefinitions` | Refused, `too-much`, before anything else is looked at |
-| What a question has to be checked for | 1000 uses of variables, spreads of fragments and lists, those of types too, counted once for each operation and fragment. 30000 where they are counted once for each value in the variables and, but for the lists, for each text of the question | `dear` in `graph` | Refused, `too-much`, before it is checked |
-| A name in a question | 255 bytes | `graph.maxName` | Refused, `too-much` |
-| The mistakes of a question that are told | 10 | `graph.maxTold` | The others are left out |
-| Requests under way when the site ends | 2 s | `api.grace` | They are cut off |
-| A token | At least 16 characters | `serve.minToken` | Refused at the start |
-| The tokens that may only read, and their file | 64, and 64 KiB | `serve.maxReadTokens`, `serve.maxReadFile` | Refused at the start. Later the last good ones stay |
+| The body of a request | 64 KiB, and 30 s. 1 MiB for `operator/ACT`, as the numbers of a large machine take | `usualBody` and `bodyIn` of `operator`, `api.maxOperated` | Refused |
+| A question in GraphQL, as a text | That of the body of a request, 64 KiB | `usualBody` of `operator` | Refused |
+| Fields within fields of a question | 16, one more than clients need to read the schema | `gqlguard.MaxDepth` | Refused, `too-deep`, without a part of an answer |
+| The parts of the site that a question visits, each as often as it comes by it | 30000. Each text of a list, as of `unread`, is one, and so is each cable that `links(network:)` leaves out. With each 16 colons in the question, by which fields can have other names, a visit counts for one more, and with each 64 bytes of its names beyond the first 20 of each | `gqlguard.MaxVisits`; `freeNames`, `freeLetters` and `usualName` of `gqlguard` | Refused, `too-much`, as soon as it has counted so many |
+| An answer to a question | 8 MiB, by 16 bytes for each field and those of its texts | `graph.maxAnswer` | Refused, `too-much`, as soon as it has counted so many |
+| The fields of a question, with its fragments written out | 1000 | `gqlguard.MaxFields` | Refused, `too-much` |
+| The operations and fragments of a question | 16 in all | `gqlguard.MaxDefinitions` | Refused, `too-much`, before anything else is looked at |
+| What a question has to be checked for | 1000 uses of variables, spreads of fragments and lists, those of types too, counted once for each operation and fragment. 30000 where they are counted once for each value in the variables and, but for the lists, for each text of the question | `dear` in `gqlguard` | Refused, `too-much`, before it is checked |
+| A name in a question | 255 bytes | `maxName` of `gqlguard` | Refused, `too-much` |
+| The mistakes of a question that are told | 10 | `maxTold` of `gqlguard` | The others are left out |
+| Requests under way when the site ends | 2 s | `grace` of `endpoint` | They are cut off |
+| A token, and the file of the API's | At least 16 characters, and 64 KiB | `secret.MinToken`, `secret.MaxFile` | Refused at the start |
+| The tokens that may only read, and their file | 64, and 64 KiB | `secret.MaxTokens`, `secret.MaxFile` | Refused at the start. Later the last good ones stay |
 | The delay of a cable | 3600 s | `facts.MaxDelay` | Refused |
 
 On a site of 1200 enclosures and 2800 links the dearest questions known that are answered took a tenth of a second and some 20
 MB each. The GraphQL library checks a question against the schema before most of these limits count, and goes on when the client
 leaves. So what would be dear there is refused before. The dearest known that is checked, made for it, took 0.4 s and some 45 MB.
+
+A question that asks each part for all its own fields once comes to its visits first: 30000 cables, each with its ends, path,
+width, loss and delay, count as some 6 MB. The size of an answer is for one that asks for the same again under other names.
 
 ## What a run keeps
 

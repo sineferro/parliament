@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/parliament/internal/realnode"
 )
 
 // lines is those of text without comments and indents.
@@ -147,8 +149,7 @@ func stubbed(t *testing.T, script string, paths, programs map[string]string, arg
 	}
 	bin := t.TempDir()
 	for name, does := range programs {
-		//nolint:gosec // it is run
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+does), 0o700); err != nil {
+		if err := realnode.Program(filepath.Join(bin, name), "#!/bin/sh\n"+does); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -10,9 +10,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/sineferro/roost/clock"
-
-	"github.com/sineferro/parliament/internal/timeout"
+	"github.com/sineferro/libhootl/clock"
 )
 
 const (
@@ -23,24 +21,39 @@ const (
 // ErrNoVersion is a program that does not say by which roost it reads one, as no tyto does.
 var ErrNoVersion = errors.New("fleet: the program does not say which roost it has")
 
-var roostLine = regexp.MustCompile(`(?m)^roost (v[0-9][0-9A-Za-z.+-]{0,99})$`)
+var (
+	ownLine    = regexp.MustCompile(`^([0-9A-Za-z.()+-]{1,100})\n`)
+	roostLines = regexp.MustCompile(`(?m)^roost ([0-9A-Za-z.()+-]{1,100})\nformat (roost/v[0-9]{1,9})$`)
+)
 
-// RoostOf is the version of the roost that a tyto was built with, whose rules it reads a roost by.
-func RoostOf(ctx context.Context, c clock.Clock, tyto string) (string, error) {
-	ctx, cancel := timeout.With(ctx, c, versionLimit)
+// Roost is what a tyto reads a roost by.
+type Roost struct {
+	Version string // of the module that it was built with, "unknown" for one from a workspace
+	Format  string // of the files, which decides whether it reads them
+
+	Tyto string // the version of the tyto itself, "" where it says none
+}
+
+// RoostOf asks a tyto by its --version.
+func RoostOf(ctx context.Context, c clock.Clock, tyto string) (Roost, error) {
+	ctx, cancel := clock.WithTimeout(ctx, c, versionLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, tyto, "--version") //nolint:gosec // running the program it is given is the point
 	cmd.WaitDelay = outputGrace
 	out := &first{most: maxVersion}
 	cmd.Stdout = out
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%w: %w", ErrNoVersion, err)
+		return Roost{}, fmt.Errorf("%w: %w", ErrNoVersion, err)
 	}
-	found := roostLine.FindSubmatch(out.b)
+	found := roostLines.FindSubmatch(out.b)
 	if found == nil {
-		return "", ErrNoVersion
+		return Roost{}, ErrNoVersion
 	}
-	return string(found[1]), nil
+	is := Roost{Version: string(found[1]), Format: string(found[2])}
+	if own := ownLine.FindSubmatch(out.b); own != nil {
+		is.Tyto = string(own[1])
+	}
+	return is, nil
 }
 
 // first keeps the first bytes that are written to it.

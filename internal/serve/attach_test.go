@@ -3,7 +3,6 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,7 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/api/endpoint"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/files/secret"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fleet"
@@ -32,6 +35,7 @@ import (
 )
 
 func TestAttachTokens(t *testing.T) {
+	t.Parallel()
 	const one, two, reader = "a-token-of-the-test", "1234567890123456", "one-of-a-reader-only"
 	all := func(token string) map[string]string { return map[string]string{"a": token, "r-1": token, "r-2": token} }
 	for _, c := range []struct {
@@ -66,21 +70,21 @@ func TestAttachTokens(t *testing.T) {
 		{"a password alone", "a: {token: " + one + ", password: " + two + "}", nil, nil, ErrForm},
 		{"two ranges", "\"r{1..2}-{1..2}\": " + one, nil, nil, ErrForm},
 		{"one name by two lines", "\"r-{1..2}\": " + one + "\nr-2: " + two, nil, nil, ErrTwice},
-		{"a short one", "a: short", nil, nil, ErrToken},
-		{"a short one alone", "short-by-one-ch", nil, nil, ErrToken},
-		{"a space within", "a: a-token-of the-test", nil, nil, ErrToken},
-		{"a token with a colon after it", one + ":", nil, nil, ErrToken},
-		{"a token in braces", "{" + one + "}", nil, nil, ErrToken},
-		{"a map the wrong way round", one + ": a", nil, nil, ErrToken},
+		{"a short one", "a: short", nil, nil, secret.ErrToken},
+		{"a short one alone", "short-by-one-ch", nil, nil, secret.ErrToken},
+		{"a space within", "a: a-token-of the-test", nil, nil, secret.ErrToken},
+		{"a token with a colon after it", one + ":", nil, nil, secret.ErrToken},
+		{"a token in braces", "{" + one + "}", nil, nil, secret.ErrToken},
+		{"a map the wrong way round", one + ": a", nil, nil, secret.ErrToken},
 		{"two tokens as keys", one + ": " + two + "\n" + one + ": " + two, nil, nil, ErrTwice},
 		{"a token with a brace as a key", "\"" + one + "{\": " + two, nil, nil, ErrForm},
 		{"a list for a token of a token", one + ": []", nil, nil, ErrForm},
 		{"a member that is none", "a: {token: " + one + ", login: u}", nil, nil, ErrForm},
 		{"one that may only read and is a token there", "a: {token: " + one + ", readToken: " + two + "}\nz: " + two, nil, nil,
 			ErrSame},
-		{"a short one that may only read", "a: {token: " + one + ", readToken: short-by-one-ch}", nil, nil, ErrToken},
-		{"one that may only read alone", "a: {readToken: " + one + "}", nil, nil, ErrToken},
-		{"a login without a token", "a: {user: u, password: p}", nil, nil, ErrToken},
+		{"a short one that may only read", "a: {token: " + one + ", readToken: short-by-one-ch}", nil, nil, secret.ErrToken},
+		{"one that may only read alone", "a: {readToken: " + one + "}", nil, nil, secret.ErrToken},
+		{"a login without a token", "a: {user: u, password: p}", nil, nil, secret.ErrToken},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := &site.Site{Enclosures: map[string]site.Enclosure{"a": {Attach: "h:1"}, "r-1": {Attach: "h:2"},
@@ -117,35 +121,11 @@ func (h hurried) NewTimer(d time.Duration) clock.Timer {
 	return h.Clock.NewTimer(d)
 }
 
-// buffer is a log that is read while it is written, and closes said once awaited is in it.
-type buffer struct {
-	mu      sync.Mutex
-	b       bytes.Buffer
-	awaited string
-	said    chan struct{}
-}
-
-func (b *buffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.awaited != "" && bytes.Contains(p, []byte(b.awaited)) {
-		b.awaited = ""
-		close(b.said)
-	}
-	return b.b.Write(p)
-}
-
-func (b *buffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.String()
-}
-
 // ask makes a GET request of the site's API, whose token is where it is without a TokenFile, and is for before the site is ready
 // too.
 func ask(t *testing.T, cfg Config, path string, into any) {
 	t.Helper()
-	r := Ready{API: cfg.Listen, TokenFile: filepath.Join(cfg.Fleet.Dir, "token")}
+	r := Ready{Ready: endpoint.Ready{API: cfg.Listen, TokenFile: filepath.Join(cfg.Fleet.Dir, "token")}}
 	if code, b, err := request(t.Context(), r, "GET", path, ""); err != nil || json.Unmarshal(b, into) != nil {
 		t.Fatalf("%s answered %d %q, %v", path, code, b, err)
 	}
@@ -159,12 +139,13 @@ type trust struct {
 
 // A node that refuses its token is told as that, and joins by itself once the file has the right one.
 func TestATokenIsPutRight(t *testing.T) {
+	t.Parallel()
 	const first, second = "the-first-token-of-it", "the-second-token-of-it"
 	n := serveNode(t, fake.Config{})
 	cfg := attaching(t, n)
 	var right atomic.Value
 	right.Store(first)
-	guarded := filepath.Join(shortDir(t), "guarded")
+	guarded := filepath.Join(isolate.SocketDir(t), "guarded")
 	l, err := net.Listen("unix", guarded)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +161,7 @@ func TestATokenIsPutRight(t *testing.T) {
 	defer srv.Close()
 	cfg.Fleet.Site.Enclosures["a"] = site.Enclosure{Kind: "k", Attach: "unix:" + guarded, BMC: site.BMC{Redfish: "h:1"}}
 	cfg.Fleet.Clock = hurried{clock.Real()}
-	logged := buffer{awaited: "the attached nodes' tokens stay as they were", said: make(chan struct{})}
+	var logged await.Output
 	cfg.Log = slog.New(slog.NewTextHandler(&logged, nil))
 
 	ctx, stop := context.WithCancel(t.Context())
@@ -220,7 +201,7 @@ func TestATokenIsPutRight(t *testing.T) {
 		until(events.Lost, reconcile.TokenRefused)
 		is(reconcile.TokenRefused, reconcile.TokenRefused)
 		os.WriteFile(cfg.AttachTokens, []byte("a: short\n"), 0o600)
-		<-logged.said
+		logged.Await(t, "the attached nodes' tokens stay as they were")
 		os.WriteFile(cfg.AttachTokens, []byte(first+"\n"), 0o600)
 		until(events.Back, "")
 		is(reconcile.Joined)
@@ -253,6 +234,7 @@ func TestATokenIsPutRight(t *testing.T) {
 
 // Until a site that begins as a snapshot is that, its API says so.
 func TestASiteIsNotYetItsSnapshot(t *testing.T) {
+	t.Parallel()
 	n := serveNode(t, fake.Config{})
 	cfg := attaching(t, n)
 	saved := filepath.Join(filepath.Dir(cfg.AttachTokens), "saved")
@@ -298,6 +280,7 @@ func TestASiteIsNotYetItsSnapshot(t *testing.T) {
 
 // The accounts are of the nodes that parliament starts. A site without any takes a snapshot of when it was given some.
 func TestAccountsThatNoNodeWasGiven(t *testing.T) {
+	t.Parallel()
 	cfg := attaching(t, serveNode(t, fake.Config{}))
 	dir := filepath.Dir(cfg.AttachTokens)
 	accounts, saved := filepath.Join(dir, "accounts"), filepath.Join(dir, "saved")

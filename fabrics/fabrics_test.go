@@ -22,7 +22,9 @@ import (
 
 	"github.com/sineferro/flightpath/fabric"
 	"github.com/sineferro/flightpath/network"
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -74,11 +76,7 @@ type lab struct {
 // is its directory.
 func newLab(t *testing.T, config string) *lab {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "fab") // a socket's path has little room
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := isolate.SocketDir(t)
 	l := &lab{T: t, dir: dir, base: clock.Real(), log: events.New(1000), changed: make(chan struct{}), bmcs: map[string]BMC{},
 		time: &siteTime{Driven: clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))}}
 	l.cables = reconcile.Cables{Enclosures: map[string]reconcile.Powered{}, Links: []facts.LinkState{
@@ -193,12 +191,13 @@ func (l *lab) until(after uint64, kind, key, value string) uint64 {
 	ctx, cancel := context.WithTimeout(l.Context(), patience)
 	defer cancel()
 	for {
-		evs, next, _ := l.log.After(after, 1)
+		is := l.log.After(after, 1)
+		evs, next := is.Events, is.Next
 		if len(evs) == 1 && evs[0].Kind == kind && evs[0].Key == key && (value == "" || evs[0].Value == value) {
 			return next
 		}
-		if after = next; len(evs) == 0 && l.log.Wait(ctx, after) != nil {
-			all, _, _ := l.log.After(0, 1000)
+		if after = next; len(evs) == 0 && len(l.log.Follow(ctx, after, 1).Events) == 0 {
+			all := l.log.After(0, 1000).Events
 			l.Fatalf("there was no %s %s %s among %+v", kind, key, value, all)
 		}
 	}
@@ -310,7 +309,7 @@ func TestFramesGoAsTheSiteIs(t *testing.T) {
 		l.must(l.act("switch-stop", "leaf-1", false))
 	}
 	l.reach(one, two, true)
-	evs, _, _ := l.log.After(seq, 100)
+	evs := l.log.After(seq, 100).Events
 	want := []events.Event{{Kind: events.NetworkFault, Key: "lan/switch-stop/leaf-1", Value: "on", ActID: 7},
 		{Kind: events.NetworkFault, Key: "lan/switch-stop/leaf-1", Value: "off", ActID: 7}}
 	for i := range evs {
@@ -326,7 +325,7 @@ func TestFramesGoAsTheSiteIs(t *testing.T) {
 	since := l.log.Last()
 	l.power("leaf-1", false) // ends it, by no act
 	l.until(since, events.NetworkFault, "lan/switch-stop/leaf-1", "off")
-	evs, _, _ = l.log.After(l.log.Last()-1, 1)
+	evs = l.log.After(l.log.Last()-1, 1).Events
 	if evs[0].ActID != 0 || evs[0].Value != "off" {
 		t.Errorf("the last event is %+v", evs[0])
 	}
@@ -355,7 +354,7 @@ func TestANetworkFailsAlone(t *testing.T) {
 	if s := l.Status()["tapped"]; s.Phase != Failed || s.Reason != "not-started" || s.Error == "" || s.Failures != 1 {
 		t.Errorf("without its taps it is %+v", s)
 	}
-	if evs, _, _ := l.log.After(0, 1000); slices.ContainsFunc(evs, func(e events.Event) bool { return e.Value == Failed }) {
+	if evs := l.log.After(0, 1000).Events; slices.ContainsFunc(evs, func(e events.Event) bool { return e.Value == Failed }) {
 		t.Errorf("a failure is told of twice: %+v", evs)
 	}
 	l.until(0, events.Network, "lan", Up)
@@ -375,7 +374,7 @@ func TestANetworkFailsAlone(t *testing.T) {
 				failed = name
 			}
 		}
-		if failed == "" && l.log.Wait(ctx, next) != nil {
+		if failed == "" && len(l.log.Follow(ctx, next, 1).Events) == 0 {
 			t.Fatal("no network failed")
 		}
 		next = l.log.Last()
@@ -408,11 +407,7 @@ func TestAFailureIsToldOnce(t *testing.T) {
 			if s.Failures == again+2 {
 				break
 			}
-			select {
-			case <-changed:
-			case <-time.After(patience):
-				t.Fatalf("it is not started again: %+v", s)
-			}
+			await.Within(t, changed, "another start")
 		}
 	}
 	if s := l.Status()["tapped"]; s.Phase != Failed || s.Reason != "not-started" || s.Error == "" {
@@ -426,7 +421,7 @@ func TestAFailureIsToldOnce(t *testing.T) {
 			t.Errorf("a restart of %s: %v, want %v", want.name, err, want.err)
 		}
 	}
-	if evs, _, _ := l.log.After(seq, 100); len(evs) > 0 {
+	if evs := l.log.After(seq, 100).Events; len(evs) > 0 {
 		t.Errorf("it is told of again: %+v", evs)
 	}
 }
@@ -444,7 +439,7 @@ func TestTroubleIsTold(t *testing.T) {
 	defer taken.Close()
 	plug(true)
 	seq = l.until(seq, events.NetworkTrouble, "lan", "on")
-	if evs, _, _ := l.log.After(seq-1, 1); !strings.Contains(evs[0].Error, "another process has the socket") ||
+	if evs := l.log.After(seq-1, 1).Events; !strings.Contains(evs[0].Error, "another process has the socket") ||
 		l.Status()["lan"].Trouble != evs[0].Error {
 		t.Errorf("it is told of as %+v, and is %+v", evs[0], l.Status()["lan"])
 	}
@@ -680,7 +675,7 @@ func TestEveryPhaseIsLogged(t *testing.T) {
 	l.must(i.act(t.Context()))
 	n.look(i, 0)
 	i.acted()
-	evs, _, _ := l.log.After(0, 10)
+	evs := l.log.After(0, 10).Events
 	if len(evs) != 2 || evs[0].Value != Starting || evs[1].Value != Up || !evs[0].At.Equal(first) ||
 		!evs[1].At.Equal(first.Add(time.Second)) {
 		t.Errorf("logged were %+v", evs)
@@ -705,11 +700,7 @@ func TestARestoreEndsTheWaitOfTheOneBefore(t *testing.T) {
 		runtime.Gosched()
 	}
 	n.Refail(t.Context(), nil)
-	select {
-	case <-first:
-	case <-time.After(20 * time.Second):
-		t.Error("the restore before it waits on")
-	}
+	await.Within(t, first, "the restore before it")
 }
 
 // A fault that a network cannot have is given up after a while, and those beside it are made.

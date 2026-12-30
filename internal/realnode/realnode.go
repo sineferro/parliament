@@ -52,6 +52,14 @@ func Need(t testing.TB) (tyto, roost string) {
 	return tyto, roost
 }
 
+// Program writes a program that a test then runs. No process starts meanwhile, as that would have the open file for a moment, in
+// which the system refuses to run the program as busy.
+func Program(path, text string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, []byte(text), 0o700) //nolint:gosec // it is run
+}
+
 const (
 	token = "token-of-a-real-node"
 	most  = 30 * time.Second // the most that a node may take to start, and to end

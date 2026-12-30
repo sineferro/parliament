@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"path"
 	"slices"
@@ -15,9 +14,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/clock/duration"
+	"github.com/sineferro/libhootl/files/bounded"
+
 	"github.com/sineferro/parliament/fleet"
-	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
 )
@@ -70,16 +72,16 @@ func (s *server) clocks(ctx context.Context) clocks {
 
 // attached reads the clocks through the node, as its BMC may be out of reach from here, or not be known.
 func (s *server) attached(ctx context.Context, enclosure string) (all []shown) {
-	ctx, cancel := timeout.With(ctx, s.Clock, clockLimit)
+	ctx, cancel := clock.WithTimeout(ctx, s.Clock, clockLimit)
 	defer cancel()
 	asked := s.Timing.Now()
-	clocks, err := s.BMCClocks(ctx, enclosure, !mayDoEverything(ctx))
+	clocks, err := s.BMCClocks(ctx, enclosure, !operator.MayDoEverything(ctx))
 	now := asked.Add(s.Timing.Now().Sub(asked) / 2)
 	var refusal *nodeapi.Refusal
 	switch {
 	case errors.Is(err, nodeapi.ErrNoReadToken):
 		return []shown{{Enclosure: enclosure, Reason: reconcile.NoReadToken}}
-	case !mayDoEverything(ctx) && errors.Is(err, nodeapi.ErrToken):
+	case !operator.MayDoEverything(ctx) && errors.Is(err, nodeapi.ErrToken):
 		return []shown{{Enclosure: enclosure, Reason: reconcile.ReadTokenRefused}}
 	case err != nil && !errors.As(err, &refusal):
 		return []shown{{Enclosure: enclosure, Reason: noAnswer}}
@@ -102,9 +104,9 @@ func (s *server) attached(ctx context.Context, enclosure string) (all []shown) {
 // silent is a BMC that parliament cannot reach. Its node knows whether it is out, and has a time of its own to say so, as the
 // BMC may have taken up all that it had.
 func (s *server) silent(ctx context.Context, enclosure string) shown {
-	ctx, cancel := timeout.With(ctx, s.Clock, clockLimit)
+	ctx, cancel := clock.WithTimeout(ctx, s.Clock, clockLimit)
 	defer cancel()
-	clocks, err := s.BMCClocks(ctx, enclosure, !mayDoEverything(ctx))
+	clocks, err := s.BMCClocks(ctx, enclosure, !operator.MayDoEverything(ctx))
 	if err == nil && slices.ContainsFunc(clocks, func(c nodeapi.ControllerClock) bool {
 		return c.Controller == nodeapi.BMC && c.Reason == absent
 	}) {
@@ -114,12 +116,12 @@ func (s *server) silent(ctx context.Context, enclosure string) shown {
 }
 
 func showing(enclosure, controller string, shows, now time.Time) shown {
-	ahead := duration.Duration(shows.Sub(now).Round(time.Millisecond))
+	ahead := duration.Of(shows.Sub(now).Round(time.Millisecond))
 	return shown{Enclosure: enclosure, Controller: controller, Now: shows.Format(time.RFC3339Nano), Ahead: &ahead}
 }
 
 func (s *server) controllers(whole context.Context, r fleet.Record) (all []shown) {
-	ctx, cancel := timeout.With(whole, s.Clock, clockLimit)
+	ctx, cancel := clock.WithTimeout(whole, s.Clock, clockLimit)
 	defer cancel()
 	transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // a BMC signs its own
 	defer transport.CloseIdleConnections()
@@ -183,11 +185,11 @@ func get(ctx context.Context, c *http.Client, b fleet.BMC, id string, into any) 
 		return noAnswer
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
+	body, err := bounded.Read(res.Body, maxAnswer)
 	switch {
-	case err != nil:
+	case err != nil && !errors.Is(err, bounded.ErrTooLong):
 		return noAnswer
-	case res.StatusCode != http.StatusOK || json.Unmarshal(body, into) != nil:
+	case err != nil || res.StatusCode != http.StatusOK || json.Unmarshal(body, into) != nil:
 		return noClock
 	}
 	return ""

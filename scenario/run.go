@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/internal/each"
@@ -251,7 +251,7 @@ type shared struct {
 func (a shared) do(ctx context.Context, r *run) error {
 	when := map[string]any{}
 	if a.after > 0 {
-		when["after"] = duration.Duration(a.after)
+		when["after"] = duration.Of(a.after)
 	}
 	// Several acts are one instant only if they name it.
 	if len(a.names) > 1 && a.refused == "" {

@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/files/wholefile"
+
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"
 )
@@ -144,7 +146,8 @@ func TestKeptFileDamaged(t *testing.T) {
 		}
 	}
 
-	os.WriteFile(path+".new", append(whole, whole...), 0o600)
+	left := filepath.Join(filepath.Dir(path), wholefile.Temp(filepath.Base(path)))
+	os.WriteFile(left, append(whole, whole...), 0o600)
 	is("beside what a kill left", whole, nil)
 	if err := WriteKept(path, Kept{Of: ours, Kept: aKept()}); err != nil {
 		t.Errorf("over what a kill left it gives %v", err)
@@ -152,7 +155,7 @@ func TestKeptFileDamaged(t *testing.T) {
 	if b, err := os.ReadFile(path); err != nil || string(b) != string(whole) {
 		t.Errorf("over what a kill left it wrote %q, %v", b, err)
 	}
-	if _, err := os.Stat(path + ".new"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(left); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("what a kill left is still there: %v", err)
 	}
 	os.Remove(path)

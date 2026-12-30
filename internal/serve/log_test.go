@@ -11,6 +11,7 @@ import (
 
 // Each feed that has a source of its own goes off and on by itself.
 func TestLogHasRoomForEachFeed(t *testing.T) {
+	t.Parallel()
 	const n = 5000
 	of := func(by map[string]string) int {
 		s := &site.Site{Enclosures: map[string]site.Enclosure{}}

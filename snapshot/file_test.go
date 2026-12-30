@@ -16,7 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -32,9 +32,10 @@ func sample() *Snapshot {
 		Site: reconcile.Saved{
 			Facts: facts.Saved{Acts: []facts.Act{cable(true), {Link: &facts.LinkAct{Link: "a/nv0", Loss: &half}}},
 				Plugs: []facts.Plug{{Link: "a/nv0", In: "b/nv1", Moves: 1}}, Gone: map[string]facts.Reading{"s": {}, "t": nil}},
-			Waiting: []reconcile.Left{{ID: 3, In: duration.Duration(1500 * time.Millisecond), Act: bus(true)},
-				{ID: 4, In: 2, Act: facts.Act{Plugged: &facts.PluggedAct{Links: []string{"a/nv0"}}}},
-				{ID: 5, In: 2, Operator: &reconcile.Operator{Enclosures: []string{"a"}, Act: "x", Body: []byte(`{"y":1}`)}}},
+			Waiting: []reconcile.Left{{ID: 3, In: duration.Of(1500 * time.Millisecond), Act: bus(true)},
+				{ID: 4, In: duration.Of(2), Act: facts.Act{Plugged: &facts.PluggedAct{Links: []string{"a/nv0"}}}},
+				{ID: 5, In: duration.Of(2), Operator: &reconcile.Operator{Enclosures: []string{"a"}, Act: "x",
+					Body: []byte(`{"y":1}`)}}},
 			Refused: map[string][]string{"a": {"k"}}}}
 }
 
@@ -88,6 +89,28 @@ func TestFile(t *testing.T) {
 	}
 	if _, err := Read(path, ours, demo()); !reflect.DeepEqual(err, &Error{Reason: NotSnapshot}) {
 		t.Errorf("one that is too large: %v", err)
+	}
+}
+
+// A file that is told of as not made is not there, as where the directory cannot be read to have its name outlast the computer.
+func TestWriteInADirectoryThatCannotBeRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "file")
+	err := Write(path, func() (*Snapshot, error) { return &Snapshot{}, nil })
+	if _, is := os.Stat(path); err == nil || !os.IsNotExist(is) {
+		t.Errorf("it gives %v, and the file is there: %v", err, is)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Errorf("there are %v, %v", left, err)
 	}
 }
 
@@ -151,7 +174,7 @@ func TestWrongFile(t *testing.T) {
 			l.Operator = &reconcile.Operator{Enclosures: []string{"a"}, Act: "x", Body: []byte("{}")}
 		}), OtherVersion},
 		"an act without an id":   {wait(func(l *reconcile.Left) { l.ID = 0 }), OtherVersion},
-		"an act that is overdue": {wait(func(l *reconcile.Left) { l.In = -1 }), OtherVersion},
+		"an act that is overdue": {wait(func(l *reconcile.Left) { l.In = duration.Of(-1) }), OtherVersion},
 		"two acts of one id": {of(func(s *Snapshot) {
 			s.Site.Waiting = append(s.Site.Waiting, s.Site.Waiting[0])
 		}), OtherVersion},

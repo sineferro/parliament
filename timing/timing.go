@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/internal/each"
@@ -92,11 +92,16 @@ type member struct {
 	history
 }
 
-// found is how a run of a node was before it joined, for as long as nothing else is its enclosure's.
+// Found is the scale that a run of a node was at before it joined.
+type Found struct {
+	Seed  string  `json:"seed"`
+	Scale float64 `json:"scale"`
+}
+
+// found is a Found for as long as nothing else is its enclosure's. api is nil until the node joins.
 type found struct {
-	api   nodeapi.Node
-	seed  string
-	scale float64
+	Found
+	api nodeapi.Node
 }
 
 // New is a site without nodes, whose time starts at start, or at the base clock's now for a zero one, and goes at scale. tell
@@ -218,21 +223,47 @@ func (t *Timing) Leave(enclosure string) {
 	delete(t.members, enclosure)
 }
 
+// Found is, by enclosure, the scales that GiveBack has yet to set.
+func (t *Timing) Found() map[string]Found {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	all := map[string]Found{}
+	for name, f := range t.found {
+		all[name] = f.Found
+	}
+	return all
+}
+
+// Remember has GiveBack go by what the Found of an earlier Timing gave, for a node that is still in the same run when it joins.
+func (t *Timing) Remember(all map[string]Found) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for name, f := range all {
+		t.found[name] = found{Found: f}
+	}
+}
+
 // GiveBack sets the node that joined last for an enclosure to the scale at which it was found then, whether or not it left. It is
 // for a node that goes on without the site, once nothing else is under way for it.
 func (t *Timing) GiveBack(ctx context.Context, enclosure string) error {
 	t.mu.Lock()
-	f, ok := t.found[enclosure]
+	f := t.found[enclosure]
 	t.mu.Unlock()
-	if !ok {
+	if f.api == nil {
 		return nil
 	}
 	m := &member{api: f.api}
 	c, err := nodeapi.Ask(ctx, t.base, patience, t.node(m).Clock)
-	if err != nil || c.Scale == f.scale {
+	if err == nil && c.Scale != f.Scale {
+		err = t.do(ctx, m, ScaleAct(f.Scale))
+	}
+	if err != nil {
 		return err
 	}
-	return t.do(ctx, m, ScaleAct(f.scale))
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.found, enclosure) // it may be changed from now on, and is that when it joins again
+	return nil
 }
 
 // Check reads a node's clock afresh. A node at another scale than the site's is put right, and unless it missed a change of
@@ -395,9 +426,11 @@ func (t *Timing) settle(ctx context.Context, m *member) error {
 		// What the new run did up to now, it did at the scale that it is found at.
 		m.seed, m.given, m.kept, m.history = st.Seed, []float64{r.scale}, nil, history{}
 		m.saw(r)
-		if t.found[m.enclosure].seed != st.Seed {
-			t.found[m.enclosure] = found{m.api, st.Seed, r.scale}
+		f := t.found[m.enclosure]
+		if f.api = m.api; f.Seed != st.Seed {
+			f.Found = Found{st.Seed, r.scale}
 		}
+		t.found[m.enclosure] = f
 	}
 	foreign := !slices.Contains(m.given, r.scale)
 	t.mu.Unlock()
@@ -405,6 +438,11 @@ func (t *Timing) settle(ctx context.Context, m *member) error {
 		t.told(m, events.ForeignScale, "", r.scale)
 	}
 	if r.scale != scale {
+		t.mu.Lock()
+		if !slices.Contains(m.given, scale) { // before it is told, as its answer may be lost
+			m.given = append(m.given, scale)
+		}
+		t.mu.Unlock()
 		if err := t.do(ctx, m, ScaleAct(scale)); err != nil {
 			return err
 		}

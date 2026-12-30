@@ -6,7 +6,7 @@ package events
 import (
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 )
 
 // Event is one thing that happened. At is site time, which may be off by Within to either side, which the Log rounds up.

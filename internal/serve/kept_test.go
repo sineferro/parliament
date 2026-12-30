@@ -7,16 +7,17 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
-	"github.com/sineferro/flightpath/program"
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/nodeapi/fake"
@@ -28,6 +29,7 @@ import (
 // TestRunsThatEndAnywhere has a run that goes on find the networks of the run that the file is of, wherever a run that began anew
 // after that was killed. A run is in the file by its name as a doubt, and in its networks by a file of its name.
 func TestRunsThatEndAnywhere(t *testing.T) {
+	t.Parallel()
 	var dir string
 	must := func(err error) {
 		t.Helper()
@@ -204,6 +206,7 @@ func TestRunsLeaveWhatIsKept(t *testing.T) {
 
 // Nothing is read or written in a directory that another has, or that others can write in.
 func TestNothingBeforeTheClaim(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		mode fs.FileMode
 		held bool
@@ -218,9 +221,7 @@ func TestNothingBeforeTheClaim(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			there := 1
 			if c.held {
-				there++ // the other's lock
 				dir, err := fleet.Claim(t.Context(), clock.Real(), cfg.Fleet.Dir)
 				if err != nil {
 					t.Fatal(err)
@@ -233,15 +234,45 @@ func TestNothingBeforeTheClaim(t *testing.T) {
 			if _, err := os.Lstat(elsewhere); err == nil {
 				t.Error("it wrote a token to where a link led")
 			}
-			if in, err := os.ReadDir(cfg.Fleet.Dir); err != nil || len(in) != there {
+			if in, err := os.ReadDir(cfg.Fleet.Dir); err != nil || len(in) != 1 {
 				t.Errorf("it left %v, %v", in, err)
 			}
 		})
 	}
 }
 
+// An act that waited may have a password in its body, which goes to whoever may read the event and into no log.
+func TestTheLogHasNoBodyOfAnActThatWaited(t *testing.T) {
+	t.Parallel()
+	cfg := attaching(t, serveNode(t, fake.Config{}))
+	cfg.Keep = true
+	drive(t, cfg).stop()
+	file := filepath.Join(cfg.Fleet.Dir, "kept")
+	k, err := snapshot.ReadKept(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.Waiting = []reconcile.Waiting{{ID: 7, At: time.Date(2026, 11, 21, 13, 0, 0, 0, time.UTC), Operator: &reconcile.Operator{
+		Enclosures: []string{"a"}, Act: "machine-console-write", Body: []byte(`{"text":"an-invented-password"}`)}}}
+	if err := snapshot.WriteKept(file, *k); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	cfg.Log = slog.New(slog.NewTextHandler(&log, nil))
+	d := drive(t, cfg)
+	told := slices.ContainsFunc(d.after(0).Changes, func(e told) bool {
+		return e.Kind == "dropped" && strings.Contains(e.Value, "an-invented-password")
+	})
+	d.stop()
+	if text := log.String(); !told || strings.Contains(text, "password") ||
+		!strings.Contains(text, "id=7 act=operator-machine-console-write due=2026-11-21T13:00:00.000Z") {
+		t.Errorf("the event has the body: %v, and the log is\n%s", told, text)
+	}
+}
+
 // The next run may read what is kept once this one lets the directory go, so that is the last thing it does.
 func TestTheDirectoryIsLetGoLast(t *testing.T) {
+	t.Parallel()
 	n := serveNode(t, fake.Config{})
 	cfg := attaching(t, n)
 	cfg.Keep = true
@@ -263,13 +294,14 @@ func TestTheDirectoryIsLetGoLast(t *testing.T) {
 
 // A run whose last state could not be kept says so by its end.
 func TestALastStateThatIsNotKept(t *testing.T) {
+	t.Parallel()
 	cfg := attaching(t, serveNode(t, fake.Config{}))
 	cfg.Keep = true
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	err := Run(ctx, cfg, func(Ready) {
-		for os.Mkdir(filepath.Join(cfg.Fleet.Dir, "kept.new"), 0o700) != nil { // a save has a file of the name for a moment
-			runtime.Gosched()
+		file := filepath.Join(cfg.Fleet.Dir, "kept")
+		for os.Remove(file); os.Mkdir(file, 0o700) != nil; os.Remove(file) { // a save may come between the two
 		}
 		stop()
 	})

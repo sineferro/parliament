@@ -40,7 +40,6 @@ func WriteOut(text []byte, platforms func(*Site) error, change func(name string,
 		return nil, err
 	}
 	top.Content = append(top.Content, &key, &value)
-	anchor(top, map[*yaml.Node]bool{})
 	out, err := yaml.Marshal(&file)
 	if err != nil {
 		return nil, err
@@ -82,37 +81,9 @@ func member(m *yaml.Node, key string) int {
 	return -1
 }
 
-// drop takes a key out of a map, and out of what that takes in by a merge.
+// drop takes a key out of a map.
 func drop(m *yaml.Node, key string) {
-	switch m.Kind {
-	case yaml.AliasNode:
-		drop(m.Alias, key)
-	case yaml.SequenceNode:
-		for _, one := range m.Content {
-			drop(one, key)
-		}
-	case yaml.MappingNode:
-		if i := member(m, key); i >= 0 {
-			m.Content = slices.Delete(m.Content, i, i+2)
-		}
-		if i := member(m, "<<"); i >= 0 {
-			drop(m.Content[i+1], key)
-		}
-	}
-}
-
-// anchor has the first alias of what is gone from the file be that itself, with its anchor for the aliases after it. there is
-// what the file has up to n.
-func anchor(n *yaml.Node, there map[*yaml.Node]bool) {
-	if n.Kind == yaml.AliasNode {
-		if there[n.Alias] {
-			return
-		}
-		there[n.Alias] = true
-		*n = *n.Alias
-	}
-	there[n] = true
-	for _, one := range n.Content {
-		anchor(one, there)
+	if i := member(m, key); i >= 0 {
+		m.Content = slices.Delete(m.Content, i, i+2)
 	}
 }

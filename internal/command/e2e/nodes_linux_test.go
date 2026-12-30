@@ -5,6 +5,7 @@ package e2e
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/internal/realnode"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
@@ -42,6 +43,7 @@ type shown struct {
 
 // A site of real nodes, served by the command itself and run by its operator.
 func TestRealNodes(t *testing.T) {
+	t.Parallel()
 	realnode.Need(t)
 	run := runDir(t)
 	o, stop := launch(t, run, realSite)
@@ -72,7 +74,7 @@ func TestRealNodes(t *testing.T) {
 	if first() != "" || clocks[0].Controller != "1" {
 		t.Errorf("c-1 shows %+v", clocks[0])
 	}
-	if clocks[0].Ahead > duration.Duration(-24*time.Hour) {
+	if clocks[0].Ahead.Duration > -24*time.Hour {
 		t.Errorf("c-1 goes by the wall and is ahead %v of a site in 2030", clocks[0].Ahead)
 	}
 	if status := o.call("POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`, nil); status != 200 {
@@ -180,8 +182,33 @@ func attached(t *testing.T, run string, more ...string) (text, tokens, operator 
 
 const attachedToken = "a-token-of-the-node"
 
+// Where an operator has a node that hangs replaced, and the new one does not start, it is tried for as one that ended by itself.
+func TestRestartAfterAReplacementThatFailed(t *testing.T) {
+	t.Parallel()
+	realnode.Need(t)
+	run := runDir(t)
+	o, stop := launch(t, run, realSite, "--restart")
+	syscall.Kill(pidOf(t, run, "n-1"), syscall.SIGSTOP)
+	o.until(event{Kind: "lost", Enclosure: "n-1"})
+	log := filepath.Join(run, "n-1.log")
+	if err := errors.Join(os.Remove(log), os.Mkdir(log, 0o700)); err != nil { // so that none starts
+		t.Fatal(err)
+	}
+	if status := o.call("POST", "/v0/enclosures/start", `{"enclosure": "n-1"}`, nil); status != 502 {
+		t.Errorf("a start that fails answered %d", status)
+	}
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	o.until(event{Kind: "back", Enclosure: "n-1", Value: "new-run", Source: source{2}})
+	if err := stop(); err != nil {
+		t.Errorf("it ended with %v", err)
+	}
+}
+
 // A node that parliament started comes back by itself where that is asked for, and one that it did not start outlives it.
 func TestRestartAndAttach(t *testing.T) {
+	t.Parallel()
 	realnode.Need(t)
 	run := runDir(t)
 	text, tokens, operator, node := attached(t, run)
@@ -241,6 +268,7 @@ func TestRestartAndAttach(t *testing.T) {
 
 // A node with a seed of its own has the same one after it was started again, and has lost its state all the same.
 func TestAttachedNodeWithASeed(t *testing.T) {
+	t.Parallel()
 	realnode.Need(t)
 	run := runDir(t)
 	seed := []string{"--seed", "0a1b2c3d"}
@@ -266,6 +294,7 @@ func TestAttachedNodeWithASeed(t *testing.T) {
 
 // The nodes that parliament started end when it is killed, and the next run in the directory begins with new ones.
 func TestNodesEndWithAKilledParliament(t *testing.T) {
+	t.Parallel()
 	realnode.Need(t)
 	run := runDir(t)
 	names := []string{"n-1", "n-2", "n-3", "c-1"}
@@ -288,6 +317,7 @@ func TestNodesEndWithAKilledParliament(t *testing.T) {
 
 // What a site was is still so after parliament was killed, and what a node lost with its run is told until somebody accepts it.
 func TestNothingIsLostInSilence(t *testing.T) {
+	t.Parallel()
 	run := runDir(t)
 	text, tokens := cardSite, filepath.Join(filepath.Dir(run), "tokens")
 	os.WriteFile(tokens, []byte("n-1: "+attachedToken+"\nn-2: "+attachedToken+"\nn-3: "+attachedToken+"\n"), 0o600)

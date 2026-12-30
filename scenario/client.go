@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -17,11 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/files/bounded"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/nodeapi"
 )
 
@@ -83,7 +82,7 @@ func (c *client) status(ctx context.Context) (status, error) {
 	if json.Unmarshal(body, &w) != nil || w.Now == nil || w.Scale == nil || w.Lead == nil || w.Valid == nil {
 		return status{}, noAnswerTo("status")
 	}
-	s := status{now: *w.Now, scale: *w.Scale, lead: time.Duration(*w.Lead), links: w.Facts.Links, valid: *w.Valid,
+	s := status{now: *w.Now, scale: *w.Scale, lead: w.Lead.Duration, links: w.Facts.Links, valid: *w.Valid,
 		why: string(w.Why)}
 	return s, json.Unmarshal(body, &s.all)
 }
@@ -183,7 +182,7 @@ func reasonOf(err error) string {
 // most bytes. The status is there where an answer began.
 func send(ctx context.Context, c *http.Client, base clock.Clock, limit time.Duration, most int, method, url string,
 	header http.Header, body []byte) (status int, got []byte, err error) {
-	ctx, cancel := timeout.With(ctx, base, limit)
+	ctx, cancel := clock.WithTimeout(ctx, base, limit)
 	defer cancel()
 	defer func() {
 		if err != nil && ctx.Err() != nil {
@@ -203,8 +202,8 @@ func send(ctx context.Context, c *http.Client, base clock.Clock, limit time.Dura
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	got, err = io.ReadAll(io.LimitReader(resp.Body, int64(most)+1))
-	if err == nil && len(got) > most {
+	got, err = bounded.Read(resp.Body, int64(most))
+	if errors.Is(err, bounded.ErrTooLong) {
 		err = ErrTooBig
 	}
 	return resp.StatusCode, got, err

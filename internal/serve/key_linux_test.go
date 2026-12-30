@@ -11,12 +11,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/libhootl/files/secret"
+
+	"github.com/sineferro/parliament/internal/realnode"
 )
 
 // TestKeyOfALab has the script that starts a lab's site give it a key that it takes, whoever owns the one that is mounted and
 // whatever its mode is. A closed one of root's is given as it is mounted, where Kubernetes puts a renewed one in its place. Any
 // other goes as a closed copy, with the certificate that it is of.
 func TestKeyOfALab(t *testing.T) {
+	t.Parallel()
 	script, err := os.ReadFile("../../images/bin/lab-serve")
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +44,7 @@ func TestKeyOfALab(t *testing.T) {
 				filepath.Join(copies, "parliament"): "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n" +
 					"case $1 in --cert | --key) echo \"$2\";; esac\nshift\ndone\n",
 			} {
-				if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+				if err := realnode.Program(path, text); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -66,7 +71,7 @@ func TestKeyOfALab(t *testing.T) {
 			if key != copied {
 				t.Errorf("%s is given as %s", what, key)
 			}
-			if b, err := readSecret(copied, false); err != nil || !bytes.Equal(b, []byte("the key")) {
+			if b, err := (secret.Files{}).Read(copied, 1<<10); err != nil || !bytes.Equal(b, []byte("the key")) {
 				t.Errorf("%s: the site has %q, %v", what, b, err)
 			}
 			if b, err := os.ReadFile(cert); err != nil || string(b) != "the certificate" {

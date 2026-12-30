@@ -18,9 +18,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
@@ -106,6 +106,13 @@ func (n *tool) Taken(ctx context.Context, name string) (json.RawMessage, error) 
 		return nil, err
 	}
 	return n.Node.Taken(ctx, name)
+}
+
+func (n *tool) Restorable(ctx context.Context, s json.RawMessage) error {
+	if err, fails := n.asked("restorable"); fails {
+		return err
+	}
+	return n.Node.Restorable(ctx, s)
 }
 
 func (n *tool) Restore(ctx context.Context, s json.RawMessage) error {
@@ -264,7 +271,8 @@ func press(n nodeapi.Node) {
 
 // events is what the log got since the last call, but for what changed.
 func (r *rig) events() (told []string, changed []events.Event) {
-	evs, next, _ := r.Config.Log.After(r.seen, 10000)
+	is := r.Config.Log.After(r.seen, 10000)
+	evs, next := is.Events, is.Next
 	r.seen = next
 	for _, e := range evs {
 		if e.Kind == events.Fact || e.Kind == events.Change {
@@ -343,7 +351,7 @@ func (r *rig) stands() stood {
 		s.nodes[name] = r.holds(name)
 	}
 	for _, w := range state.Waiting {
-		s.left = append(s.left, reconcile.Left{ID: w.ID, In: duration.Duration(w.At.Sub(now)), Act: w.Act})
+		s.left = append(s.left, reconcile.Left{ID: w.ID, In: duration.Of(w.At.Sub(now)), Act: w.Act})
 	}
 	return s
 }
@@ -449,7 +457,7 @@ func TestRestoreInANewRun(t *testing.T) {
 		r.must(r.SetScale(t.Context(), 0))
 		is := r.stands()
 		for i := range is.left { // it ran on between the two calls
-			if passed := was.left[i].In - is.left[i].In; passed < 0 || passed > duration.Duration(time.Second) {
+			if passed := was.left[i].In.Duration - is.left[i].In.Duration; passed < 0 || passed > time.Second {
 				t.Errorf("%v passed of what was left of act %d", passed, is.left[i].ID)
 			}
 			is.left[i].In = was.left[i].In
@@ -848,6 +856,52 @@ func TestNodesThatRefuse(t *testing.T) {
 	}
 }
 
+// All are asked before the first is changed, or else the site even stands.
+func TestANodeThatWouldRefuse(t *testing.T) {
+	for _, c := range []struct{ taken, now, says string }{
+		{"v0.16.1", "v0.17.0", "b (not-snapshot): the snapshot is of tyto v0.16.1, and the nodes run v0.17.0"},
+		{"v0.16.1", "v0.16.1", "b (not-snapshot): the snapshot is of tyto v0.16.1"},
+		{"", "v0.16.1", "b (not-snapshot)"}, // as before a file had it
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			r := start(t)
+			r.Tyto = c.taken
+			snap := r.taken()
+			r.Tyto = c.now
+			r.act(0, bus(true))
+			r.pass()
+			r.nodes["b"].fail("restorable", &nodeapi.Refusal{Status: 400, Reason: "not-snapshot"})
+			for _, n := range r.nodes {
+				n.when("clock-scale", func(int) { t.Error("a node was made to stand") })
+				n.when("restore", func(int) { t.Error("a node was given its part") })
+			}
+			err := r.Restore(t.Context(), snap)
+			r.refused("the restore", err, NotRestored, map[string]string{"b": "not-snapshot"})
+			if !strings.HasSuffix(err.Error(), c.says) {
+				t.Errorf("it says %q, want %q at the end", err, c.says)
+			}
+			equal(t, "half", r.Half(), map[string]string(nil))
+			equal(t, "a's power", r.holds("a")[fake.NodePower].Text, "ac-off")
+		})
+	}
+}
+
+// Of a node that is attached nobody knows the tyto here, and parliament's own would be a wrong answer.
+func TestAnAttachedNodeHasNoVersion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := start(t)
+		r.Tyto = "v0.16.1"
+		plan := *r.Plan // the keeper reads the other one all the while
+		plan.Enclosures = maps.Clone(plan.Enclosures)
+		b := plan.Enclosures["b"]
+		b.Attach = "tray:9443"
+		plan.Enclosures["b"], r.Plan = b, &plan
+		nodes := r.taken().Nodes
+		equal(t, "a's tyto", nodes["a"].Tyto, "v0.16.1")
+		equal(t, "b's tyto", nodes["b"].Tyto, "")
+	})
+}
+
 // In a pause a request that is answered after a delay never ends, and a node takes no snapshot under it.
 func TestRestoreBehindARequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -1108,7 +1162,7 @@ func TestRestoreEndsANode(t *testing.T) {
 				equal(t, "who was ended", r.ended, []string{"b"})
 				equal(t, "b", r.Keeper.State().Enclosures["b"].State, reconcile.Absent)
 				equal(t, "a's width", r.width("a"), "0")
-				evs, _, _ := r.Config.Log.After(0, 10000)
+				evs := r.Config.Log.After(0, 10000).Events
 				from := slices.IndexFunc(evs, func(e events.Event) bool { return e.Kind == events.Restored })
 				lost := evs[from+1]
 				equal(t, "after the restore came", []any{lost.Kind, lost.Enclosure, lost.Value, lost.Source.Incarnation},
@@ -1260,7 +1314,7 @@ func TestAReadUnderWayAsARestoreBegins(t *testing.T) {
 		time.Sleep(reconcile.DefaultPace.Every)
 		r.must(r.Restore(t.Context(), snap))
 		r.pass()
-		evs, _, _ := r.Config.Log.After(0, 10000)
+		evs := r.Config.Log.After(0, 10000).Events
 		evs = evs[slices.IndexFunc(evs, func(e events.Event) bool { return e.Kind == events.Restored }):]
 		var host []string
 		for _, e := range evs {
@@ -1316,7 +1370,7 @@ func TestTakeWithinAMove(t *testing.T) {
 		}
 		first := begin()
 		first.act(0, link("", new(0.25), nil))
-		first.act(0, link("", nil, new(duration.Duration(2*time.Millisecond))))
+		first.act(0, link("", nil, new(duration.Of(2*time.Millisecond))))
 		first.act(0, link("b/nv1", nil, nil))
 		first.pass()
 		file := filepath.Join(t.TempDir(), "s")
@@ -1332,7 +1386,7 @@ func TestTakeWithinAMove(t *testing.T) {
 			is := func(when string, up bool, ports ...string) {
 				t.Helper()
 				l := r.Keeper.State().Facts.Links[0]
-				want := facts.Cable{To: "b/nv1", Loss: 0.25, Delay: duration.Duration(2 * time.Millisecond)}
+				want := facts.Cable{To: "b/nv1", Loss: 0.25, Delay: duration.Of(2 * time.Millisecond)}
 				if l.Up != up || l.Cable != want {
 					t.Errorf("%s, %s: the link is %+v", what, when, l)
 				}

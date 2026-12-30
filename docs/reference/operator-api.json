@@ -147,6 +147,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "at": {
@@ -461,6 +462,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "controller": {
@@ -610,12 +612,12 @@
       "Due": {
         "properties": {
           "due": {
-            "description": "The instant that it is for.",
+            "description": "The instant at which it will be done.",
             "format": "date-time",
             "type": "string"
           },
           "id": {
-            "description": "The number to take it back by.",
+            "description": "The number of the act. Take it back by that.",
             "type": "integer"
           }
         },
@@ -797,6 +799,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "enclosure": {
@@ -869,6 +872,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           }
         },
@@ -1210,6 +1214,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "link": {
@@ -1248,6 +1253,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "loss": {
@@ -1675,6 +1681,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "reason": {
@@ -1876,6 +1883,10 @@
               "not-ready",
               "no-record"
             ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What is wrong, for a person. It is not always there, and its text may change.",
             "type": "string"
           },
           "enclosure": {
@@ -2240,6 +2251,7 @@
               "30s"
             ],
             "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
           "networks": {
@@ -2504,6 +2516,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -2581,6 +2610,7 @@
                 "30s"
               ],
               "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+              "patternDescription": "a length of time, such as 30s",
               "type": "string"
             }
           }
@@ -2622,6 +2652,23 @@
                 }
               }
             }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "busy"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `busy`: Too many clients wait already. Try again in a while."
           }
         },
         "summary": "What changed since",
@@ -2735,6 +2782,23 @@
               }
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -2929,6 +2993,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3080,6 +3161,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3213,6 +3311,23 @@
               }
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -3349,6 +3464,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3483,6 +3615,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3616,6 +3765,23 @@
               }
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -3752,6 +3918,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3886,6 +4069,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4012,7 +4212,7 @@
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `bad-question`: The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.\n- `too-deep`: The question has fields within fields more than 16 deep.\n- `too-much`: The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or the question has more than 1000 fields, more than 16 operations and fragments, or so many variables, spreads and lists that it would take long to check. Ask for less at once."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `bad-question`: The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.\n- `too-deep`: The question has fields within fields more than 16 deep.\n- `too-much`: The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or be of more than 8 MiB. Or the question has more than 1000 fields, more than 16 operations and fragments, or so many variables, spreads and lists that it would take long to check. Ask for less at once."
           },
           "401": {
             "description": "The token is not the API's. There is no body.",
@@ -4052,6 +4252,35 @@
               }
             },
             "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: Parliament was started with `--graphql=false`."
+          },
+          "408": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "413": {
             "content": {
@@ -4195,6 +4424,23 @@
               }
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -4352,6 +4598,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4479,6 +4742,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4590,6 +4870,147 @@
         "x-read-only-token": true
       }
     },
+    "/v0/operator/graphql": {
+      "post": {
+        "description": "Hands a question in GraphQL on to the nodes of enclosures, and gives the answer of each. The body is as for `operator/{id}`. For a token that may only read, each node is asked by [one of its own](../guides/operator.md#tokens-that-may-only-read) that may do no more, so it is the node that leaves its secrets out, and no event is left. For the other token it is an act of the nodes as any.",
+        "operationId": "operator-graphql",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "body": {
+                  "query": "{machine {state {key}}}"
+                },
+                "enclosures": [
+                  "tray-1"
+                ]
+              },
+              "schema": {
+                "$ref": "#/components/schemas/OperateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operated"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "invalid",
+                        "no-act"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `invalid`: The site has nothing of that name.\n- `no-act`: The tyto of the nodes of `enclosures` has no such act, and no node was told of it."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "half-restored",
+                        "held-by-another",
+                        "site-holds"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `site-holds`: The site does that itself, and no node was told. `enclosures` has the call to use."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-large"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 1048576 bytes."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The site is being stopped."
+          }
+        },
+        "summary": "Ask nodes a question",
+        "tags": [
+          "Acts of the nodes"
+        ],
+        "x-max-body-bytes": 1048576,
+        "x-read-only-token": true
+      }
+    },
     "/v0/operator/{id}": {
       "get": {
         "description": "Hands a read of tyto's operator API on to the node of an enclosure, and gives its answer as it is, up to 16 MiB. [Tyto's document](https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json) has the reads. What a read takes in its query goes in the query here too, beside `enclosure`. Its instants are the node's.\n\nFor a token that may only read the node is asked by [one of its own](../guides/operator.md#tokens-that-may-only-read) that may do no more, so it is the node that leaves its secrets out, and refuses what is not for such a token.",
@@ -4691,7 +5112,7 @@
         "x-read-only-token": true
       },
       "post": {
-        "description": "Hands an act of tyto's operator API on to the nodes of enclosures, and gives what became of it at each. [Tyto's document](https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json) has the acts and their bodies; whatever act the site's tyto has can be given.\n\nAll enclosures do it at one instant. An act that answers with a body is done directly instead, on all side by side. What the site holds itself is refused: see [what the site does itself](../guides/operator.md#what-the-site-does-itself).\n\nThe path ends in the operation id of the act, as the act of tyto's is the verb here. It names nothing of the site: the enclosures are in the body, as all names are. So the rule for the name of an act holds here too, and in a schedule it is `operator-machine-button` for `operator/machine-button`. Its answer is lost there.\n\nOne act is for a token that may only read too, as it changes nothing: `graphql`, a question. For such a token each node is asked by [one of its own](../guides/operator.md#tokens-that-may-only-read) that may do no more, so it is the node that leaves its secrets out, and no event is left.",
+        "description": "Hands an act of tyto's operator API on to the nodes of enclosures, and gives what became of it at each. [Tyto's document](https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json) has the acts and their bodies; whatever act the site's tyto has can be given.\n\nAll enclosures do it at one instant. An act that answers with a body is done directly instead, on all side by side. What the site holds itself is refused: see [what the site does itself](../guides/operator.md#what-the-site-does-itself).\n\nThe path ends in the operation id of the act, as the act of tyto's is the verb here. It names nothing of the site: the enclosures are in the body, as all names are. So the rule for the name of an act holds here too, and in a schedule it is `operator-machine-button` for `operator/machine-button`. Its answer is lost there.",
         "operationId": "operator-act",
         "parameters": [
           {
@@ -4778,6 +5199,23 @@
               }
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -4932,6 +5370,23 @@
             },
             "description": "Not Found, with one of these reasons:\n\n- `no-file`: There is no file of that path that parliament can read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4957,7 +5412,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or took it after the instant, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `not-restored`: A node did not stand still, or every node refused its part, so none was given or took any.\n- `other-accounts`: The snapshot is of a site with other accounts.\n- `other-name`: The snapshot is of a site with another name.\n- `other-networks`: The snapshot has a network that does not run inside, or that did not take its state.\n- `other-roost`: The snapshot is of a site with another roost.\n- `other-site`: The snapshot is of a site with another file.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC.\n- `site-stands`: The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale that it had. It goes on by a scale, or by another restore."
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or took it after the instant, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `not-restored`: A node did not stand still, or refuses its part for the reason there, and no node was changed. `detail` may have the versions of tyto.\n- `other-accounts`: The snapshot is of a site with other accounts.\n- `other-name`: The snapshot is of a site with another name.\n- `other-networks`: The snapshot has a network that does not run inside, or that did not take its state.\n- `other-roost`: The snapshot is of a site with another roost.\n- `other-site`: The snapshot is of a site with another file.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC.\n- `site-stands`: The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale that it had. It goes on by a scale, or by another restore."
           },
           "413": {
             "content": {
@@ -5132,6 +5587,23 @@
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -5261,6 +5733,23 @@
               }
             },
             "description": "Forbidden, with one of these reasons:\n\n- `read-only`: The token may only read, and this call is not for such a one. Its body was not read."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {
@@ -5426,6 +5915,23 @@
               }
             },
             "description": "Not Found, with one of these reasons:\n\n- `no-file`: No file can be made there, as in a directory that is not there. No node was asked."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "too-late"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Timeout, with one of these reasons:\n\n- `too-late`: The body did not come within 30 seconds."
           },
           "409": {
             "content": {

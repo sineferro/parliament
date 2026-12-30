@@ -46,7 +46,7 @@ In answers a word has one meaning wherever it is:
 | What hangs on what, along any way through it | `graphql`: a question in GraphQL, which only reads. tyto answers for its one machine, parliament for the site. The number of its moment is in `extensions` |
 | What the BMCs' clocks show | `controller/clocks`. tyto gives a list. parliament gives `clocks`, each with its `enclosure` and how far it is `ahead`, beside its `now` |
 | Can this be trusted | `status`: `runValidity` in tyto, and else `valid`, `why` and `standIns`, with `accept` |
-| What changed since | `changes?after=`, answered with `changes`, `seq` and `whole`. In tyto it is `machine/changes` |
+| What changed since | `changes?after=`, answered with `changes`, `seq` and `whole`. In tyto it is `machine/changes`, with `more` |
 | Do this | The act by itself: now |
 | Do this at an instant | `schedule/add` with `act`, `body` and `at` or `after`. `schedule` and `schedule/clear` |
 | Save and restore | `snapshot`, `restore` |
@@ -89,9 +89,10 @@ the `run`. In tyto the numbers begin anew with each `life` of the machine too.
 
 *They differ:* parliament's changes are in the order in which it learnt of them, so `at` may go back, but never for one fact.
 For a number past the last, both say `whole: false`, and `seq` is the last number in parliament and the one that was sent in
-tyto. tyto takes `after` alone, answers at once and gives all that it has. parliament and flightpath take two more: `max`, how
-many to give, which is 1000 where it is left out and 10000 at most, and `wait`, how long to wait for a change if there is none,
-up to `1m`. So ask again until an answer has none.
+tyto. tyto takes `after` alone and answers at once, with as many whole instants as 4096 changes have room for. Its `more` says
+that there are later ones, and `whole` is false too where the next instant alone has more than that. parliament and flightpath
+take two more: `max`, how many to give, which is 1000 where it is left out and 10000 at most, and `wait`, how long to wait for a
+change if there is none, up to `1m`. So ask those two again until an answer has none.
 
 ## Do this at an instant
 
@@ -104,8 +105,8 @@ has one of three ends:
 | Refused | A status in the 400s, or a word where it is told later | Nothing changed |
 | Unknown | No answer, a status in the 500s, or `no-answer` or `missed` | It may have been done. Read the state |
 
-The word of a refusal is fixed and never quotes what was sent. The same mistake has the same word and the same status at every
-layer:
+The word of a refusal is fixed and never quotes what was sent. parliament, flightpath and cuckoo may give a text for people beside
+it, `detail`, whose wording can change. The same mistake has the same word and the same status at every layer:
 
 | Reason | Status | The mistake |
 |---|---|---|
@@ -131,8 +132,8 @@ A name that tyto has a list of has a word of its own there, as `no-controller`. 
 | `graphql-off`, `bad-question`, `too-deep`, `too-much` | They are of a question in GraphQL, in tyto as in parliament. `graphql-off` is 404 |
 | `no-route`, `no-method`, `too-large`, `not-written`, `no-answer`, `not-started`, `too-big`, `stopping`, `internal-error`, `broken-answer` | tyto answers those statuses without a body. `internal-error` is a fault of the program, and `broken-answer` one after the act was done. `too-large` is what was sent, and `too-big` what a node answered |
 
-One word is another mistake in each: `too-late` is 400 in tyto, for an act over 720 hours ahead, which parliament takes, and 408
-in cuckoo, for a body that takes too long to come, which parliament and flightpath refuse as `bad-body`.
+One word is another mistake in tyto: `too-late` is 400 there, for an act over 720 hours ahead, which parliament takes. In
+parliament, flightpath and cuckoo it is 408, for a body that did not come within 30 s.
 
 **A repeat** is safe where the act says what shall be so: a feed that is off, a cable that is out, a network or a node that has
 started. `networks/start` and `enclosures/start` do nothing to one that is up, and none starts anew what runs. It is not where the
@@ -180,9 +181,10 @@ in the state goes on with the time that it had left. The answer of parliament an
 newest change then as `seq`. In parliament a later one is in the snapshot too if it is of `at` or before. A snapshot that is
 broken, or of something else, is refused, and nothing changed.
 
-*They differ:* acts that wait are in a snapshot of parliament and not in one of tyto. A restore of a site may reach only some of
-its nodes. It is `half-restored` then, and takes nothing but another restore. What a snapshot lacks is in the [guide of
-parliament](../guides/operator.md#snapshots) and in that of tyto.
+*They differ:* acts that wait are in a snapshot of parliament and not in one of tyto. tyto says by `restore/check` whether it
+would take a snapshot, and parliament asks all nodes that before it changes the first. A restore of a site may still reach only
+some of its nodes, as where one ends just then. It is `half-restored` then, and takes nothing but another restore. What a snapshot
+lacks is in the [guide of parliament](../guides/operator.md#snapshots) and in that of tyto.
 
 **The next run**, however the last one ended, goes on from the facts of that in parliament and in flightpath, where it is given
 the same `--dir`, and begins anew with `--fresh`. Why the last run was not valid goes on too, and `why` has what was lost until a
@@ -220,10 +222,10 @@ cannot, and parliament says which one it was.
 - [Inside parliament](../guides/operator.md#networks-inside). Its networks are parliament's then: their phases, faults and
   failures are in the state, the changes, the acts and the snapshots above.
 - By itself, as `flightpath serve` or the command of one network. It is a layer then: it owns the cables and the power of its
-  networks, and keeps this contract with the same twelve tests, which [its own
-  page](https://github.com/sineferro/flightpath/blob/main/docs/reference/contract.md) has too. Its calls are parliament's too,
-  with the same names, bodies and words, and a test here holds the two API documents together. A driver of
-  cables, power and faults works with both.
+  networks, and keeps this contract with the twelve tests [below](#how-it-is-held). [Its own
+  page](https://github.com/sineferro/flightpath/blob/main/docs/reference/contract.md) has only what is its own, and points here
+  for the rest. Its calls are parliament's too, with the same names, bodies and words, and a test here holds the two API
+  documents together. A driver of cables, power and faults works with both.
 
 A driver of both passes over members of an answer that it does not know. The API document says of each member that parliament
 always sends and flightpath does not. These things they do differently:
@@ -249,8 +251,7 @@ gives the card an operator API, whose calls are below `/v0/`. It has the same gr
   calls.
 - It has no changes, no acts at an instant, no clock, no verdict and no snapshot of its own. The card is a part of one machine,
   and QEMU saves the card with the machine.
-- It has two statuses that the others do not: 422 `unsupported`, where the body is right and this card cannot do it, and 408
-  `too-late`, where the body did not come within 5 s. A refusal has a text for people too, as `detail`.
+- It has a status that the others do not: 422 `unsupported`, where the body is right and this card cannot do it.
 - It is at a Unix socket, which only its user and root can open. So it asks for no token.
 
 Parliament never calls it. tyto does, for a computer that has the card, over the sockets that the computer's settings name: it

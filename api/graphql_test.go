@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -204,6 +204,7 @@ func fromSite(is map[string]any) map[string]any {
 
 // What is asked in GraphQL is what the call for the whole site gives, whatever was done.
 func TestGraphQLAgreesWithTheSite(t *testing.T) {
+	t.Parallel()
 	f, err := os.Open("../examples/rack/rack.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -280,6 +281,7 @@ const changing = `{feeds {name on over} buses {name up broken over} loops {name 
 	enclosures {name ac out leak} links {a b path up to loss delay ends {name}}}`
 
 func TestGraphQLIsOfOneInstant(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	of := newServer(r.ctx, r.cfg)
 	first := evented(r.cfg.Keeper.State().Facts)
@@ -341,6 +343,7 @@ func TestGraphQLIsOfOneInstant(t *testing.T) {
 }
 
 func TestGraphQLSaysOfWhatItIs(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	from := r.cfg.Timing.Now()
 	_, act := r.call("POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`)
@@ -368,6 +371,7 @@ func TestGraphQLSaysOfWhatItIs(t *testing.T) {
 
 // Clients of GraphQL send more than the question, and some of them each member that there is.
 func TestWhatClientsOfGraphQLSend(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	for _, c := range []struct{ name, body, want string }{
 		{"one of two operations, with a variable", `{"query": "query a($n: String!) {feed(name: $n) {name}} query b {feeds {on}}",
@@ -393,6 +397,7 @@ func refusedAs(t *testing.T, reason, says string) any {
 }
 
 func TestGraphQLRefusals(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	deep := "name"
 	for range 9 {
@@ -420,16 +425,17 @@ func TestGraphQLRefusals(t *testing.T) {
 		{"another method", "GET", "", 405, refusedAs(t, "no-method", "A question is asked by POST.")},
 	} {
 		status, got := r.call(c.method, "/v0/graphql", c.body)
-		if status != c.status || !reflect.DeepEqual(got, c.want) {
+		if status != c.status || !reflect.DeepEqual(apart(got), c.want) {
 			t.Errorf("%s answered %d %v, want %d %v", c.name, status, got, c.status, c.want)
 		}
 	}
 }
 
 func TestTheTypeOfAnAnswerInGraphQL(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	const its, plain = "application/graphql-response+json", "application/json"
-	h := newServer(r.ctx, r.cfg).handler()
+	h := newServer(r.ctx, r.cfg).handler(r.tokens)
 	is := func(accept, path, body string) string {
 		req, w := r.request(r.ctx, "POST", path, body), httptest.NewRecorder()
 		if accept != "" {
@@ -474,15 +480,17 @@ type timed struct {
 func (w *timed) SetReadDeadline(time.Time) error { w.limits++; return nil }
 
 func TestTheBodyOfAQuestionHasItsTime(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	w := &timed{ResponseRecorder: httptest.NewRecorder()}
-	newServer(r.ctx, r.cfg).handler().ServeHTTP(w, r.request(r.ctx, "POST", "/v0/graphql", question(t, "{feeds {on}}")))
+	newServer(r.ctx, r.cfg).handler(r.tokens).ServeHTTP(w, r.request(r.ctx, "POST", "/v0/graphql", question(t, "{feeds {on}}")))
 	if w.Code != 200 || w.limits == 0 {
 		t.Errorf("it is answered %d, and its body has %d limits", w.Code, w.limits)
 	}
 }
 
 func TestAFaultInGraphQLIsTold(t *testing.T) {
+	t.Parallel()
 	var said strings.Builder
 	r := newRig(t, func(r *rig) {
 		r.cfg.Records, r.cfg.Errors = func() []fleet.Record { panic("a fault") }, &said
@@ -496,11 +504,12 @@ func TestAFaultInGraphQLIsTold(t *testing.T) {
 }
 
 func TestAQuestionAtTheEndOfTheSite(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	ended, end := context.WithCancel(t.Context())
 	end()
 	w := httptest.NewRecorder()
-	newServer(ended, r.cfg).handler().ServeHTTP(w, r.request(ended, "POST", "/v0/graphql", question(t, "{feeds {on}}")))
+	newServer(ended, r.cfg).handler(r.tokens).ServeHTTP(w, r.request(ended, "POST", "/v0/graphql", question(t, "{feeds {on}}")))
 	if got := jsonOf(t, w.Body.String()); w.Code != 503 ||
 		!reflect.DeepEqual(got, refusedAs(t, "stopping", "The site is being stopped.")) {
 		t.Errorf("it is answered %d %v", w.Code, got)
@@ -509,6 +518,7 @@ func TestAQuestionAtTheEndOfTheSite(t *testing.T) {
 
 // A question ends with whoever asked it, which is no fault.
 func TestAQuestionWhoseClientHasGone(t *testing.T) {
+	t.Parallel()
 	var said strings.Builder
 	r := newRig(t)
 	client, leave := context.WithCancel(t.Context())
@@ -516,7 +526,7 @@ func TestAQuestionWhoseClientHasGone(t *testing.T) {
 	cfg := r.cfg
 	cfg.Errors, cfg.Records = &said, func() []fleet.Record { leave(); return nil }
 	w := httptest.NewRecorder()
-	newServer(r.ctx, cfg).handler().ServeHTTP(w, r.request(client, "POST", "/v0/graphql",
+	newServer(r.ctx, cfg).handler(r.tokens).ServeHTTP(w, r.request(client, "POST", "/v0/graphql",
 		question(t, "{enclosures {bmcs {user}}}")))
 	if w.Code != 503 || said.Len() > 0 {
 		t.Errorf("it went on to %d %s, and parliament said %q", w.Code, w.Body, said.String())
@@ -525,6 +535,7 @@ func TestAQuestionWhoseClientHasGone(t *testing.T) {
 
 // Turned off it is not there, and the site goes on as it does with it.
 func TestGraphQLTurnedOff(t *testing.T) {
+	t.Parallel()
 	var ran [2][]string
 	for i, on := range []bool{true, false} {
 		r := newRig(t, func(r *rig) { r.cfg.GraphQL = on })
@@ -546,7 +557,7 @@ func TestGraphQLTurnedOff(t *testing.T) {
 		}
 		ask()
 		// When a node says what it draws or that it is up is its own, and what an act does by itself is told in one order.
-		evs, _, _ := r.cfg.Log.After(0, 1000)
+		evs := r.cfg.Log.After(0, 1000).Events
 		for _, e := range evs {
 			if what, _, _ := strings.Cut(e.Key, "/"); e.Kind == events.Fact && what != "link" && what != "bus" {
 				ran[i] = append(ran[i], fmt.Sprint(e.Enclosure, " ", e.Key, " ", e.Value))

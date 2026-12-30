@@ -6,6 +6,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/sineferro/libhootl/api/gqlguard"
+
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/site"
@@ -48,7 +50,7 @@ type of struct {
 	name string
 }
 
-func (o of) Name() string { return o.name }
+func (o of) Name() string { return o.q.Text(o.name) }
 
 type position struct {
 	q  *question
@@ -67,8 +69,11 @@ func (s supply) Capacity() *float64 { return or(s.is.Capacity) }
 func (s supply) Drawn() float64     { return s.is.Drawn }
 func (s supply) Over() bool         { return s.is.Over }
 func (s supply) Unread() []string {
-	if !s.q.visit(len(s.is.Unread)) {
+	if !s.q.Visit(len(s.is.Unread)) {
 		return nil
+	}
+	for _, name := range s.is.Unread {
+		s.q.Text(name)
 	}
 	return s.is.Unread
 }
@@ -94,14 +99,14 @@ func (q *question) bus(name string) *bus {
 
 // one is the part of a name, nil where the site has none.
 func one[A, B any](q *question, all map[string]A, name string, as func(string) *B) *B {
-	if _, is := all[name]; !is || !q.visit(1) {
+	if _, is := all[name]; !is || !q.Visit(1) {
 		return nil
 	}
 	return as(name)
 }
 
 func list[A, B any](q *question, all []A, as func(A) *B) []*B {
-	if !q.visit(len(all)) {
+	if !q.Visit(len(all)) {
 		return nil
 	}
 	are := make([]*B, len(all))
@@ -115,7 +120,7 @@ type root struct{}
 
 type byName struct{ Name string }
 
-func in(ctx context.Context) *question { return ctx.Value(asked{}).(*question) }
+func in(ctx context.Context) *question { return gqlguard.About[*question](ctx) }
 
 func (*root) Places(ctx context.Context) []*place {
 	return list(in(ctx), in(ctx).places, in(ctx).place)
@@ -157,7 +162,7 @@ func (*root) Enclosure(ctx context.Context, a byName) *enclosure {
 }
 func (*root) Links(ctx context.Context) []*link {
 	q := in(ctx)
-	if !q.visit(len(q.site.Links)) {
+	if !q.Visit(len(q.site.Links)) {
 		return nil
 	}
 	all := make([]*link, len(q.site.Links))
@@ -170,13 +175,13 @@ func (*root) Link(ctx context.Context, a struct{ A string }) *link {
 	q := in(ctx)
 	name, component, _ := strings.Cut(a.A, "/")
 	i, is := q.facts.In[site.End{Enclosure: name, Component: component}]
-	if !is || nameOf(q.facts.Cables[i].A) != a.A || !q.visit(1) {
+	if !is || nameOf(q.facts.Cables[i].A) != a.A || !q.Visit(1) {
 		return nil
 	}
 	return q.link(i)
 }
 
-func (p *place) Kind() string { return p.q.site.Places[p.name].Kind }
+func (p *place) Kind() string { return p.q.Text(p.q.site.Places[p.name].Kind) }
 func (p *place) In() *place {
 	return one(p.q, p.q.site.Places, p.q.site.Places[p.name].In, p.q.place)
 }
@@ -189,13 +194,13 @@ func (p *place) Leak() string             { return p.q.leak(p.name) }
 
 func (q *question) leak(at string) string {
 	if size, is := q.facts.Leaks[at]; is {
-		return size
+		return q.Text(size)
 	}
-	return facts.LeakNone
+	return q.Text(facts.LeakNone)
 }
 
-func (k *kind) Platform() string         { return k.q.site.Kinds[k.name].Platform }
-func (k *kind) Bundle() *string          { return or(k.q.site.Kinds[k.name].Bundle) }
+func (k *kind) Platform() string         { return k.q.Text(k.q.site.Kinds[k.name].Platform) }
+func (k *kind) Bundle() *string          { return k.q.text(k.q.site.Kinds[k.name].Bundle) }
 func (k *kind) Passes() *bool            { return k.q.site.Kinds[k.name].Passes }
 func (k *kind) Enclosures() []*enclosure { return list(k.q, k.q.are[k.name], k.q.enclosure) }
 
@@ -235,13 +240,13 @@ type source struct {
 func (s *source) ToFeed() (*feed, bool) { return s.feed, s.feed != nil }
 func (s *source) ToBus() (*bus, bool)   { return s.bus, s.bus != nil }
 
-func (l *loop) State() string { return l.of.q.facts.Loops[l.name].State }
+func (l *loop) State() string { return l.of.q.Text(l.of.q.facts.Loops[l.name].State) }
 func (l *loop) Serves() []*enclosure {
 	return list(l.of.q, l.of.q.site.Loops[l.name].Serves, l.of.q.enclosure)
 }
 
 func (e *enclosure) is() site.Enclosure  { return e.q.site.Enclosures[e.name] }
-func (e *enclosure) Kind() string        { return e.is().Kind }
+func (e *enclosure) Kind() string        { return e.q.Text(e.is().Kind) }
 func (e *enclosure) OfKind() *kind       { return one(e.q, e.q.site.Kinds, e.is().Kind, e.q.kind) }
 func (e *enclosure) Place() *place       { return position{e.q, e.is().At}.Place() }
 func (e *enclosure) Unit() *int32        { return whole(e.is().At.Unit) }
@@ -250,7 +255,7 @@ func (e *enclosure) Holds() []*enclosure { return list(e.q, e.q.holds[e.name], e
 func (e *enclosure) Ac() bool            { return e.q.facts.Enclosures[e.name].AC }
 func (e *enclosure) Out() bool           { return e.q.facts.Enclosures[e.name].Out }
 func (e *enclosure) Leak() string        { return e.q.leak(e.name) }
-func (e *enclosure) Perst() *string      { return or(e.q.facts.Enclosures[e.name].Perst) }
+func (e *enclosure) Perst() *string      { return e.q.text(e.q.facts.Enclosures[e.name].Perst) }
 func (e *enclosure) Need() *int32 {
 	if len(e.is().From) == 0 {
 		return nil
@@ -285,7 +290,7 @@ func (e *enclosure) Links(a struct{ Network *string }) []*link {
 				of = append(of, i)
 			}
 		}
-		if !e.q.visit(len(all) - len(of)) { // those too were looked at
+		if !e.q.Visit(len(all) - len(of)) { // those too were looked at
 			return nil
 		}
 		all = of
@@ -293,7 +298,7 @@ func (e *enclosure) Links(a struct{ Network *string }) []*link {
 	return list(e.q, all, e.q.link)
 }
 func (e *enclosure) Level() *int32  { return whole(e.is().Level) }
-func (e *enclosure) Group() *string { return or(e.is().Group) }
+func (e *enclosure) Group() *string { return e.q.text(e.is().Group) }
 func (e *enclosure) Attached() bool { return e.is().Attach != "" }
 func (e *enclosure) Vm() bool       { return e.is().VM != "" }
 func (e *enclosure) Bmcs() []*bmc {
@@ -305,7 +310,7 @@ type inlet struct {
 	name string
 }
 
-func (i *inlet) Name() string  { return i.name }
+func (i *inlet) Name() string  { return i.of.q.Text(i.name) }
 func (i *inlet) On() bool      { return i.of.q.facts.Enclosures[i.of.name].Feeds[i.name] }
 func (i *inlet) From() *source { return i.of.q.source(i.of.is().By[i.name]) }
 
@@ -314,75 +319,88 @@ type bmc struct {
 	is fleet.BMC
 }
 
-func (b *bmc) Redfish() string { return b.is.Redfish }
-func (b *bmc) Ipmi() *string   { return or(b.is.IPMI) }
-func (b *bmc) User() *string   { return or(b.is.User) }
-func (b *bmc) Macs() []*mac    { return list(b.q, b.is.MACs, func(m fleet.MAC) *mac { return &mac{m} }) }
+func (b *bmc) Redfish() string { return b.q.Text(b.is.Redfish) }
+func (b *bmc) Ipmi() *string   { return b.q.text(b.is.IPMI) }
+func (b *bmc) User() *string   { return b.q.text(b.is.User) }
+func (b *bmc) Macs() []*mac {
+	return list(b.q, b.is.MACs, func(m fleet.MAC) *mac { return &mac{b.q, m} })
+}
 
-type mac struct{ is fleet.MAC }
+type mac struct {
+	q  *question
+	is fleet.MAC
+}
 
-func (m *mac) Role() string { return m.is.Role }
-func (m *mac) Path() string { return m.is.Path }
-func (m *mac) Mac() string  { return m.is.MAC }
+func (m *mac) Role() string { return m.q.Text(m.is.Role) }
+func (m *mac) Path() string { return m.q.Text(m.is.Path) }
+func (m *mac) Mac() string  { return m.q.Text(m.is.MAC) }
 
 func (p *port) kind() site.Kind { return p.q.site.Kinds[p.q.site.Enclosures[p.end.Enclosure].Kind] }
 func (p *port) in() site.Port   { return p.kind().Network[p.end.Component] } // zero for one that is of none
-func (p *port) Name() string    { return nameOf(p.end) }
+func (p *port) Name() string    { return p.q.Text(nameOf(p.end)) }
 func (p *port) Enclosure() *enclosure {
 	return one(p.q, p.q.site.Enclosures, p.end.Enclosure, p.q.enclosure)
 }
 func (p *port) Width() int32        { return int32(p.kind().Ports[p.end.Component]) } //nolint:gosec // as whole
 func (p *port) Network() *network   { return one(p.q, p.q.site.Networks, p.in().Network, p.q.network) }
-func (p *port) Technology() *string { return or(p.in().Technology) }
-func (p *port) Joins() *string      { return or(string(p.in().Joins)) }
-func (p *port) Rail() *string       { return or(p.in().RailText()) }
+func (p *port) Technology() *string { return p.q.text(p.in().Technology) }
+func (p *port) Joins() *string      { return p.q.text(string(p.in().Joins)) }
+func (p *port) Rail() *string       { return p.q.text(p.in().RailText()) }
 func (p *port) Plane() *int32       { return whole(p.in().Plane) }
 func (p *port) Number() *int32      { return whole(p.in().Number) }
-func (p *port) Device() *string     { return or(p.in().Device) }
+func (p *port) Device() *string     { return p.q.text(p.in().Device) }
 func (p *port) Link() *link {
 	i, is := p.q.facts.In[p.end]
-	if !is || !p.q.visit(1) {
+	if !is || !p.q.Visit(1) {
 		return nil
 	}
 	return p.q.link(i)
 }
 
 func (l *link) is() facts.LinkState { return l.q.facts.Links[l.i] }
-func (l *link) A() string           { return l.is().A }
-func (l *link) B() string           { return l.is().B }
-func (l *link) To() *string         { return or(l.is().To) }
+func (l *link) A() string           { return l.q.Text(l.is().A) }
+func (l *link) B() string           { return l.q.Text(l.is().B) }
+func (l *link) To() *string         { return l.q.text(l.is().To) }
 func (l *link) Ends() []*port {
 	c := l.q.facts.Cables[l.i]
 	return list(l.q, []site.End{c.A, c.B}, l.q.port)
 }
-func (l *link) Path() string      { return l.is().Path }
+func (l *link) Path() string      { return l.q.Text(l.is().Path) }
 func (l *link) Through() *path    { return one(l.q, l.q.along, l.is().Path, l.q.path) }
 func (l *link) Network() *network { return one(l.q, l.q.site.Networks, l.q.networkA[l.i], l.q.network) }
 func (l *link) Width() *int32     { return whole(l.q.site.Links[l.i].Width) }
 func (l *link) Up() bool          { return l.is().Up }
 func (l *link) Loss() float64     { return l.is().Loss }
-func (l *link) Delay() string     { return l.is().Delay.String() }
+func (l *link) Delay() string     { return l.q.Text(l.is().Delay.String()) }
 func (l *link) Why() []*cause {
-	return list(l.q, l.is().Why, func(c facts.Cause) *cause { return &cause{c} })
+	return list(l.q, l.is().Why, func(c facts.Cause) *cause { return &cause{l.q, c} })
 }
 
-type cause struct{ is facts.Cause }
+type cause struct {
+	q  *question
+	is facts.Cause
+}
 
-func (c *cause) Enclosure() *string { return or(c.is.Enclosure) }
-func (c *cause) Cause() string      { return c.is.Cause }
+func (c *cause) Enclosure() *string { return c.q.text(c.is.Enclosure) }
+func (c *cause) Cause() string      { return c.q.Text(c.is.Cause) }
 
 func (p *path) Out() bool      { return p.q.facts.Paths[p.name].Out }
 func (p *path) Links() []*link { return list(p.q, p.q.along[p.name], p.q.link) }
 
 func (n *network) is() site.Network             { return n.q.site.Networks[n.name] }
-func (n *network) Technology() string           { return n.is().Technology }
-func (n *network) Shape() *string               { return or(string(n.is().Shape)) }
-func (n *network) Blocking() *string            { return or(site.Ratio(n.is().Blocking)) }
-func (n *network) Throughput() *string          { return or(site.Part(n.is().Throughput)) }
+func (n *network) Technology() string           { return n.q.Text(n.is().Technology) }
+func (n *network) Shape() *string               { return n.q.text(string(n.is().Shape)) }
+func (n *network) Blocking() *string            { return n.q.text(site.Ratio(n.is().Blocking)) }
+func (n *network) Throughput() *string          { return n.q.text(site.Part(n.is().Throughput)) }
 func (n *network) Rails() *int32                { return whole(n.is().Rails) }
-func (n *network) DeviationAcceptedBy() *string { return or(n.is().AcceptedBy) }
-func (n *network) Tolerance() *tolerance        { return or(tolerance{n.is().Tolerance}) }
+func (n *network) DeviationAcceptedBy() *string { return n.q.text(n.is().AcceptedBy) }
 func (n *network) Links() []*link               { return list(n.q, n.q.linksOf[n.name], n.q.link) }
+func (n *network) Tolerance() *tolerance {
+	if n.is().Tolerance == (site.Tolerance{}) {
+		return nil
+	}
+	return &tolerance{n.q, n.is().Tolerance}
+}
 func (n *network) Ports() []*port {
 	var ends []site.End
 	for _, j := range n.q.joined[n.name] {
@@ -393,8 +411,11 @@ func (n *network) Ports() []*port {
 	return list(n.q, ends, n.q.port)
 }
 
-type tolerance struct{ is site.Tolerance }
+type tolerance struct {
+	q  *question
+	is site.Tolerance
+}
 
-func (t tolerance) Blocking() *string   { return or(site.Ratio(t.is.Blocking)) }
-func (t tolerance) Throughput() *string { return or(site.Part(t.is.Throughput)) }
-func (t tolerance) Cables() *int32      { return whole(t.is.Cables) }
+func (t *tolerance) Blocking() *string   { return t.q.text(site.Ratio(t.is.Blocking)) }
+func (t *tolerance) Throughput() *string { return t.q.text(site.Part(t.is.Throughput)) }
+func (t *tolerance) Cables() *int32      { return whole(t.is.Cables) }

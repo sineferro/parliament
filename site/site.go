@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"maps"
 	"math/big"
+	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/sineferro/roost/platform/statekey"
@@ -167,6 +169,21 @@ type Port struct {
 	Plane               int    // from 1
 	Number              int    // in InfiniBand, at the switch or at the device, 0 for not told
 	Device              string // of an adapter: as the host's system names it, such as mlx5_0, "" for not told
+}
+
+var lastDigits = regexp.MustCompile(`[0-9]+$`)
+
+// PortNumbers is the number that each of the ports of one switch in one network has in InfiniBand: what is told or, where that is
+// told of none of them, what their names end in, which is guessed. It is 0 for a port that has none.
+func (k *Kind) PortNumbers(ports []string) (by map[string]int, guessed bool) {
+	guessed = !slices.ContainsFunc(ports, func(name string) bool { return k.Network[name].Number > 0 })
+	by = map[string]int{}
+	for _, name := range ports {
+		if by[name] = k.Network[name].Number; guessed {
+			by[name], _ = strconv.Atoi(lastDigits.FindString(name)) //nolint:errcheck // 0 is no number
+		}
+	}
+	return by, guessed
 }
 
 // NoRail is the rail of an adapter that is told to be in none, as those for storage.

@@ -14,7 +14,7 @@ export CGO_ENABLED=0 GOFLAGS='' GOWORK=off GOAMD64=v1 GOARM64=v8.0
 for system in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 freebsd/amd64; do
   file=$out/parliament-${system/\//-}
   GOOS=${system%/*} GOARCH=${system#*/} "$go" build -trimpath \
-    -ldflags "-X github.com/sineferro/flightpath/program.stamped=$version" -o "$file" .
+    -ldflags "-X main.stamped=$version" -o "$file" .
   scripts/check-release-binary.sh "$file" "$version"
 done
 # They are the same for each system.

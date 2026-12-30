@@ -21,7 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/internal/realnode"
 )
@@ -153,11 +155,7 @@ func launchWith(t *testing.T, run, text string, more ...string) (o *operated, st
 	return o, func() error {
 		t.Helper()
 		cmd.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-ended:
-		case <-time.After(20 * time.Second):
-			t.Fatal("it does not end")
-		}
+		await.Within(t, ended, "its end")
 		return result
 	}
 }
@@ -165,12 +163,7 @@ func launchWith(t *testing.T, run, text string, more ...string) (o *operated, st
 // runDir is a run directory to be, with a path short enough for sockets.
 func runDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "parl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return filepath.Join(dir, "run")
+	return filepath.Join(isolate.SocketDir(t), "run")
 }
 
 func accountsBeside(run string) string {
