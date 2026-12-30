@@ -4,6 +4,8 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +13,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/files/sealed"
 
 	"github.com/sineferro/parliament/internal/realnode"
 	"github.com/sineferro/parliament/nodeapi"
@@ -20,6 +23,7 @@ import (
 
 // A snapshot of real nodes brings back the run that it is of, and begins another.
 func TestSnapshotOfRealNodes(t *testing.T) {
+	t.Parallel()
 	tyto, roost := realnode.Need(t)
 	run := runDir(t)
 	file := filepath.Join(filepath.Dir(run), "snapshot")
@@ -72,6 +76,17 @@ func TestSnapshotOfRealNodes(t *testing.T) {
 	}
 	o.until(append(dark(reconcile.ACOff), restored)...)
 	is(o, "after a restore", false, 1)
+
+	var no struct {
+		Reason, Detail string
+		Enclosures     map[string]string
+	}
+	otherFormat := `{"file": "` + withAnotherFormat(t, file, "n-2") + `"}`
+	if status := o.call("POST", "/v0/restore", otherFormat, &no); status != 409 || no.Reason != "not-restored" ||
+		!maps.Equal(no.Enclosures, map[string]string{"n-2": "not-snapshot"}) || !strings.Contains(no.Detail, "of tyto ") {
+		t.Errorf("a part that one node does not take answered %d, %+v", status, no)
+	}
+	is(o, "after that", false, 1)
 	if err := stop(); err != nil {
 		t.Errorf("it ended with %v", err)
 	}
@@ -112,8 +127,30 @@ steps:
 	}
 }
 
+// withAnotherFormat is the file of a snapshot in which the part of one enclosure is of a format that no tyto writes.
+func withAnotherFormat(t *testing.T, file, enclosure string) string {
+	t.Helper()
+	format := sealed.Format{Program: "parliament", Kind: "Snapshot", Version: 1, Most: 1 << 20}
+	body, err := format.Read(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all map[string]any
+	if err := json.Unmarshal(body, &all); err != nil {
+		t.Fatal(err)
+	}
+	node, _ := all["nodes"].(map[string]any)[enclosure].(map[string]any)
+	node["snapshot"].(map[string]any)["format"] = 999
+	other := file + "-of-another-format"
+	if err := format.New(other, func() ([]byte, error) { return json.Marshal(all) }); err != nil {
+		t.Fatal(err)
+	}
+	return other
+}
+
 // One restore takes an attached node back over a change of its firmware level, and ends a node that the snapshot does not have.
 func TestRestoreOverALevel(t *testing.T) {
+	t.Parallel()
 	realnode.Need(t)
 	run := runDir(t)
 	body := `{"file": "` + filepath.Join(filepath.Dir(run), "snapshot") + `"}`

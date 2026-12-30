@@ -4,11 +4,12 @@
 # takes, and Go's. Usage: scripts/licenses.sh PACKAGE, in the directory of its module.
 set -euo pipefail
 go=${GO:-go}
-of() { # of NAME DIRECTORY
-  local f
-  for f in "$2"/LICENSE* "$2"/NOTICE* "$2"/COPYING* "$2"/PATENTS*; do
-    if [[ -f $f ]]; then printf '==== %s: %s\n\n%s\n\n' "$1" "${f##*/}" "$(< "$f")"; fi
-  done
+of() { # of NAME DIRECTORY, with those of data that it embeds, which are beside that
+  local f found
+  found=$(find "$2" \( -name testdata -o -name testing -o -name .git \) -prune -o -type f \
+    \( -name 'LICENSE*' -o -name 'NOTICE*' -o -name 'COPYING*' -o -name 'PATENTS*' \) ! -name '*.go' -print | LC_ALL=C sort)
+  if [[ -z $found ]]; then echo "licenses.sh: $1 has no licence" >&2; return 1; fi
+  while IFS= read -r f; do printf '==== %s: %s\n\n%s\n\n' "$1" "${f#"$2"/}" "$(< "$f")"; done <<< "$found"
 }
 modules=$("$go" list -deps -f '{{with .Module}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}' "$1" | sort -u)
 own=$("$go" list -m)

@@ -16,7 +16,7 @@ import (
 
 	"github.com/sineferro/roost/platform/statekey"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/internal/each"
@@ -305,7 +305,7 @@ func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, direct
 		results = k.timing.Together(ctx, at, acts)
 		for _, r := range results {
 			out := outcome(r.Err)
-			out.At, out.Late = r.At, duration.Measured(r.Late)
+			out.At, out.Late = r.At, events.Measured(r.Late)
 			all[r.Enclosure] = out
 		}
 	}

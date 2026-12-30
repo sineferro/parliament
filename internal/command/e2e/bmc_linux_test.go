@@ -23,15 +23,17 @@ enclosures:
 
 // A BMC that is out is told of alike at a node that parliament started and at one that is attached.
 func TestBMCsThatAreOut(t *testing.T) {
+	t.Parallel()
 	_, roost := realnode.Need(t)
-	t.Setenv(realnode.Roost, nodetest.CardRoost(t, roost))
+	roost = nodetest.CardRoost(t, roost)
 	run := runDir(t)
-	operator, _ := standing(t, run, "x", nodetest.CardPlatform)
+	operator, _ := standing(t, run, "x", nodetest.CardPlatform, "--roost", roost)
 	tokens := filepath.Join(filepath.Dir(run), "tokens")
 	if err := os.WriteFile(tokens, []byte("x-1: "+attachedToken+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	o, stop := launch(t, run, twoBMCs+`  x-1: {kind: server, at: r1/2, attach: "`+operator+`"}`+"\n", "--attach-tokens", tokens)
+	o, stop := launch(t, run, twoBMCs+`  x-1: {kind: server, at: r1/2, attach: "`+operator+`"}`+"\n", "--roost", roost,
+		"--attach-tokens", tokens)
 	a := asked{operated: o}
 	clocks := func() map[string]shown {
 		t.Helper()

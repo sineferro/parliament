@@ -157,14 +157,6 @@ func TestSiteWrittenOut(t *testing.T) {
 	if text := string(base["config/site.yaml"]); text != written+hall {
 		t.Errorf("all in one it is\n%s", text)
 	}
-	l, err := readOwn(t, strings.NewReplacer(`from: ["whip-{1..2}"]`, `from: &both ["whip-{1..2}"]`,
-		`{from: [whip-1]}`, `{from: *both}`, `at: row-1/3`, `at: r1/9`).Replace(hall), "together: rack\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.Kustomize(); err != nil {
-		t.Errorf("a list that enclosures share: %v", err)
-	}
 }
 
 // An enclosure in another runs in the group that this one is in, and parliament still knows that it is in it.

@@ -16,9 +16,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/flightpath/program"
-	"github.com/sineferro/flightpath/yamlfile"
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/internal/serve"
@@ -43,14 +43,17 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 	fl.Uint16Var(&cfg.Fleet.IPMIPort, "ipmi-port", 0, "the port of IPMI in the same way (default that of --port)")
 	fl.IntVar(&cfg.Fleet.Parallel, "parallel", runtime.NumCPU(), "how many nodes may be starting at once")
 	fl.Lookup("parallel").DefValue = "the number of processors" // which is another in each help otherwise
-	fl.BoolVar(&cfg.Restart, "restart", false, "start a node again that ends by itself")
+	fl.BoolVar(&cfg.Restart, "restart", false,
+		"start a node again that ends by itself, or that did not start in place of one that hung")
 	fl.StringVar(&cfg.From, "from", "", "the file of a snapshot of the site, for it to begin as that")
 	fl.StringVar(&cfg.AttachTokens, "attach-tokens", "",
 		"a file, mode 0600: the operator token of all attached nodes, or a YAML map of enclosures to tokens and logins")
 	fl.StringVar(&networks, "networks", "",
 		"a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)")
-	fl.StringVar(&cfg.Listen, "listen", "127.0.0.1:0", "the operator API's address: host:port of loopback, or unix:/path")
-	fl.StringVar(&cfg.TokenFile, "token-file", "", "the file of the API's token, mode 0600, made if missing (default DIR/token)")
+	fl.StringVar(&cfg.Listen, "listen", "127.0.0.1:0",
+		"the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path")
+	fl.StringVar(&cfg.TokenFile, "token-file", "",
+		"the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)")
 	fl.StringVar(&cfg.ReadTokenFile, "read-token-file", "",
 		"a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request")
 	fl.BoolVar(&cfg.GraphQL, "graphql", true, "have the operator API answer questions in GraphQL, which takes some memory")
@@ -118,8 +121,8 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 		cfg.Fleet.Clock = clock.Real()
 		cfg.Log = slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 		if cfg.Fleet.Site.Starts() {
-			// It is so at each start with releases that go well together, which is no warning. An error is the start's to tell.
-			_ = compareRoosts(cmd.Context(), cfg.Log, slog.LevelInfo, cfg.Fleet.Tyto)
+			// An error is the start's to tell.
+			cfg.Tyto, _ = compareRoosts(cmd.Context(), cfg.Log, cfg.Fleet.Tyto)
 		}
 		return nil
 	}
@@ -154,7 +157,7 @@ No token is ever an argument.`,
 		Args: cobra.ExactArgs(1)}
 	complete := siteFlags(cmd, &cfg)
 	fl := cmd.Flags()
-	fl.Lookup("listen").Usage += ". With --cert it is host:port of any address"
+	fl.Lookup("listen").Usage += ". With --cert it is IP:PORT of any address, or :PORT for all"
 	fl.StringVar(&cfg.Cert, "cert", "", "the file of the certificate of the operator API, PEM, with those that lead to its root")
 	fl.StringVar(&cfg.Key, "key", "", "the file of the certificate's key, PEM")
 	fl.StringVar(&cfg.ClientCA, "client-ca", "",

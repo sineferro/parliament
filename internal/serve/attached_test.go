@@ -3,9 +3,11 @@
 package serve
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -20,8 +22,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/flightpath/program"
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
@@ -48,11 +52,12 @@ type served struct {
 // itsActs is the acts that a served node has, by where it takes them. As one with a deployment id it has no level.
 var itsActs = map[string]string{"clock/scale": "clock-scale", "machine/ac-loss": "machine-ac-loss",
 	"machine/ac-restore": "machine-ac-restore", "machine/links": nodeapi.MachineLinks, "machine/button": "machine-button",
-	"snapshot/take": nodeapi.SnapshotTake, "machine/identity": nodeapi.MachineIdentity}
+	"snapshot/take": nodeapi.SnapshotTake, "machine/identity": nodeapi.MachineIdentity,
+	"restore/check": nodeapi.RestoreCheck}
 
 func serveNode(t *testing.T, cfg fake.Config) *served {
 	t.Helper()
-	n := &served{Node: fake.New(clock.Real(), cfg), address: "unix:" + filepath.Join(shortDir(t), "node")}
+	n := &served{Node: fake.New(clock.Real(), cfg), address: "unix:" + filepath.Join(isolate.SocketDir(t), "node")}
 	l, err := net.Listen("unix", strings.TrimPrefix(n.address, "unix:"))
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +102,8 @@ func (n *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			changes = append(changes, object{"seq": c.Seq, "at": c.At, "key": c.Key, "value": c.Value.Text,
 				"validity": c.Value.Validity, "gone": c.Gone})
 		}
-		out = object{"now": c.Now, "life": c.Life, "seq": c.Seq, "whole": c.Whole, "seed": c.Seed, "changes": changes}
+		out = object{"now": c.Now, "life": c.Life, "seq": c.Seq, "whole": c.Whole, "more": c.More, "seed": c.Seed,
+			"changes": changes}
 	case "openapi.json":
 		paths := object{}
 		for path, act := range itsActs {
@@ -140,6 +146,10 @@ func (n *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out, err = n.Taken(ctx, r.URL.Query().Get("name"))
 	case "snapshot":
 		out, err = n.Snapshot(ctx)
+	case "restore/check":
+		var body json.RawMessage
+		body, _ = io.ReadAll(r.Body)
+		err = n.Restorable(ctx, body)
 	case "restore":
 		var body json.RawMessage
 		body, _ = io.ReadAll(r.Body)
@@ -177,7 +187,7 @@ func (n *served) scale(t *testing.T) float64 {
 }
 
 func attaching(t *testing.T, n *served) Config {
-	dir := shortDir(t)
+	dir := isolate.SocketDir(t)
 	tokens := filepath.Join(dir, "tokens")
 	os.WriteFile(tokens, []byte("a: a-token-of-the-node\n"), 0o600)
 	return Config{Listen: "unix:" + filepath.Join(dir, "s"), AttachTokens: tokens, Log: slog.New(slog.DiscardHandler),
@@ -189,6 +199,7 @@ func attaching(t *testing.T, n *served) Config {
 
 // A node that parliament did not start outlives the site, and goes on as it did before it joined.
 func TestAnAttachedNodeGoesOn(t *testing.T) {
+	t.Parallel()
 	joined := func(t *testing.T) (*served, Config) {
 		n := serveNode(t, fake.Config{})
 		if err := n.Do(t.Context(), nodeapi.Act{Name: "clock-scale", Body: map[string]float64{"scale": itsScale}}); err != nil {
@@ -219,6 +230,41 @@ func TestAnAttachedNodeGoesOn(t *testing.T) {
 	t.Run("at the end", func(t *testing.T) {
 		n, cfg := joined(t)
 		ends(t, n, cfg, func(_ Ready, stop context.CancelFunc) { stop() })
+	})
+	t.Run("at the end of a run after one that was killed", func(t *testing.T) {
+		n, cfg := joined(t)
+		cfg.Keep = true
+		cfg.Fleet.Site.Feeds = map[string]site.Feed{"whip": {}}
+		file := filepath.Join(cfg.Fleet.Dir, "kept")
+		var kept []byte
+		ends(t, n, cfg, func(r Ready, stop context.CancelFunc) {
+			post(t, r, "facts/feed", `{"feed": "whip", "on": false}`) // which is over once all is saved
+			var err error
+			if kept, err = os.ReadFile(file); err != nil {
+				t.Error(err)
+			}
+			stop()
+		})
+		scaled := func(to float64) {
+			if err := n.Do(t.Context(), nodeapi.Act{Name: "clock-scale", Body: map[string]float64{"scale": to}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, fresh := range []bool{false, true} {
+			scaled(oursScale)
+			if err := os.WriteFile(file, kept, 0o600); err != nil { // both are as a kill left them
+				t.Fatal(err)
+			}
+			cfg.Fresh = fresh
+			ends(t, n, cfg, func(_ Ready, stop context.CancelFunc) { stop() })
+		}
+		// The end was in order, so what it is at now is its own.
+		cfg.Fresh = false
+		scaled(3)
+		drive(t, cfg).stop()
+		if got := n.scale(t); got != 3 {
+			t.Errorf("after an end in order and somebody else's change it goes at %v, want 3", got)
+		}
 	})
 	t.Run("at an end within a restore", func(t *testing.T) {
 		n, cfg := joined(t)
@@ -264,6 +310,7 @@ func TestAnAttachedNodeGoesOn(t *testing.T) {
 
 // A site whose node has not what every site needs does not start, and says which and why.
 func TestANodeThatIsTooOld(t *testing.T) {
+	t.Parallel()
 	n := serveNode(t, fake.Config{})
 	n.lacks = nodeapi.SnapshotTake
 	ctx, stop := context.WithCancel(t.Context())
@@ -273,7 +320,62 @@ func TestANodeThatIsTooOld(t *testing.T) {
 	}
 }
 
+// The site is there for as long as a call that came before its end is under way, and that call gets an answer.
+func TestACallIsUnderWayAtTheEnd(t *testing.T) {
+	t.Parallel()
+	cfg := attaching(t, serveNode(t, fake.Config{}))
+	ctx, end := context.WithCancel(t.Context())
+	defer end()
+	up, ended := make(chan Ready, 1), make(chan error, 1)
+	go func() { ended <- Run(ctx, cfg, func(r Ready) { up <- r }) }()
+	r := await.Within(t, up, "the start")
+	token, err := os.ReadFile(r.TokenFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dial := func() (net.Conn, error) { return net.Dial("unix", strings.TrimPrefix(cfg.Listen, "unix:")) }
+	c, err := dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	const body = `{"scale": 1}`
+	fmt.Fprintf(c, "POST /v0/clock/scale HTTP/1.1\r\nHost: site\r\nAuthorization: Bearer %s\r\n"+
+		"Content-Type: application/json\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n",
+		strings.TrimSpace(string(token)), len(body))
+	said := bufio.NewReader(c)
+	if res, err := http.ReadResponse(said, nil); err != nil || res.StatusCode != http.StatusContinue { // the call reads its body
+		t.Fatalf("it answered %+v, %v", res, err)
+	}
+	end()
+	for {
+		other, err := dial()
+		if err != nil {
+			break // it has begun to end
+		}
+		other.Close()
+	}
+	select {
+	case err := <-ended:
+		t.Fatalf("it ended with %v while a call was under way", err)
+	case <-time.After(500 * time.Millisecond): // nothing tells that it does not end, and one that is slow to is only not seen
+	}
+	io.WriteString(c, body)
+	res, err := http.ReadResponse(said, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("the call was answered %d", res.StatusCode)
+	}
+	if err := await.Within(t, ended, "the end"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestQuestionsInGraphQLAreTurnedOff(t *testing.T) {
+	t.Parallel()
 	for on, want := range map[bool]int{true: http.StatusOK, false: http.StatusNotFound} {
 		cfg := attaching(t, serveNode(t, fake.Config{}))
 		cfg.GraphQL = on
@@ -294,6 +396,7 @@ func post(t *testing.T, r Ready, path, body string) {
 
 // A site goes on from what its run directory has, but for a new start that was asked for and for a snapshot.
 func TestTheNextRunGoesOn(t *testing.T) {
+	t.Parallel()
 	n := serveNode(t, fake.Config{})
 	cfg := attaching(t, n)
 	cfg.Keep = true

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/reconcile"
@@ -45,6 +45,7 @@ func (r *rig) scenario(step string) error {
 
 // A network says what it makes of an act only once it has tried it, and until then the step is not over.
 func TestScenarioSeesWhatANetworkRefuses(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(r *rig) { r.cfg.Keeper.Inside(hesitant{}) })
 	err := r.scenario(`networks-fault: {network: lan, kind: switch-stop, of: "leaf-{1..2}", on: true}`)
 	var f *scenario.Failure
@@ -55,6 +56,7 @@ func TestScenarioSeesWhatANetworkRefuses(t *testing.T) {
 
 // A step on nodes goes through the site, which has its say, and knows of it after.
 func TestScenarioActsOnNodesThroughTheSite(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	for _, step := range []string{
 		`operator: {enclosure: a, act: machine-button, body: {computer: host}}`,

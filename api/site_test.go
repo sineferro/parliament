@@ -18,7 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -69,11 +70,10 @@ func siteOf(t *testing.T, s *site.Site) (text string, answer map[string]any) {
 	log := events.New(1)
 	tm := timing.New(clock.Real(), epoch, 1, func(events.Event) {})
 	k := reconcile.New(s, facts.New(s), tm, log, clock.Real(), reconcile.Pace{})
-	of := &server{Config: Config{Name: "demo", Token: testToken, Plan: s, Keeper: k, Timing: tm, Log: log}, site: t.Context(),
-		run: "a-run"}
+	of := &server{Config: Config{Name: "demo", Plan: s, Keeper: k, Timing: tm, Log: log}, site: t.Context()}
 	req, w := httptest.NewRequestWithContext(t.Context(), "GET", "/v0/site", nil), httptest.NewRecorder()
 	req.Header.Set("Authorization", "Bearer "+testToken)
-	of.handler().ServeHTTP(w, req)
+	of.handler(operator.Tokens{Admin: func() string { return testToken }}).ServeHTTP(w, req)
 	text = w.Body.String()
 	if json.Unmarshal([]byte(text), &answer) != nil || w.Code != 200 {
 		t.Fatalf("answered %d %.300q", w.Code, text)
@@ -182,6 +182,7 @@ func untold(t *testing.T, at string, v any) {
 
 // Each site file of the examples, and one with everything, can be written again from the answer.
 func TestSiteIsWhatItsFileSays(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"everything": everything}
 	err := filepath.WalkDir("../examples", func(file string, _ fs.DirEntry, err error) error {
 		if err != nil || filepath.Ext(file) != ".yaml" {
@@ -241,6 +242,7 @@ func TestSiteIsWhatItsFileSays(t *testing.T) {
 }
 
 func TestSiteHasNoSecrets(t *testing.T) {
+	t.Parallel()
 	s, err := site.Read(strings.NewReader(everything))
 	if err != nil {
 		t.Fatal(err)
@@ -265,6 +267,7 @@ func TestSiteHasNoSecrets(t *testing.T) {
 }
 
 func TestSiteBesideStatus(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	before := r.get("/v0/site")
 	r.call("POST", "/v0/facts/link", `{"link": "a/nv0", "to": "b/nv1"}`)
@@ -354,6 +357,7 @@ func follow(f facts.State, e events.Event) {
 
 // Whoever reads the site while acts are done, and then the changes after its number, misses none and has none twice.
 func TestSiteIsOfOneInstant(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	of := &server{Config: r.cfg, site: r.ctx}
 	ofOneInstant(r, func() (uint64, facts.State) {
@@ -381,7 +385,8 @@ func ofOneInstant(r *rig, read func() (uint64, facts.State)) {
 				if next == seq && reflect.DeepEqual(is, seen) {
 					continue
 				}
-				evs, _, whole := r.cfg.Log.After(seq, int(next-seq))
+				page := r.cfg.Log.After(seq, int(next-seq))
+				evs, whole := page.Events, page.Whole
 				if !whole {
 					t.Errorf("the changes after %d were lost", seq)
 					return

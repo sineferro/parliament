@@ -17,7 +17,7 @@ import (
 
 	"github.com/sineferro/flightpath/topology/cabling"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
 )
 
 // portsOnly makes a roost of one platform, which has 64 ports of each name that the file of an InfiniBand has.

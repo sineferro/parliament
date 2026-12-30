@@ -22,7 +22,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/site"
 )
@@ -111,6 +113,7 @@ func standIn() {
 			case "leave":
 				left := exec.Command("sleep", "1000")
 				left.Stdout, left.Stderr = os.Stdout, os.Stderr
+				left.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // as a tyto's, or it ends with the node
 				left.Start()
 				fmt.Fprintln(conn, left.Process.Pid)
 			case "deaf":
@@ -216,21 +219,10 @@ type rig struct {
 	ended  chan error // what Run gave
 }
 
-// shortDir is a directory whose sockets' paths are short wherever the system keeps temporary files.
-func shortDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "fl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return dir
-}
-
 // newRig is a site of the named enclosures, each of the kind plain.
 func newRig(t *testing.T, names ...string) *rig {
 	t.Helper()
-	dir := shortDir(t)
+	dir := isolate.SocketDir(t)
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, "control"), Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
@@ -268,23 +260,13 @@ func (r *rig) run(use func(*Fleet) error) {
 	}()
 	r.t.Cleanup(func() {
 		cancel()
-		select {
-		case <-ended:
-		case <-time.After(failsafe):
-			r.t.Error("Run did not return")
-		}
+		await.Within(r.t, ended, "the end of Run")
 	})
 }
 
 func (r *rig) result() error {
 	r.t.Helper()
-	select {
-	case err := <-r.ended:
-		return err
-	case <-time.After(failsafe):
-		r.t.Fatal("Run did not return")
-		return nil
-	}
+	return await.Within(r.t, r.ended, "the end of Run")
 }
 
 func (r *rig) accept() *peer {
@@ -335,13 +317,7 @@ func (r *rig) up() (*Fleet, map[string]*peer) {
 	for _, p := range ps {
 		p.order("announce")
 	}
-	select {
-	case f := <-fleets:
-		return f, ps
-	case <-time.After(failsafe):
-		r.t.Fatal("the fleet did not start")
-		return nil, nil
-	}
+	return await.Within(r.t, fleets, "the start of the fleet"), ps
 }
 
 func (r *rig) advance(d time.Duration) {

@@ -5,7 +5,6 @@ package snapshot
 import (
 	"bytes"
 	"encoding/json"
-	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
+	"github.com/sineferro/libhootl/testing/update"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
+	"github.com/sineferro/parliament/timing"
 )
-
-var update = flag.Bool("update", false, "write the files of testdata/saved that are not there")
 
 // savedSite reads the site of a sample, by a roost that has links of a width.
 func savedSite(t *testing.T, file, feed string, width int) *site.Site {
@@ -50,7 +49,7 @@ func savedSite(t *testing.T, file, feed string, width int) *site.Site {
 
 // everything is a snapshot and a Kept with something in every member.
 func everything(of Of) (*Snapshot, Kept) {
-	part, delay := 0.5, duration.Duration(1500*time.Microsecond)
+	part, delay := 0.5, duration.Of(1500*time.Microsecond)
 	to := "tray-2/nv1"
 	acts := []facts.Act{
 		{Feed: &facts.FeedAct{Feed: "whip", On: true}},
@@ -72,7 +71,8 @@ func everything(of Of) (*Snapshot, Kept) {
 	at := time.Date(2030, 1, 1, 0, 0, 1, 500, time.UTC)
 	kept := Kept{Of: of, Networks: 2, Kept: reconcile.Kept{Facts: held, Runs: map[string]string{"tray-1": "a-seed"},
 		NewRuns: []string{"tray-1"}, Failed: map[string][]string{"tray-1": {"failures"}}, Doubts: []string{"new-run"},
-		Before: []string{"late"}, Half: true, Ended: true, Counted: map[string]map[string]uint64{"tray-1": {"failures": 1}}}}
+		Before: []string{"late"}, Half: true, Ended: true, Counted: map[string]map[string]uint64{"tray-1": {"failures": 1}},
+		Found: map[string]timing.Found{"tray-1": {Seed: "a-seed", Scale: 2}}}}
 	snap := &Snapshot{Of: of, Doubts: []string{"late"}, Nodes: map[string]Node{},
 		Networks: map[string]Network{"fabric": {Kind: "InfiniBand", State: "a state", Faults: []reconcile.Fault{fault.Fault}}},
 		Site: reconcile.Saved{Facts: held, Refused: map[string][]string{"tray-1": {"unit.power"}},
@@ -88,7 +88,7 @@ func everything(of Of) (*Snapshot, Kept) {
 		reconcile.Waiting{ID: n + 2, At: at, Network: fault})
 	for _, name := range []string{"tray-1", "shelf-1", "inner-1", "host-1"} {
 		snap.Nodes[name] = Node{Roost: "a-digest", Captures: map[string]string{"c1": "a-digest"},
-			Snapshot: json.RawMessage(`{"format":1}`)}
+			Snapshot: json.RawMessage(`{"format":1}`), Tyto: "v0.16.1"}
 	}
 	return snap, kept
 }
@@ -146,7 +146,7 @@ func TestSavedFiles(t *testing.T) {
 		}
 		snap, kept := everything(of)
 		one, other := filepath.Join(dir, "snapshot"), filepath.Join(dir, "kept")
-		if *update {
+		if update.Asked() { // writes those that are not there
 			if _, err := os.Stat(one); err != nil {
 				if err := Write(one, giving(snap)); err != nil {
 					t.Fatal(err)

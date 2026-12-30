@@ -35,7 +35,7 @@ whole paths. Without them these tests are skipped, which `make test` and `make c
 alone they fail. `make real` runs all tests with them, one package at a time:
 
 ```sh
-git clone --depth 1 --branch v0.16.0 https://github.com/sineferro/tyto ../tyto
+git clone --depth 1 --branch v0.16.1 https://github.com/sineferro/tyto ../tyto
 go build -C ../tyto -o ../bin/tyto .
 make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath ../tyto/testing/roost)"
 ```
@@ -91,6 +91,8 @@ first line. What may change under it:
 - **A new word** in a member that has fixed ones, as a new doubt, leaves the version as it is too, and an older release says the
   same of a file that has it.
 - **Anything else**, as another name, form or meaning of a member, needs the next number, and code that still reads the last one.
+- **The part of a node** is as its tyto wrote it, and parliament never looks into it. Each node is asked whether it would take its
+  part before one is changed.
 - **The digest of the site** is in both, of its JSON in the form of RFC 8785. It has no part of what a run does not go by, which
   `asWritten` leaves out. A new member of `site.Site` has to be zero for a file that does not say it, or every
   saved file is of another site. A member that is renamed needs a tag with its old name.

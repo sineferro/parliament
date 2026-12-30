@@ -16,9 +16,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
@@ -96,6 +96,8 @@ func (d *direct) Join(ctx context.Context, enclosure string, n nodeapi.Node) err
 	}
 	return nil
 }
+
+func (d *direct) Found() map[string]timing.Found { return map[string]timing.Found{} }
 
 func (d *direct) Check(_ context.Context, enclosure string) error {
 	d.mu.Lock()
@@ -272,7 +274,8 @@ func (r *rig) passes(n int) {
 
 // events is what the log got since the last call, each as kind enclosure key=value.
 func (r *record) events() []string {
-	evs, next, _ := r.log.After(r.seen, 100000)
+	is := r.log.After(r.seen, 100000)
+	evs, next := is.Events, is.Next
 	r.seen = next
 	var out []string
 	for _, e := range evs {
@@ -603,15 +606,15 @@ func TestLinkFollowsPowerOfBothEnds(t *testing.T) {
 		r.passes(1)
 		r.holds("a", r.a, "main on 2 ok")
 		r.holds("b", r.b, "main on 2 ok")
-		evs, _, _ := r.log.After(seq, 100)
+		evs := r.log.After(seq, 100).Events
 		m, _ := r.b.Machine(r.Context())
 		if len(evs) < 4 {
 			r.Fatalf("events: %v", evs)
 		}
 		source := events.Source{Incarnation: 1, Seq: m.Seq - 2} // before the load and the link
-		r.want("the change", evs[1], events.Event{Seq: seq + 2, At: pressed, Within: duration.Duration(within),
+		r.want("the change", evs[1], events.Event{Seq: seq + 2, At: pressed, Within: duration.Of(within),
 			Kind: events.Change, Enclosure: "b", Source: source, Key: fake.HostPower, Value: "on"})
-		r.want("the link", evs[3], events.Event{Seq: seq + 4, At: pressed, Within: duration.Duration(within), Kind: events.Fact,
+		r.want("the link", evs[3], events.Event{Seq: seq + 4, At: pressed, Within: duration.Of(within), Kind: events.Fact,
 			Key: "link/a/nv0", Value: "up"})
 		r.passes(3)
 		r.want("told", r.told(), []string(nil))
@@ -650,9 +653,9 @@ func TestLinkIsDatedByItsLaterEnd(t *testing.T) {
 				r.do(last, "machine-button", map[string]any{"computer": "host"})
 				first.Delay(every/2, 0)
 				r.passes(4)
-				evs, _, _ := r.log.After(seq, 1000)
+				evs := r.log.After(seq, 1000).Events
 				up := slices.IndexFunc(evs, func(e events.Event) bool { return e.Key == "link/a/nv0" && e.Value == "up" })
-				if up < 0 || !evs[up].At.Equal(at) || evs[up].Within != duration.Duration(within) {
+				if up < 0 || !evs[up].At.Equal(at) || evs[up].Within != duration.Of(within) {
 					r.Errorf("%v, want the link up at %v", evs, at)
 				}
 			})
@@ -671,11 +674,11 @@ func TestAFactIsNeverOfBeforeItsLastChange(t *testing.T) {
 		r.act(cable(false))
 		r.do(r.b, "machine-button", map[string]any{"computer": "host"})
 		r.passes(3)
-		evs, _, _ := r.log.After(seq, 1000)
+		evs := r.log.After(seq, 1000).Events
 		var got []instant
 		for _, e := range evs {
 			if e.Kind == events.Fact && e.Key == "link/a/nv0" {
-				got = append(got, instant{e.At, time.Duration(e.Within)})
+				got = append(got, instant{e.At, e.Within.Duration})
 			}
 		}
 		if len(got) < 2 || got[len(got)-2] != (instant{at: at}) || got[len(got)-1] != got[len(got)-2] {
@@ -702,9 +705,9 @@ func TestACIsDatedByTheLaterShelf(t *testing.T) {
 		last.Set("out", nodeapi.Value{Text: "on"})
 		first.Delay(every/2, 0)
 		r.passes(4)
-		evs, _, _ := r.log.After(seq, 1000)
+		evs := r.log.After(seq, 1000).Events
 		on := slices.IndexFunc(evs, func(e events.Event) bool { return e.Key == facts.KeyAC && e.Value == "on" })
-		if on < 0 || !evs[on].At.Equal(at) || evs[on].Within != duration.Duration(within) {
+		if on < 0 || !evs[on].At.Equal(at) || evs[on].Within != duration.Of(within) {
 			r.Errorf("%v, want AC on at %v", evs, at)
 		}
 	})
@@ -926,7 +929,8 @@ func TestChangesThatDoNotAdvance(t *testing.T) {
 	run(t, nil, func(r *rig) {
 		s, _ := r.a.Status(r.Context())
 		r.join("a", &odd{Node: r.a, changes: func(after uint64) nodeapi.Changes {
-			return nodeapi.Changes{Seed: s.Seed, Seq: after, Whole: true, Changes: make([]nodeapi.Change, fullPage)}
+			return nodeapi.Changes{Seed: s.Seed, Seq: after, Whole: true, More: true,
+				Changes: make([]nodeapi.Change, nodeapi.MaxChanges)}
 		}}, 2)
 		r.passes(int(limit/every) + 5)
 		r.want("told", r.told()[:1], []string{"lost a"})
@@ -997,7 +1001,7 @@ func TestWaiting(t *testing.T) {
 		if err := r.k.Cancel(ids[1]); !errors.Is(err, ErrOver) {
 			r.Errorf("Cancel of what was done = %v", err)
 		}
-		evs, _, _ := r.log.After(r.seen, 1)
+		evs := r.log.After(r.seen, 1).Events
 		r.want("the fact's instant", []any{evs[0].At, evs[0].Key}, []any{at, "bus-broken/bar"})
 	})
 }
@@ -1015,7 +1019,7 @@ func TestFactsChangeInTheOrderOfTheirInstants(t *testing.T) {
 		r.act(leak(facts.LeakSmall))
 		r.passes(1)
 		r.act(cable(false))
-		evs, _, _ := r.log.After(seq, 100)
+		evs := r.log.After(seq, 100).Events
 		evs = slices.DeleteFunc(evs, func(e events.Event) bool { return e.Kind != events.Fact })
 		if len(evs) != 5 || !slices.IsSortedFunc(evs, func(a, b events.Event) int { return a.At.Compare(b.At) }) {
 			r.Errorf("%v, want 5 facts in the order of their instants", evs)
@@ -1170,7 +1174,7 @@ func TestResultsAreTold(t *testing.T) {
 		at := r.clk.Now()
 		seq := r.seen
 		r.act(leak(facts.LeakSmall))
-		evs, _, _ := r.log.After(seq+1, 1)
+		evs := r.log.After(seq+1, 1).Events
 		if len(evs) != 1 {
 			r.Fatal("nothing told of a late act")
 		}
@@ -1202,15 +1206,32 @@ func TestBadActs(t *testing.T) {
 
 func TestReadOnWhileThereIsMore(t *testing.T) {
 	run(t, nil, func(r *rig) {
-		for i := range 2*fullPage + 10 {
-			r.a.Set("noise", nodeapi.Value{Text: fmt.Sprint(i)})
+		for i := range nodeapi.MaxChanges + 10 {
+			r.clk.Advance(1)
+			r.a.Set("noise", nodeapi.Value{Text: fmt.Sprint(i)}) // two at an instant, so that the last read's one leaves a gap
+			r.a.Set("hum", nodeapi.Value{Text: fmt.Sprint(i)})
 		}
+		r.clk.Advance(1)
 		r.do(r.a, "machine-ac-loss", map[string]any{"feed": "feed-a"})
 		r.passes(1)
 		// b is told at the same time as a.
 		got := slices.DeleteFunc(r.events(), func(e string) bool { return strings.HasPrefix(e, "change b") })
 		r.want("changes, and no key that nobody follows", got[:5], []string{"change a node.power=ac-off",
 			"change a host.power=off", "change a load=50", "fact  link/a/nv0=down", "reasserted a node.power=ac-on"})
+	})
+}
+
+// The change that is asked for again takes room, so an instant that just fits does not.
+func TestReadOnOverAnInstantThatFillsAPage(t *testing.T) {
+	run(t, nil, func(r *rig) {
+		r.clk.Advance(1)
+		r.a.Set("nv0.link-width", nodeapi.Value{Text: "1"})
+		for i := range nodeapi.MaxChanges - 1 {
+			r.a.Set("noise", nodeapi.Value{Text: fmt.Sprint(i)})
+		}
+		r.passes(3)
+		r.holds("a", r.a, well)
+		r.want("told", r.told(), []string{"gap a", "reasserted a nv0.link-width=2"})
 	})
 }
 
@@ -1445,7 +1466,7 @@ func TestNodeThatRefusesTheScale(t *testing.T) {
 		r.passes(5)
 		r.holds("a", r.a, dark)
 		r.want("told", r.told(), []string{"back a =new-run", "new-run a", "refused a clock-scale="})
-		evs, _, _ := r.log.After(0, 100000)
+		evs := r.log.After(0, 100000).Events
 		for _, e := range evs {
 			if e.At.Before(epoch) {
 				r.Errorf("%s of %s is at %v", e.Kind, e.Key, e.At)

@@ -35,8 +35,7 @@ type asked struct {
 func launchNumbered(t *testing.T) (asked, func() error) {
 	t.Helper()
 	_, roost := realnode.Need(t)
-	t.Setenv(realnode.Roost, nodetest.CardRoost(t, roost))
-	o, stop := launch(t, runDir(t), numberedSite)
+	o, stop := launch(t, runDir(t), numberedSite, "--roost", nodetest.CardRoost(t, roost))
 	return asked{o, bmcsOf(o)}, stop
 }
 
@@ -75,6 +74,7 @@ func (a asked) shows(name, key, text string) event {
 }
 
 func TestTheNumbersOfARealCard(t *testing.T) {
+	t.Parallel()
 	const (
 		serial, mac  = "q:" + nodetest.Card + ".serial", "q:" + nodetest.Card + ".mac." + nodetest.CardPort
 		guid, fault  = "q:" + nodetest.Card + ".guid." + nodetest.CardPort, "f:" + nodetest.Card + ".misseat"
@@ -161,6 +161,7 @@ func TestTheNumbersOfARealCard(t *testing.T) {
 
 // A BMC that is out answers nothing, and all the rest of its machine goes on.
 func TestARealBMCThatIsOut(t *testing.T) {
+	t.Parallel()
 	a, stop := launchNumbered(t)
 	const answers, none = "no-clock", "absent" // the platform's BMC shows no date
 	clock := func() (reason string) {

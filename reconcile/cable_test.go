@@ -66,7 +66,8 @@ func (r *rig) dark(name string) bool {
 
 // cables is the facts on links that the log got since the last call.
 func (r *rig) cables() (all []string) {
-	evs, next, _ := r.log.After(r.seen, 100000)
+	is := r.log.After(r.seen, 100000)
+	evs, next := is.Events, is.Next
 	r.seen = next
 	for _, e := range evs {
 		if e.Kind == events.Fact {

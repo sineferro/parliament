@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/sineferro/flightpath/operator"
+	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/parliament/snapshot"
 )
@@ -84,7 +84,7 @@ func refused(err error) error {
 	if !errors.As(err, &no) {
 		return err
 	}
-	r := &refusal{status: http.StatusConflict, Reason: no.Reason, Enclosures: no.Enclosures}
+	r := &refusal{status: http.StatusConflict, Reason: no.Reason, Enclosures: no.Enclosures, Detail: no.Note}
 	if no.Reason == snapshot.NotSnapshot || no.Reason == snapshot.OtherVersion {
 		r.status = http.StatusBadRequest
 	}

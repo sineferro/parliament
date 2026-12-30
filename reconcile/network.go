@@ -11,9 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
+
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -168,7 +169,7 @@ func (k *Keeper) doFault(ctx context.Context, w Waiting, t turn) error {
 	err := k.timing.Until(ctx, w.At)
 	if err == nil {
 		// The wait for its turn counts, or one network that hangs would hold the gate for as many limits as it has acts.
-		limited, cancel := timeout.With(ctx, k.base, faultLimit)
+		limited, cancel := clock.WithTimeout(ctx, k.base, faultLimit)
 		defer cancel()
 		if err = t.wait(limited); err == nil {
 			err = k.networks.Do(limited, *w.Network, w.ID)
@@ -204,10 +205,11 @@ type Cables struct {
 	Enclosures map[string]Powered
 }
 
-// Powered is an enclosure as its cables see it, and which run and life of its node that is of.
+// Powered is an enclosure as its cables see it, and which run and life of its node that is of. Hardware counts, within an
+// incarnation, how often a part of it may have got other numbers, as one that was replaced.
 type Powered struct {
-	On                bool
-	Incarnation, Life int
+	On                          bool
+	Incarnation, Life, Hardware int
 }
 
 // Cables gives those of now, and a channel that is closed once they may be others.
@@ -219,7 +221,7 @@ func (k *Keeper) Cables() (Cables, <-chan struct{}) {
 	for name := range k.site.Enclosures {
 		e := Powered{On: k.model.Powered(name)}
 		if n := k.nodes[name]; n != nil {
-			e.Incarnation, e.Life = n.incarnation, n.life
+			e.Incarnation, e.Life, e.Hardware = n.incarnation, n.life, n.hardware
 		}
 		c.Enclosures[name] = e
 	}

@@ -10,15 +10,13 @@ import (
 
 	"github.com/sineferro/roost/platform/statekey"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/nodeapi"
 )
 
-// fullPage is the most changes that a node gives at once.
-const fullPage = nodeapi.MaxChanges
-
-// mostPages is how many of them a node may give in a row. Until it then gives less, it is read whole at the usual pace.
+// mostPages is how many answers with more behind them a node may give in a row. Until there is no more, it is then read whole at
+// the usual pace.
 const mostPages = 4
 
 // The values of Back and Gap: what the node is since it was last read, "" for the same.
@@ -30,7 +28,7 @@ const (
 // reading is what one read gave.
 type reading struct {
 	whole   bool
-	full    bool // it had as many changes as a node gives at once
+	behind  bool // the node had later changes than those that it gave
 	seed    string
 	life    int
 	seq     uint64
@@ -40,10 +38,12 @@ type reading struct {
 	machine nodeapi.Machine // where the read was of all of it
 	noScale bool            // the node refused the site's scale
 	wrong   map[string]uint64
+
+	renumbered bool // a part may have other numbers than at the last read
 }
 
 // more says that the node has more to give at once.
-func (r reading) more() bool { return r.full && !r.whole }
+func (r reading) more() bool { return r.behind && !r.whole }
 
 // change is one of a followed key, in site time.
 type change struct {
@@ -74,7 +74,7 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 		return reading{}, err
 	}
 	// Where a run begins after this, the next read finds that.
-	r := reading{whole: true, full: len(c.Changes) >= fullPage, seed: c.Seed, anew: n.known && c.Seed != n.seed}
+	r := reading{whole: true, renumbered: n.known, behind: c.More, seed: c.Seed, anew: n.known && c.Seed != n.seed}
 	if s.Seed == c.Seed {
 		r.wrong = s.Wrong()
 	}
@@ -95,7 +95,9 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 			}
 			r.anew = m.Life == n.life && m.Seq < n.seq
 		}
-		if join = join || r.anew; !join && c.Whole && (!r.full || n.pages < mostPages) {
+		// The change that is asked for again takes room. Where the next instant then does not fit, no answer ever gives it.
+		stuck := c.More && len(c.Changes) == 0
+		if join = join || r.anew; !join && c.Whole && !stuck && (!r.behind || n.pages < mostPages) {
 			if c.Seq < n.seq || c.Seq == n.seq && len(c.Changes) > 0 {
 				return reading{}, nodeapi.ErrNoAnswer
 			}
@@ -104,8 +106,8 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 				newest := c.Changes[len(c.Changes)-1]
 				last, seq = newest.At, newest.Seq
 			}
-			return reading{seed: n.seed, life: n.life, seq: seq, last: last, full: r.full, wrong: r.wrong,
-				changes: k.followed(n, c.Changes)}, nil
+			return reading{seed: n.seed, life: n.life, seq: seq, last: last, behind: r.behind, wrong: r.wrong,
+				changes: k.followed(n, c.Changes), renumbered: slices.ContainsFunc(c.Changes, ofANumber)}, nil
 		}
 	}
 	if r.anew && !begins { // it may be of another tyto
@@ -129,6 +131,12 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 	r.life, r.seq, r.machine = m.Life, m.Seq, m
 	r.changes = k.followed(n, differences(n, m))
 	return r, nil
+}
+
+// ofANumber says whether a change is of what tells a part from another.
+func ofANumber(c nodeapi.Change) bool {
+	part, _, _ := statekey.Key(c.Key).Identity()
+	return part != ""
 }
 
 // differences is what must have changed for the node to hold what m does.
@@ -180,7 +188,10 @@ func (k *Keeper) take(n *node, r reading) []order {
 		return nil
 	}
 	first := !n.known
-	if first || n.lost || n.life != r.life {
+	if r.renumbered {
+		n.hardware++
+	}
+	if first || n.lost || n.life != r.life || r.renumbered {
 		k.recable()
 	}
 	if first || r.anew {
@@ -189,7 +200,7 @@ func (k *Keeper) take(n *node, r reading) []order {
 	n.awaits = k.awaitsCard(n)
 	k.returned(n, r, now)
 	n.known, n.lost, n.failure, n.tries, n.answeredAt = true, false, nil, 0, answered
-	if n.pages++; !r.full {
+	if n.pages++; !r.behind {
 		n.pages = 0
 	}
 	n.seed, n.life, n.seq, n.last, n.lastRead = r.seed, r.life, r.seq, r.last, now
@@ -212,7 +223,7 @@ func (k *Keeper) take(n *node, r reading) []order {
 		}
 		if !first && !n.silent[c.Key] {
 			source.Seq = c.Seq
-			k.log.Append(events.Event{At: c.at, Within: duration.Duration(c.within), Kind: events.Change,
+			k.log.Append(events.Event{At: c.at, Within: duration.Of(c.within), Kind: events.Change,
 				Enclosure: n.enclosure, Source: source, Key: c.Key, Value: n.textOf(c.Key)})
 		}
 		// What changed at one instant is one reading, or the model would see states that never were.

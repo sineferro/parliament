@@ -1,5 +1,14 @@
 # Parliament
 
+<img src="docs/parliament.svg" alt="" width="150" align="right">
+
+[![unit tests][tests badge]][tests] [![release][release badge]][releases]
+
+[tests badge]: https://github.com/sineferro/parliament/actions/workflows/unit.yml/badge.svg?branch=main
+[tests]: https://github.com/sineferro/parliament/actions/workflows/unit.yml?query=branch%3Amain
+[release badge]: https://img.shields.io/github/v/release/sineferro/parliament
+[releases]: https://github.com/sineferro/parliament/releases
+
 Parliament runs many [tyto](https://github.com/sineferro/tyto) nodes as one site, and holds what no single one of them owns: what
 feeds what, what cools what, which port is cabled to which, where each thing sits, and what time it is.
 
@@ -9,7 +18,7 @@ a shelf's own is planned. Parliament starts or attaches to those nodes and makes
 each node's operator API. A tool under test talks to the nodes directly, never through parliament.
 
 This is early work: every format may change from one release to the next, but later releases read the snapshots and run
-directories of earlier ones. It needs tyto v0.16.0 or later.
+directories of earlier ones. It needs tyto v0.16.1 or later.
 
 A [release](https://github.com/sineferro/parliament/releases) has the program for Linux, macOS and FreeBSD, and
 [images](docs/guides/lab.md#get-the-images) for a lab. Or [build it](#build-and-test).

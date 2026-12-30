@@ -19,11 +19,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/sineferro/parliament/internal/realnode"
 )
 
 // TestNodesEndWhileTheyStart has a group's container end when it is told to, while a node has not said yet that it is up. Each
 // node has the accounts as a file that is closed, though the one that is mounted is open.
 func TestNodesEndWhileTheyStart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	settings, secrets, run, bin := filepath.Join(dir, "settings"), filepath.Join(dir, "secrets"), filepath.Join(dir, "run"),
 		filepath.Join(dir, "bin")
@@ -40,7 +43,7 @@ func TestNodesEndWhileTheyStart(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(file, []byte(text), 0o700); err != nil {
+		if err := realnode.Program(file, text); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -126,6 +129,7 @@ const (
 
 // TestPowersOn has the machines turned on once their BMCs take it, and one that refuses it asked once and told of.
 func TestPowersOn(t *testing.T) {
+	t.Parallel()
 	const systems, reset = "/redfish/v1/Systems", "/redfish/v1/Systems/1/Actions/ComputerSystem.Reset"
 	for name, c := range map[string]struct {
 		codes []int
@@ -169,6 +173,7 @@ func TestPowersOn(t *testing.T) {
 
 // TestReadersOfALab has the tokens that may only read given to parliament, as a file that is closed, where the lab has any.
 func TestReadersOfALab(t *testing.T) {
+	t.Parallel()
 	said, err := serving(t, "127.0.0.1", accounts, "POWERED=\n", nil)
 	if err != nil || strings.Contains(said, "--read-token-file") {
 		t.Errorf("without any it gave %v\n%s", err, said)
@@ -181,6 +186,7 @@ func TestReadersOfALab(t *testing.T) {
 
 // TestTokensOfGroups has parliament told both tokens of the groups' nodes, the one for reading as such.
 func TestTokensOfGroups(t *testing.T) {
+	t.Parallel()
 	said, err := serving(t, "127.0.0.1", accounts, "POWERED=\nAPART=yes\n", nil)
 	const want = `--attach-tokens 600 "*": {token: "t", readToken: "r", user: "admin", password: "a\"b"}` + "\n"
 	if err != nil || !strings.Contains(said, want) {
@@ -190,6 +196,7 @@ func TestTokensOfGroups(t *testing.T) {
 
 // TestLittleCodeIsKept has QEMU keep no more of the code that it made than the pod has room for, and all else as tyto gives it.
 func TestLittleCodeIsKept(t *testing.T) {
+	t.Parallel()
 	run := func(args ...string) (string, error) {
 		return stubbed(t, "lab-qemu", nil, map[string]string{"qemu-system-x86_64": `printf '%s\n' "$@"` + "\n"}, args...)
 	}
@@ -203,6 +210,7 @@ func TestLittleCodeIsKept(t *testing.T) {
 }
 
 func TestServeWithoutAddress(t *testing.T) {
+	t.Parallel()
 	said, err := serving(t, "", accounts, powered, func(http.ResponseWriter, *http.Request) {})
 	if err == nil || !strings.Contains(said, "no IPv4 address") || bytes.Contains([]byte(said), []byte("parliament ")) {
 		t.Errorf("%v\n%s", err, said)
@@ -211,6 +219,7 @@ func TestServeWithoutAddress(t *testing.T) {
 
 // TestAccountsAreClosed has the accounts given as a file that only its owner may read, though the one that is mounted is open.
 func TestAccountsAreClosed(t *testing.T) {
+	t.Parallel()
 	said, err := serving(t, "127.0.0.1", accounts, "POWERED=\n", func(http.ResponseWriter, *http.Request) {})
 	if err != nil || !strings.HasSuffix(said, "\naccounts 600 "+accounts) {
 		t.Errorf("%v\n%s", err, said)
@@ -220,6 +229,7 @@ func TestAccountsAreClosed(t *testing.T) {
 // TestPowersOnWhatItFinds has a BMC that takes a request and never answers it asked again, and one that names no computer told
 // of and not asked to turn it on.
 func TestPowersOnWhatItFinds(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		hangs, there bool
 		says         string
@@ -256,6 +266,7 @@ func TestPowersOnWhatItFinds(t *testing.T) {
 
 // TestServeWithoutAdministrator has a lab end where it needs a login that the accounts do not have, and only there.
 func TestServeWithoutAdministrator(t *testing.T) {
+	t.Parallel()
 	for settings, needs := range map[string]bool{"POWERED=\n": false, powered: true, "POWERED=\nAPART=yes\n": true} {
 		said, err := serving(t, "127.0.0.1", "op:pw:Operator\n", settings, func(http.ResponseWriter, *http.Request) {
 			t.Errorf("%q: it asked a BMC", settings)

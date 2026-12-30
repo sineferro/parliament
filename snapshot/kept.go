@@ -5,14 +5,14 @@ package snapshot
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"slices"
 
+	"github.com/sineferro/libhootl/files/bounded"
+	"github.com/sineferro/libhootl/files/sealed"
+
 	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/internal/wholefile"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
@@ -36,34 +36,25 @@ type Kept struct {
 // WriteKept puts k in place of what the file has. A process or a computer that ends meanwhile leaves the one or the other, whole.
 // A directory has one writer at a time.
 func WriteKept(path string, k Kept) error {
-	body, err := json.Marshal(k)
-	if err != nil {
-		return err
-	}
-	return wholefile.Replace(path, func(w io.Writer) error { return keptFormat.seal(w, body) })
+	return keptFormat.Replace(path, func() ([]byte, error) { return json.Marshal(k) })
 }
 
 // ReadKept gives what WriteKept wrote, nil where there is no file.
 func ReadKept(path string) (*Kept, error) {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	body, err := keptFormat.Read(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return nil, nil
-	}
-	if err != nil {
+	case errors.Is(err, sealed.ErrVersion):
+		return nil, ErrKeptVersion
+	case errors.Is(err, sealed.ErrDamaged), errors.Is(err, sealed.ErrOther) && !errors.Is(err, bounded.ErrNotRegular):
+		return nil, ErrKept
+	case err != nil:
 		return nil, err
 	}
 	k := new(Kept)
-	body, err := keptFormat.unseal(b)
-	if err == nil {
-		err = opened(body, k)
-	}
-	if err == nil && (!areDoubts(k.Doubts) || !areDoubts(k.Before)) {
+	if opened(body, k) != nil || !areDoubts(k.Doubts) || !areDoubts(k.Before) {
 		return nil, ErrKeptVersion
-	}
-	if no, is := errors.AsType[*Error](err); is && no.Reason == OtherVersion {
-		return nil, ErrKeptVersion
-	} else if err != nil {
-		return nil, ErrKept
 	}
 	return k, nil
 }

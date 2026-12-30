@@ -14,7 +14,7 @@ machine:
 You need Go 1.27, git, curl and jq, on Linux, macOS or a BSD. In an empty directory:
 
 ```sh
-GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.16.0
+GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.16.1
 for name in flightpath parliament; do git clone --depth 1 https://github.com/sineferro/$name; done
 go build -C parliament -o ../bin/ .
 (umask 077; echo 'admin:example-password-1:Administrator' > accounts)
@@ -67,6 +67,15 @@ curl -sk -u admin:example-password-1 $gpu/Ports/NVLink_0 | jq .ActiveWidth
 
 Four are `NMX_GPU_HEALTH_DEGRADED`, and the port of the tray has a width of 0. `"out": false` puts the cartridge back.
 
+Swap a GPU for another. The BMC shows other numbers at once, and NMX-C has the new id a moment later:
+
+```sh
+curl -s -H "$auth" $api/operator/machine-replace -d '{"enclosures": ["tray-1"], "body": {"component": "gpu0"}}'
+sleep 1
+gpus
+curl -sk -u admin:example-password-1 $gpu | jq '.SerialNumber, .Oem'
+```
+
 ## InfiniBand
 
 Each tray has two InfiniBand adapters, `hca0` cabled to `leaf-1` and `hca1` to `leaf-2`, and both leaves are cabled to `spine-1`
@@ -115,8 +124,7 @@ All of it. The makers, models, serial numbers and readings are made up, in the s
 here is a model of a product or was compared with one. In particular:
 
 - `Oem.Nvidia.MNNVLinkTopology.IBGUID` of a GPU is there because a client of the protocol looks for a GPU's fabric id in that
-  place. The ids are made up. They have no letters as tyto gives every tray ids and serial numbers of its own, and would put any
-  letter in place of a hexadecimal one.
+  place. The ids are made up, and tyto gives every tray, and every GPU that is swapped in, ids and serial numbers of its own.
 - The width of a port, `ActiveWidth`, is 4 with the cable in and 0 without. `LinkStatus` is left out, as tyto cannot make it
   follow a cable.
 - The InfiniBand adapters and switches are of no real model. Their GUIDs are flightpath's, and Redfish has none.

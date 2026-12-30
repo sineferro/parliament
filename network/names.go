@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/sineferro/flightpath/topology/cabling"
@@ -28,10 +27,7 @@ type names struct {
 	terminals []string
 }
 
-var (
-	lastDigits = regexp.MustCompile(`[0-9]+$`)
-	unnamed    = regexp.MustCompile(`^$|Mellanox Technologies`) // what the firmware says of a node that nobody named
-)
+var unnamed = regexp.MustCompile(`^$|Mellanox Technologies`) // what the firmware says of a node that nobody named
 
 // name gives each node the site's name if what it calls itself has that in it, as leaf-1, tray-1/hca0 or host-1 mlx5_0 do. A name
 // that two nodes have is neither's. It gives what the site and the nodes leave open.
@@ -183,21 +179,25 @@ func plug(s *site.Site, kind, device string, number int) string {
 	return ""
 }
 
-// ports is those of a switch by the numbers that the site tells or, where it tells none, by those that their names end in. It is
-// nil where two have the same, as those that a cable is split to: then no name can be trusted.
+// ports is those of a switch by their numbers, and whether some of these are guessed. It is nil where two have the same, as those
+// that a cable is split to: then no name can be trusted.
 func ports(s *site.Site, kind string) (by map[int]string, guessed bool) {
-	all, k := infiniband(s, kind), s.Kinds[kind]
-	guessed = !slices.ContainsFunc(all, func(name string) bool { return k.Network[name].Number > 0 })
+	of := map[string][]string{} // by network, as each has its own numbers
+	for _, name := range infiniband(s, kind) {
+		net, _ := network(s, kind, name)
+		of[net] = append(of[net], name)
+	}
+	k := s.Kinds[kind]
 	by = map[int]string{}
-	for _, name := range all {
-		number := k.Network[name].Number
-		if guessed {
-			number, _ = strconv.Atoi(lastDigits.FindString(name))
-		}
-		if number > 0 && by[number] != "" {
-			return nil, guessed
-		} else if number > 0 {
-			by[number] = name
+	for _, names := range of {
+		numbers, guess := k.PortNumbers(names)
+		guessed = guessed || guess
+		for name, number := range numbers {
+			if number > 0 && by[number] != "" {
+				return nil, guessed
+			} else if number > 0 {
+				by[number] = name
+			}
 		}
 	}
 	return by, guessed

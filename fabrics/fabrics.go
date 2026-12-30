@@ -20,10 +20,9 @@ import (
 	"github.com/sineferro/flightpath/network/ib"
 	"github.com/sineferro/flightpath/network/nvlink"
 	"github.com/sineferro/flightpath/nmxc/gpuid"
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
@@ -265,7 +264,7 @@ func (n *Networks) Start() {
 
 func (n *Networks) close() error {
 	defer n.stop()
-	ctx, cancel := timeout.With(context.Background(), n.site.Base, closing)
+	ctx, cancel := clock.WithTimeout(context.Background(), n.site.Base, closing)
 	defer cancel()
 	var wg sync.WaitGroup
 	errs := make([]error, len(n.all))

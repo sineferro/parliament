@@ -4,6 +4,7 @@ package command
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
 
 	"github.com/sineferro/parliament/internal/serve"
 	"github.com/sineferro/parliament/platforms"
@@ -36,9 +37,13 @@ func TestRun(t *testing.T) {
 		"ibsim: ibsim, opensm: opensm, umad2sim: libumad2sim.so, "+
 		"ufm: {listen: \"127.0.0.1:0\", tokenFile: "+open+"}}}}\n"), 0o600)
 	other := filepath.Join(dir, "tyto")
-	os.WriteFile(other, []byte("#!/bin/sh\necho roost v0.0.1\n"), 0o700)
-	same := filepath.Join(dir, "tyto-of-the-same")
-	os.WriteFile(same, []byte("#!/bin/sh\necho roost "+platforms.Version()+"\n"), 0o700)
+	os.WriteFile(other, []byte("#!/bin/sh\nprintf 'roost v0.0.1\\nformat "+platforms.Format+"\\n'\n"), 0o700)
+	same, newer := filepath.Join(dir, "tyto-of-the-same"), filepath.Join(dir, "tyto-of-a-later-format")
+	untold := filepath.Join(dir, "tyto-of-a-workspace")
+	os.WriteFile(untold, []byte("#!/bin/sh\nprintf 'roost unknown\\nformat "+platforms.Format+"\\n'\n"), 0o700)
+	os.WriteFile(same, []byte("#!/bin/sh\nprintf 'roost "+cmp.Or(platforms.Version(), "unknown")+"\\nformat "+
+		platforms.Format+"\\n'\n"), 0o700)
+	os.WriteFile(newer, []byte("#!/bin/sh\nprintf 'roost unknown\\nformat roost/v9\\n'\n"), 0o700)
 	damaged := filepath.Join(dir, "damaged")
 	os.Mkdir(damaged, 0o700)
 	os.WriteFile(filepath.Join(damaged, "kept"), nil, 0o600)
@@ -67,10 +72,13 @@ func TestRun(t *testing.T) {
 		{"a site", []string{"check", good}, 0, "5 enclosures, 4 links\n", ""},
 		{"the example's site", []string{"check", rack, "--roost", roost}, 0, "6 enclosures, 2 links\n", ""},
 		{"nodes of another release", []string{"check", rack, "--roost", roost, "--tyto", other}, 0, "6 enclosures, 2 links\n",
-			"level=WARN msg=\"the nodes may refuse or pass over what the roost has, as their tyto has " +
-				"another release of roost\" tytoRoost="},
+			"level=INFO msg=\"the nodes read the roost by another release of roost\" tytoRoost=v0.0.1 "},
+		{"nodes of another format", []string{"check", rack, "--roost", roost, "--tyto", newer}, 0, "6 enclosures, 2 links\n",
+			"level=WARN msg=\"the nodes will not read the roost, as their tyto is for another format of it\" tytoFormat="},
 		{"nodes of the same", []string{"check", rack, "--roost", roost, "--tyto", same}, 0, "6 enclosures, 2 links\n", ""},
-		{"a start of the same", serves("--tyto", other), serve.NotUp, "", "level=INFO msg=\"the nodes may refuse"},
+		{"nodes that do not know their release", []string{"check", rack, "--roost", roost, "--tyto", untold}, 0,
+			"6 enclosures, 2 links\n", ""},
+		{"a start of the same", serves("--tyto", other), serve.NotUp, "", "level=INFO msg=\"the nodes read the roost"},
 		{"a tyto that is none", []string{"check", rack, "--roost", roost, "--tyto", open}, 2, "", "does not say which roost"},
 		{"a tyto without a roost", []string{"check", good, "--tyto", other}, 2, "", "--tyto is for --roost"},
 		{"a repeated rack", []string{"check", "examples/two-racks/racks.yaml", "--roost", roost}, 0,
@@ -130,9 +138,8 @@ func TestRun(t *testing.T) {
 		{"no program for a scenario on such a site", []string{"run", racks, loss, "--dir", filepath.Join(dir, "racks")}, 2, "",
 			"an attached enclosure has no token: r1-shelf"},
 		{"racks that are attached", []string{"check", racks}, 0, "6 enclosures, 2 links\n", ""},
-		{"an address for all", serves("--listen", "0.0.0.0:0"), 2, "", "loopback"},
 		{"TLS of a scenario's site", append([]string{"run", rack, loss, "--cert", open}, serves()[2:]...), 2, "", "unknown flag"},
-		{"a relative socket", serves("--listen", "unix:api.sock"), 2, "", "loopback"},
+		{"a relative socket", serves("--listen", "unix:api.sock"), 2, "", "not IP:PORT or unix:/path"},
 		{"no prefix", serves("--prefix", "127.1.0.0"), 2, "", "--prefix"},
 		{"too small a prefix", serves("--prefix", "127.1.0.0/30"), 2, "", "too few"},
 		{"no address", serves("--address", "here"), 2, "", "--address"},
@@ -145,7 +152,6 @@ func TestRun(t *testing.T) {
 			"--client-ca is given and empty"},
 		{"a program of such a variable", serves("--tyto", ""), 2, "", "--tyto is given and empty"},
 		{"none at once", serves("--parallel", "0"), 2, "", "--parallel"},
-		{"a token that all can read", serves("--token-file", open), program.Refused, "", "open to its group or others"},
 		{"attached tokens that all can read", serves("--attach-tokens", open), program.Refused, "",
 			"open to its group or others"},
 		{"a new start of what is not kept", append(serves()[:8:8], "--fresh"), 2, "", "--fresh is for --dir"},

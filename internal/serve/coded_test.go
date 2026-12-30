@@ -9,7 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/files/secret"
 
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/nodeapi/fake"
@@ -17,6 +18,7 @@ import (
 )
 
 func TestCoded(t *testing.T) {
+	t.Parallel()
 	failed := errors.New("it failed")
 	for name, c := range map[string]struct {
 		err    error
@@ -29,8 +31,12 @@ func TestCoded(t *testing.T) {
 		"once the nodes are up":     {failed, true, NotUp},
 		"a snapshot of others":      {fmt.Errorf("x: %w", &snapshot.Error{Reason: snapshot.OtherRoost}), true, program.Usage},
 		"a node that is not there":  {fmt.Errorf("x: %w", &snapshot.Error{Reason: snapshot.NotJoined}), true, NotUp},
-		"another site's facts":      {fmt.Errorf("x: %w", snapshot.ErrKeptRoost), false, program.Refused},
-		"a file that is open":       {fmt.Errorf("%w: x", ErrOpen), true, program.Refused},
+		"a port of another width":   {fmt.Errorf("x: %w", snapshot.ErrKeptRoost), false, program.Refused},
+		"another site's facts":      {fmt.Errorf("x: %w", snapshot.ErrKeptOther), false, program.Refused},
+		"another site's directory":  {fmt.Errorf("x: %w", ErrOtherSite), false, program.Refused},
+		"an open directory":         {fmt.Errorf("x: %w", fleet.ErrOpenDir), false, program.Refused},
+		"a directory in use":        {fmt.Errorf("x: %w", fleet.ErrDirInUse), false, program.Usage},
+		"a file that is open":       {fmt.Errorf("%w: x", secret.ErrOpen), true, program.Refused},
 	} {
 		if got := program.CodeOf(coded(c.err, c.starts)); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
@@ -41,6 +47,7 @@ func TestCoded(t *testing.T) {
 // A snapshot that is refused is a file of the user's that is wrong, whenever that is found out, and the text says which file and
 // why.
 func TestARefusedSnapshotIsAWrongFile(t *testing.T) {
+	t.Parallel()
 	n := serveNode(t, fake.Config{})
 	n.roost = "one"
 	cfg := attaching(t, n)

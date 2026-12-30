@@ -2,7 +2,7 @@
 # The images of a lab, each a target: parliament, guest and relay. The context is this repository. docs/guides/lab.md has the
 # commands
 FROM scratch AS tyto
-ARG TYTO=v0.16.0
+ARG TYTO=v0.16.1
 ADD --keep-git-dir=true https://github.com/sineferro/tyto.git#${TYTO} /
 
 FROM scratch AS flightpath
@@ -20,14 +20,14 @@ COPY --from=flightpath . /src/flightpath
 RUN mkdir -p /out/bin /out/licenses && for of in tyto flightpath; do cd /src/$of \
  && stamp=$(scripts/version.sh || true) \
  && go build -trimpath -o /out/bin/$of \
-   -ldflags "-X main.stamped=$stamp -X github.com/sineferro/flightpath/program.stamped=$stamp" . \
+   -ldflags "-X main.stamped=$stamp" . \
  && /src/parliament/scripts/licenses.sh . > /out/licenses/$of || exit 1; done \
  && cp -r /src/tyto/testing/roost /out/roost && cp -r /src/parliament/images/roost/. /out/roost/
 
 FROM build AS compiled
 RUN cd /src/parliament && mkdir /out/program \
  && go build -trimpath -o /out/program/parliament-linux-amd64 \
-   -ldflags "-X github.com/sineferro/flightpath/program.stamped=$(scripts/version.sh || true)" . \
+   -ldflags "-X main.stamped=$(scripts/version.sh || true)" . \
  && scripts/licenses.sh . > /out/program/LICENSES.txt
 
 # Files by the names that a release gives them, as scripts/release-image.sh puts those of the release in the place of this stage
@@ -36,7 +36,7 @@ COPY --from=compiled /out/program /
 
 # Debian 13 with the project's QEMU and its firmware in /opt/qemu, which tyto is tested with. The tag stands here itself, as
 # Dependabot changes no argument, and scripts/release-image.sh reads it to find QEMU's source
-FROM ghcr.io/sineferro/qemu-build:11.2.0-sineferro-4@sha256:a8b2b643a77f82aca28c78faa5a484fe31a3c3d9502aa44deb1aab86eb97c7cb AS os
+FROM ghcr.io/sineferro/qemu-build:11.2.0-sineferro-5@sha256:55997013e831ee3370848e6fa79f582254a90f896778efef53285d1948e7131e AS os
 FROM os AS parliament
 # in place of the base's own, which are those of QEMU alone
 LABEL org.opencontainers.image.title=parliament \

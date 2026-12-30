@@ -17,6 +17,7 @@ import (
 type Error struct {
 	Reason     string
 	Enclosures map[string]string
+	Note       string // what helps a person to find the cause, "" for nothing
 }
 
 // The Reason of an Error. An error says it by the texts below.
@@ -45,7 +46,7 @@ var ofSite = map[string]string{
 	ActScheduled: "a node's schedule holds an act that somebody else put there",
 	HalfRestored: "the restore did not reach every node",
 	SiteStands:   "the site is as the snapshot, and stands, as a node does not take its scale",
-	NotRestored:  "a node did not stand still, or every node refused its part, and nothing changed",
+	NotRestored:  "a node did not stand still, or refuses its part, and nothing changed",
 }
 
 // What is wrong with the file, or makes it one of something else.
@@ -87,6 +88,9 @@ func (e *Error) Error() string {
 			text += " (" + word + ")"
 		}
 		sep = ", "
+	}
+	if e.Note != "" {
+		text += ": " + e.Note
 	}
 	return text
 }

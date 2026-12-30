@@ -58,13 +58,31 @@ of the linter, as its table is closed: a package that has no place fails, and fi
 7. **The program.** `internal/serve` puts a running site together, and `internal/command` is the command line. The root has
    `main.go`.
 
-Underneath are roost's `clock`, the one source of time, `internal/timeout`, which ends a context by it, and `duration`, a length
-of time as JSON has it. `internal/each` does one thing for many at once, and `internal/plain` is the one rule for a text of the
-user's that `network` or `lab` writes into a file of another program. `internal/secret` says whether a file of a secret is closed
-to others, and `internal/wholefile` writes files that are there whole or not at all.
+Underneath are libhootl's `clock`, the one source of time, and `duration`, a length of time as JSON has it.
+`internal/each` does one thing for many at once, and `internal/plain` is the one rule for a text of the user's that `network` or
+`lab` writes into a file of another program.
 
 `nodeapi/fake`, `nodeapi/nodetest`, `internal/realnode` and `internal/loopback` are for tests. The second holds a fake node and a
 real tyto to the same behaviour, the third finds the real one, and the last has an address for servers that take their port again.
+
+## What comes from libhootl
+
+[libhootl](https://github.com/sineferro/libhootl) has what parliament's programs of the same family need in the same way. A
+change to one of these goes there.
+
+| Package here | Takes |
+|---|---|
+| Whatever goes by time | `clock`, whose driven clock has the tests advance it |
+| `api` | The form of an operator API, from `operator`: the tokens, who may only read, the refusals and the document |
+| `events`, `api` | The numbered events, the reasons why a run is not valid, and the answer to who asks what changed, from `eventlog` and `validity` |
+| `graph`, `api` | The limits on a question in GraphQL and the form of its answer, from `gqlguard` |
+| `internal/command`, `internal/serve` | How a command line ends and is documented, from `program` |
+| `site`, `scenario`, `fabrics`, `lab`, `internal/command` | The reading of a YAML file, and what is wrong with it, from `yamlfile` |
+| `internal/serve`, `fabrics` | The files of tokens and keys, from `secret` and `reread` |
+| `internal/serve` | The API's TLS and its socket, from `tlsfiles` and `unixsocket` |
+| `snapshot` | The files of a state, whole or not there at all, from `sealed` |
+| `fleet` | The running of a node's process and its end, from `group`, and the lock on a run directory, from `dirlock` |
+| `nodeapi`, `api`, `scenario`, `fleet`, `snapshot` | The reading of an answer or a file up to a limit, from `bounded` |
 
 ## What comes from flightpath
 
@@ -75,9 +93,6 @@ parliament's.
 |---|---|
 | `network` | The reports on a network and on routes, and the making of one |
 | `fabrics` | What runs a network |
-| `api` | The form of an operator API, from `operator`: the token, the refusals and the document |
-| `internal/command`, `internal/serve` | How a command line ends and is documented, from `program` |
-| `site`, `scenario`, `fabrics`, `lab`, `internal/command` | The reading of a YAML file, and what is wrong with it, from `yamlfile` |
 
 No other package imports it.
 
@@ -92,9 +107,8 @@ key newer than tyto's passes `parliament check`, and the node that is to serve i
   says where not. No other package reads one: whoever reads a site file is given a function.
 - `site`, `lab`, `platforms`, `reconcile` and `nodeapi/fake` take the form of the keys, `platform/statekey`, and spell none
   themselves: a key has one definition, and that is roost's.
-- Whatever goes by time takes `clock`, whose driven clock has the tests advance it.
 
-The last two import the standard library alone, so they bring nothing with them.
+The last imports the standard library alone, so it brings nothing with it.
 
 ## What comes from tyto
 

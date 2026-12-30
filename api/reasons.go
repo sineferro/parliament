@@ -3,6 +3,8 @@
 package api
 
 import (
+	"github.com/sineferro/libhootl/api/operator"
+
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/snapshot"
 )
@@ -19,7 +21,7 @@ var reasonTexts = map[string]string{
 	noFeed: "The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is " +
 		"gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.",
 
-	readOnly: "The token may only read, and this call is not for such a one. Its body was not read.",
+	operator.ReadOnly: "The token may only read, and this call is not for such a one. Its body was not read.",
 	reconcile.NoReadToken: "There is no token of the node's that may only read, and it was not asked: the file of the attached " +
 		"nodes' tokens names none.",
 	reconcile.ReadTokenRefused: "The node does not take its token that may only read, as one that has ended.",
@@ -36,8 +38,8 @@ var reasonTexts = map[string]string{
 	badQuestion: "The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.",
 	tooDeep:     "The question has fields within fields more than 16 deep.",
 	tooMuch: "The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or " +
-		"the question has more than 1000 fields, more than 16 operations and fragments, or so many variables, spreads and " +
-		"lists that it would take long to check. Ask for less at once.",
+		"be of more than 8 MiB. Or the question has more than 1000 fields, more than 16 operations and fragments, or so many " +
+		"variables, spreads and lists that it would take long to check. Ask for less at once.",
 
 	"no-act":    "The tyto of the nodes of `enclosures` has no such act, and no node was told of it.",
 	"no-answer": "The node did not answer.",
@@ -64,7 +66,8 @@ var reasonTexts = map[string]string{
 		"that it had. It goes on by a scale, or by another restore.",
 	snapshot.HalfRestored: "A restore did not reach every node. Until another does, the site takes no act, scale or " +
 		"snapshot.",
-	snapshot.NotRestored:   "A node did not stand still, or every node refused its part, so none was given or took any.",
+	snapshot.NotRestored: "A node did not stand still, or refuses its part for the reason there, and no node was changed. " +
+		"`detail` may have the versions of tyto.",
 	snapshot.NotSnapshot:   "The file is broken, or is no snapshot of a site.",
 	snapshot.OtherVersion:  "The file is of another version of the format.",
 	snapshot.OtherSite:     "The snapshot is of a site with another file.",

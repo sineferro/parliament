@@ -8,16 +8,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
 )
 
 func checkCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "check SITE", Short: "Read a site file and print the size of the site",
 		Long: `Read a site file and print the size of the site. With --roost its kinds are held to the
 platforms that they name, as serve and run do before they start a node: every feed, port, width and machine key that a platform
-cannot have is an error. With --tyto it warns on stderr where that program reads the roost by the rules of another release of
-roost. With --networks the file for the networks of serve and run is held to the site too. The files that vm names are not looked
-for, as they may be on another computer.`,
+cannot have is an error. With --tyto it warns on stderr where that program reads another format of a roost, and mentions another
+release of roost. With --networks the file for the networks of serve and run is held to the site too. The files that vm names are
+not looked for, as they may be on another computer.`,
 		Args: cobra.ExactArgs(1)}
 	roost := roostFlag(cmd)
 	networks := cmd.Flags().String("networks", "", "the file of the networks to run inside, as serve takes it")
@@ -34,7 +34,7 @@ for, as they may be on another computer.`,
 		}
 		if *tyto != "" {
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-			if err := compareRoosts(cmd.Context(), log, slog.LevelWarn, *tyto); err != nil {
+			if _, err := compareRoosts(cmd.Context(), log, *tyto); err != nil {
 				return program.Usagef("--tyto: %w", err)
 			}
 		}

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sineferro/flightpath/program"
+	"github.com/sineferro/libhootl/cli/program"
 
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/internal/serve"

@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -138,7 +138,7 @@ func TestPerstIsDatedByWhatEndsIt(t *testing.T) {
 	broken(false)
 	k.take(n, reading{changes: []change{host(3, "off"), host(4, "on")}})
 	var last events.Event
-	evs, _, _ := k.log.After(0, 100)
+	evs := k.log.After(0, 100).Events
 	for _, e := range evs {
 		if e.Key == facts.KeyPerst {
 			last = e
@@ -193,7 +193,7 @@ func TestPerstAfterAShortLossOfAC(t *testing.T) {
 		r.passes(3)
 		r.perst("released")
 		var told []string
-		evs, _, _ := r.log.After(0, 100000)
+		evs := r.log.After(0, 100000).Events
 		for _, e := range evs {
 			if e.Kind == events.Fact && (e.Key == facts.KeyPerst || e.Key == "link/a/nv0") {
 				told = append(told, e.Key+"="+e.Value)

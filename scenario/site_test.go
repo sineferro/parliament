@@ -23,9 +23,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
@@ -221,7 +221,7 @@ func (d *demo) apply(at time.Time, a facts.Act) {
 
 func (d *demo) tell(at time.Time, changes []facts.Change) {
 	for _, c := range changes {
-		d.log.Append(events.Event{At: at, Within: duration.Duration(time.Millisecond), Kind: events.Fact,
+		d.log.Append(events.Event{At: at, Within: duration.Of(time.Millisecond), Kind: events.Fact,
 			Enclosure: c.Enclosure, Key: c.Key, Value: c.Value, To: c.To, Loss: c.Loss, Delay: c.Delay})
 	}
 }
@@ -240,7 +240,7 @@ func (d *demo) settle(at time.Time) {
 				has[k] = v.Text
 			}
 			if last := d.read[name]; last != nil && last[fake.HostPower] != has[fake.HostPower] {
-				d.log.Append(events.Event{At: at, Within: duration.Duration(time.Millisecond), Kind: events.Change,
+				d.log.Append(events.Event{At: at, Within: duration.Of(time.Millisecond), Kind: events.Change,
 					Enclosure: name, Key: fake.HostPower,
 					Value: has[fake.HostPower]})
 			}
@@ -356,7 +356,7 @@ func (d *demo) answers(w http.ResponseWriter, r *http.Request) {
 			enclosures[name] = map[string]any{"state": "joined", "life": 1, "powered": true}
 		}
 		answer(w, 200, map[string]any{"site": "demo", "run": "1", "seq": d.log.Last(), "now": d.now(), "scale": d.scale,
-			"lead": duration.Duration(lead), "facts": state, "networks": map[string]any{},
+			"lead": duration.Of(lead), "facts": state, "networks": map[string]any{},
 			"enclosures": enclosures, "standIns": map[string]any{},
 			"valid": len(d.why) == 0, "why": append([]string{}, d.why...)})
 	case "GET /v0/schedule":
@@ -404,7 +404,8 @@ func (d *demo) answers(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			limit = 1000
 		}
-		evs, next, whole := d.log.After(after, limit)
+		is := d.log.After(after, limit)
+		evs, next, whole := is.Events, is.Next, is.Whole
 		answer(w, 200, map[string]any{"run": "1", "changes": append([]events.Event{}, evs...), "seq": next, "whole": whole &&
 			after >= d.drop})
 	case "POST /v0/snapshot", "POST /v0/restore":
@@ -507,7 +508,7 @@ func (d *demo) save(file string) error {
 		s.Nodes[name], _ = n.Snapshot(context.Background())
 	}
 	for _, w := range d.waiting {
-		s.Waiting = append(s.Waiting, reconcile.Left{ID: w.ID, In: duration.Duration(w.At.Sub(d.now())), Act: w.Act})
+		s.Waiting = append(s.Waiting, reconcile.Left{ID: w.ID, In: duration.Of(w.At.Sub(d.now())), Act: w.Act})
 	}
 	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -549,7 +550,7 @@ func (d *demo) restore(file string) error {
 	}
 	d.waiting = nil
 	for _, l := range s.Waiting {
-		d.waiting = append(d.waiting, waitingAct{ID: l.ID, At: now.Add(time.Duration(l.In)), Act: l.Act})
+		d.waiting = append(d.waiting, waitingAct{ID: l.ID, At: now.Add(l.In.Duration), Act: l.Act})
 	}
 	return err
 }
@@ -656,7 +657,7 @@ func (d *demo) act(w http.ResponseWriter, r *http.Request, fact string, when *wh
 			return
 		}
 	} else {
-		at = at.Add(time.Duration(*when.After))
+		at = at.Add(when.After.Duration)
 	}
 	d.wait(at, a)
 	answer(w, 200, map[string]any{"id": d.lastID, "due": at})

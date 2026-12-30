@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/internal/realnode"
 	"github.com/sineferro/parliament/site"
@@ -23,7 +24,7 @@ import (
 // whose platform host shows a serial number.
 func TestTyto(t *testing.T) {
 	tyto, roost := realnode.Need(t)
-	dir := shortDir(t)
+	dir := isolate.SocketDir(t)
 	accounts := filepath.Join(dir, "accounts")
 	os.WriteFile(accounts, []byte("root:synthetic-Pass1:Administrator\n"), 0o600)
 	s := &site.Site{Kinds: map[string]site.Kind{"tray": {Platform: "host", Bundle: "b1"}},

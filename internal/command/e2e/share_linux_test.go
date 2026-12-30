@@ -48,6 +48,7 @@ steps:
 
 // Two real shelves give what two trays draw.
 func TestSharesOfRealNodes(t *testing.T) {
+	t.Parallel()
 	tyto, roost := realnode.Need(t)
 	roost = nodetest.InputRoost(t, tyto, roost)
 	run := runDir(t)

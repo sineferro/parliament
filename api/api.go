@@ -6,28 +6,26 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
-	"sync"
 	"syscall"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/sineferro/flightpath/operator"
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/api/gqlguard"
+	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/graph"
-	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -35,18 +33,11 @@ import (
 	"github.com/sineferro/parliament/timing"
 )
 
-const (
-	headerLimit = 10 * time.Second // the wall's, as net/http has no other
-	idleLimit   = 2 * time.Minute  // the same, of a connection between two requests
-	grace       = 2 * time.Second  // for the requests under way when the site goes
-)
-
 // Config is the running site that the API is of.
 type Config struct {
-	Name, Token string
-	// ReadTokens is those that may only read, as they are now, nil for none.
-	ReadTokens func() []string
-	// ForReader gives the context of a request of one of these, whose nodes are asked in it. nil leaves it as it is.
+	Name string
+	// ForReader gives the context of a request of a token that may only read, whose nodes are asked in it. nil leaves it as it
+	// is.
 	ForReader func(context.Context) context.Context
 	Keeper    *reconcile.Keeper
 	Timing    *timing.Timing
@@ -60,7 +51,7 @@ type Config struct {
 	// Start has the node of an enclosure of the site run, and does nothing to one that does. Its errors are fleet's.
 	Start func(ctx context.Context, enclosure string) error
 	Clock clock.Clock // the wall's, of the API's own limits
-	// Errors is given the lines that net/http logs, and one for each internal-error, one at a time.
+	// Errors is given a line for each internal-error, one at a time.
 	Errors io.Writer
 	// Networks is those that run inside. It never lacks what the log was told before.
 	Networks func() map[string]fabrics.Status
@@ -74,59 +65,21 @@ type Config struct {
 type server struct {
 	Config
 	site context.Context // what was asked for goes on as long as this, whether or not the client waits for it
-	run  string          // another one at each start, as the numbers of the events begin anew
 
 	graph *graph.Graph // nil where GraphQL is turned off
 }
 
 func newServer(ctx context.Context, c Config) *server {
-	s := &server{Config: c, site: ctx, run: rand.Text()}
+	s := &server{Config: c, site: ctx}
 	if c.GraphQL {
 		s.graph = graph.New(c.Plan, c.Keeper.Graph, c.Records)
 	}
 	return s
 }
 
-// Serve answers at l until ctx ends, and closes it. No request is under way any more when it returns.
-func Serve(ctx context.Context, l net.Listener, c Config) error {
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	s := newServer(ctx, c)
-	var under sync.RWMutex // held by each request
-	closed := false
-	defer func() {
-		cancel()
-		under.Lock()
-		defer under.Unlock()
-		closed = true
-	}()
-	routes := s.handler()
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		under.RLock()
-		defer under.RUnlock()
-		if !closed { // one that was read just as its connection closed
-			routes.ServeHTTP(w, r)
-		}
-	})
-	srv := &http.Server{Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx },
-		ReadHeaderTimeout: headerLimit, IdleTimeout: idleLimit,
-		DisableGeneralOptionsHandler: true, // it would answer without the token
-		ErrorLog:                     log.New(c.Errors, "", 0)}
-	failed := make(chan error, 1)
-	wg.Go(func() { failed <- srv.Serve(l) })
-	select {
-	case err := <-failed:
-		return err
-	case <-ctx.Done():
-	}
-	limited, over := timeout.With(context.Background(), c.Clock, grace)
-	defer over()
-	if srv.Shutdown(limited) != nil {
-		return srv.Close()
-	}
-	return nil
+// New makes the API of a site that runs until ctx ends, for clients with one of the tokens.
+func New(ctx context.Context, c Config, tokens operator.Tokens) http.Handler {
+	return newServer(ctx, c).handler(tokens)
 }
 
 // refusal is a request that comes to nothing, as it is answered.
@@ -142,7 +95,9 @@ type refusal struct {
 
 	Cause string `json:"cause,omitempty" doc:"Why [the node did not start](../guides/operator.md#a-node-that-does-not-start)."`
 
-	Errors graph.Mistakes `json:"errors,omitempty" doc:"Why a question in GraphQL was refused, for people, ten at most."`
+	Errors gqlguard.Mistakes `json:"errors,omitempty" doc:"Why a question in GraphQL was refused, for people, ten at most."`
+
+	Detail string `json:"detail,omitempty" doc:"What is wrong, for a person. It is not always there, and its text may change."`
 
 	Address string `json:"address,omitempty" doc:"The address that the node cannot have, as 'tcp 10.0.5.20:443'."`
 }
@@ -214,10 +169,10 @@ type Trust struct {
 func (s *server) status(ctx context.Context, _ *struct{}) (status, error) {
 	state, networks, why := s.trusted()
 	now := s.clock()
-	if !mayDoEverything(ctx) {
+	if !operator.MayDoEverything(ctx) {
 		state, networks = stateForReaders(state), networksForReaders(networks)
 	}
-	return status{s.Name, s.run, now, duration.Measured(s.Keeper.Lead()), state, networks, Trust{len(why) == 0, why}}, nil
+	return status{s.Name, s.Log.Run(), now, events.Measured(s.Keeper.Lead()), state, networks, Trust{len(why) == 0, why}}, nil
 }
 
 // trusted is the state, the networks inside as they were then or later, and every reason not to trust it. A restore that ends in
@@ -236,7 +191,7 @@ type acceptBody struct {
 
 // accept takes the site as it was in a status, which the run and the event are of.
 func (s *server) accept(_ context.Context, in *operator.Body[acceptBody]) (Trust, error) {
-	if in.Body.Run != s.run {
+	if in.Body.Run != s.Log.Run() {
 		return Trust{}, &refusal{status: http.StatusConflict, Reason: "other-run"}
 	}
 	s.Keeper.Accept(in.Body.Seq)
@@ -280,7 +235,7 @@ func (s *server) enclosures() enclosures {
 		}
 		all = append(all, e)
 	}
-	return enclosures{s.run, all}
+	return enclosures{s.Log.Run(), all}
 }
 
 type nodeBody struct {
@@ -354,31 +309,12 @@ func causeOf(err error) (word, address string) {
 	return "", ""
 }
 
-type happened struct {
-	Run     string         `json:"run" doc:"The run of the numbers. Where it is another than before, read all anew."`
-	Changes []events.Event `json:"changes" doc:"The events, in the order of their numbers."`
-	Seq     uint64         `json:"seq" doc:"The number to go on from, as the next 'after'."`
-	Whole   bool           `json:"whole" doc:"Whether none after 'after' was dropped, and it is not past the last."`
-}
-
-func (s *server) changes(client context.Context, in *ofChanges) (happened, error) {
-	wait := in.Wait.Duration
-	if wait < 0 || wait > time.Minute {
-		return happened{}, bad(operator.BadBody)
+func (s *server) changes(client context.Context, in eventlog.Query) (eventlog.Changes[events.Event], error) {
+	is, err := s.Log.Answer(client, s.Clock, in)
+	if err == nil && !operator.MayDoEverything(client) {
+		forReader(is.Events)
 	}
-	evs, seq, whole := s.Log.After(in.After, in.Max)
-	if len(evs) == 0 && whole && wait > 0 {
-		ctx, cancel := timeout.With(client, s.Clock, wait)
-		defer cancel()
-		if s.Log.Wait(ctx, in.After) == nil {
-			evs, seq, whole = s.Log.After(in.After, in.Max)
-		}
-	}
-	evs = append([]events.Event{}, evs...)
-	if !mayDoEverything(client) {
-		forReader(evs)
-	}
-	return happened{s.run, evs, seq, whole}, nil
+	return is, err
 }
 
 type schedule struct {

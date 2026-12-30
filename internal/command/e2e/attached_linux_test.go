@@ -57,6 +57,7 @@ func rackAt(t *testing.T, address, accounts, shelfToken, trayToken string) {
 // Whole racks that run already are a site without a tyto of parliament's own: their BMCs are in the inventory, a scenario and a
 // snapshot go as with nodes that it started, and a token that is wrong is told as that until it is right.
 func TestRacksThatRunAlready(t *testing.T) {
+	t.Parallel()
 	realnode.Need(t)
 	run := runDir(t)
 	dir := filepath.Dir(run)

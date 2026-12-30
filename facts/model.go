@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -368,7 +368,8 @@ func (m *Model) checkLink(a LinkAct) (do func(), err error) {
 	case a.To != nil:
 		port, err := m.port(*a.To, m.cables[i].B)
 		return func() { m.move(i, port, m.Moves(Act{Link: &a})) }, err
-	case a.Loss != nil && !(*a.Loss >= 0 && *a.Loss <= 1), a.Delay != nil && (*a.Delay < 0 || *a.Delay > MaxDelay):
+	case a.Loss != nil && !(*a.Loss >= 0 && *a.Loss <= 1),
+		a.Delay != nil && (a.Delay.Duration < 0 || a.Delay.Duration > MaxDelay):
 		return nil, ErrValue
 	case a.Loss != nil:
 		return func() { put(m.loss, a.Link, *a.Loss) }, nil
@@ -378,7 +379,7 @@ func (m *Model) checkLink(a LinkAct) (do func(), err error) {
 
 // put has no entry for a zero, so that a cable in order is in no map.
 func put[V float64 | duration.Duration](of map[string]V, link string, v V) {
-	if of[link] = v; v == 0 {
+	if of[link] = v; v == *new(V) {
 		delete(of, link)
 	}
 }

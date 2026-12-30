@@ -10,18 +10,16 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/sineferro/roost/clock"
-
-	"github.com/sineferro/parliament/internal/timeout"
+	"github.com/sineferro/libhootl/clock"
 )
 
 // Ask makes one request of a node, which has limit by c to answer it. The error is an ErrNoAnswer where that or a deadline of
 // ctx ran out, and not where ctx was cancelled, which says nothing of the node.
 func Ask[T any](ctx context.Context, c clock.Clock, limit time.Duration, request func(context.Context) (T, error)) (T, error) {
-	limited, cancel := timeout.With(ctx, c, limit)
+	limited, cancel := clock.WithTimeout(ctx, c, limit)
 	defer cancel()
 	v, err := request(limited)
-	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+	if errors.Is(err, context.DeadlineExceeded) {
 		err = errLate
 	}
 	return v, err
@@ -63,6 +61,8 @@ type Node interface {
 	Snapshot(ctx context.Context) (json.RawMessage, error)
 	// Taken is the snapshot that the last SnapshotTake took, by the name in that. The node keeps it until the next.
 	Taken(ctx context.Context, name string) (json.RawMessage, error)
+	// Restorable judges a snapshot as Restore would now, with its refusals, and changes nothing. It waits for no request.
+	Restorable(ctx context.Context, snapshot json.RawMessage) error
 	// Restore makes a snapshot the node's state, whole, or refuses and changes nothing. What was pending in it keeps the time
 	// that it had left. It waits for the requests that the node has under way, and may be done after its answer was given up.
 	Restore(ctx context.Context, snapshot json.RawMessage) error
@@ -100,13 +100,15 @@ type Refusal struct {
 // Error leaves out Reason, which is the node's own word: many errors have the text of this one in theirs.
 func (r *Refusal) Error() string { return "nodeapi: the node refused" }
 
-// The acts without which a node is too old for a site.
+// The calls without which a node is too old for a site.
 const (
 	// MachineLinks sets links, all of them or none.
 	MachineLinks = "machine-links"
 	SnapshotTake = "snapshot-take"
 	// MachineIdentity gives the hardware that is in other numbers.
 	MachineIdentity = "machine-identity"
+	// RestoreCheck is Restorable's, and no act.
+	RestoreCheck = "restore-check"
 )
 
 // What the body of a MachineLinks may have.
@@ -115,7 +117,7 @@ const (
 	MaxLinksBody = 16 << 10
 )
 
-// MaxChanges is the most changes that one Changes has.
+// MaxChanges is the most changes that one Changes has. It has fewer where those of the next instant do not all fit.
 const MaxChanges = 4096
 
 // Act is an act of the operator API by its operation id, as machine-ac-loss, and its body.
@@ -164,14 +166,16 @@ type Machine struct {
 // Value is what a key holds, or in Validity why it cannot be read.
 type Value struct{ Text, Validity string }
 
-// Changes is what changed, in order. Seq is the number to read on from. Whole is false where some are lost, and the machine is to
-// be read again.
+// Changes is what changed, in order, and never ends inside an instant. Seq is the number to read on from, and More says that
+// there are others after it. Whole is false where some are lost, or where the next instant alone has more than MaxChanges, and
+// the machine is to be read again.
 type Changes struct {
 	Seed    string // Status's
 	Now     time.Time
 	Life    int
 	Seq     uint64
 	Whole   bool
+	More    bool
 	Changes []Change
 }
 

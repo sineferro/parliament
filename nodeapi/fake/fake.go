@@ -20,7 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/nodeapi"
@@ -116,12 +116,14 @@ type process struct {
 	renewed map[string]bool   // the parts that came in place of those
 	frozen  bool              // first is no longer set up
 
-	stalls   int       // the updates that Stall has it stall
-	made     int       // how many serial numbers it made up
-	refuses  string    // the word with which it refuses a snapshot, "" for none
-	store    string    // what its controllers hold apart from the machine
-	busy     time.Time // until when a request is under way, zero for none
-	restores []func()  // what waits for that
+	stalls  int    // the updates that Stall has it stall
+	made    int    // how many serial numbers it made up
+	refuses string // the word with which it refuses a snapshot, "" for none
+
+	refusesRestores string    // the same of a restore
+	store           string    // what its controllers hold apart from the machine
+	busy            time.Time // until when a request is under way, zero for none
+	restores        []func()  // what waits for that
 
 	name  string // of the last snapshot that it was to take
 	shot  jsonv1.RawMessage
@@ -323,18 +325,26 @@ func (n *Node) Machine(ctx context.Context) (nodeapi.Machine, error) {
 	})
 }
 
-// Changes gives at most nodeapi.MaxChanges, and Seq to read on from.
+// Changes gives as many whole instants as nodeapi.MaxChanges has room for.
 func (n *Node) Changes(ctx context.Context, after uint64) (nodeapi.Changes, error) {
 	return call(ctx, n, func() (nodeapi.Changes, error) {
 		out := nodeapi.Changes{Seed: n.seed, Now: n.now(), Life: n.life, Seq: after, Whole: n.dropped <= after && after <= n.seq}
-		for _, c := range n.history {
-			if c.Seq > after && len(out.Changes) < nodeapi.MaxChanges {
-				out.Seq, out.Changes = c.Seq, append(out.Changes, c)
+		rest := n.history
+		for len(rest) > 0 && rest[0].Seq <= after {
+			rest = rest[1:]
+		}
+		for len(rest) > 0 {
+			end := slices.IndexFunc(rest, func(c nodeapi.Change) bool { return !c.At.Equal(rest[0].At) })
+			if end < 0 {
+				end = len(rest)
 			}
+			if len(out.Changes)+end > nodeapi.MaxChanges {
+				out.More, out.Whole = true, out.Whole && out.Seq > after
+				return out, nil
+			}
+			out.Seq, out.Changes, rest = rest[end-1].Seq, append(out.Changes, rest[:end]...), rest[end:]
 		}
-		if len(out.Changes) < nodeapi.MaxChanges {
-			out.Seq = max(out.Seq, n.seq)
-		}
+		out.Seq = max(out.Seq, n.seq)
 		return out, nil
 	})
 }

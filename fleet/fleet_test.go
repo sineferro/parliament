@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/sineferro/parliament/site"
+
+	"github.com/sineferro/libhootl/testing/await"
 )
 
 func (p *peer) flag(name string) string {
@@ -33,13 +35,7 @@ func (p *peer) flag(name string) string {
 
 func nextExit(t *testing.T, f *Fleet) Exit {
 	t.Helper()
-	select {
-	case e := <-f.Exits():
-		return e
-	case <-time.After(failsafe):
-		t.Fatal("no exit was reported")
-		return Exit{}
-	}
+	return await.Within(t, f.Exits(), "an exit")
 }
 
 // restart starts name again and answers the process as orders say, then gives what Restart gave.
@@ -48,13 +44,7 @@ func (r *rig) restart(ctx context.Context, f *Fleet, name string, orders func(*p
 	got := make(chan error, 1)
 	go func() { got <- f.Restart(ctx, name) }()
 	orders(r.accept())
-	select {
-	case err := <-got:
-		return err
-	case <-time.After(failsafe):
-		r.t.Fatal("Restart did not return")
-		return nil
-	}
+	return await.Within(r.t, got, "the end of Restart")
 }
 
 func readInventory(t *testing.T, f *Fleet) []map[string]any {
@@ -283,13 +273,8 @@ func TestAnInventoryThatCannotBeWritten(t *testing.T) {
 	os.Remove(inTheWay)
 	r.clk.Advance(rewriteEvery)
 	for _, want := range []string{"level=ERROR", "level=INFO"} {
-		select {
-		case line := <-log:
-			if !strings.Contains(line, want) {
-				t.Errorf("it told %q, want %s", line, want)
-			}
-		case <-time.After(failsafe):
-			t.Fatalf("it told nothing of %s", want)
+		if line := await.Within(t, log, want); !strings.Contains(line, want) {
+			t.Errorf("it told %q, want %s", line, want)
 		}
 	}
 	if got := readInventory(t, f)[0]["incarnation"]; got != 2. {
@@ -307,13 +292,8 @@ func TestAnInventoryThatCannotBeWritten(t *testing.T) {
 	os.Remove(inTheWay)
 	r.advance(rewriteEvery)
 	for _, want := range []string{"level=ERROR", "level=INFO"} {
-		select {
-		case line := <-log:
-			if !strings.Contains(line, want) {
-				t.Errorf("the second time it told %q, want %s", line, want)
-			}
-		case <-time.After(failsafe):
-			t.Fatalf("the second time it told nothing of %s", want)
+		if line := await.Within(t, log, want+" the second time"); !strings.Contains(line, want) {
+			t.Errorf("the second time it told %q, want %s", line, want)
 		}
 	}
 }
@@ -385,11 +365,7 @@ func TestStartsAtMostParallelAtOnce(t *testing.T) {
 		p.order("announce")
 	}
 	r.accept().order("announce")
-	select {
-	case <-started:
-	case <-time.After(failsafe):
-		t.Fatal("the fleet did not start")
-	}
+	await.Within(t, started, "the start of the fleet")
 }
 
 func TestStartThatFails(t *testing.T) {
@@ -585,7 +561,7 @@ func TestExitOfANodeThatLeftAProcess(t *testing.T) {
 		t.Errorf("reported %+v", got)
 	}
 	if syscall.Kill(pid, 0) != nil {
-		t.Error("the process that it left has ended too")
+		t.Error("a process that it left in a group of its own has ended too")
 	}
 }
 
@@ -599,11 +575,7 @@ func TestStopOne(t *testing.T) {
 	go func() { defer close(stopped); f.Stop("a") }()
 	ps["a"].expect("term")
 	ps["a"].gone()
-	select {
-	case <-stopped:
-	case <-time.After(failsafe):
-		t.Fatal("the stop did not end")
-	}
+	await.Within(t, stopped, "the end of the stop")
 	f.Stop("a")
 	ps["b"].conn.Write([]byte("exit 3\n"))
 	if got := nextExit(t, f); got.Enclosure != "b" {

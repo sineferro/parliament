@@ -14,10 +14,9 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 
-	"github.com/sineferro/flightpath/program"
-	"github.com/sineferro/flightpath/yamlfile"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/yamlfile"
 
 	"github.com/sineferro/parliament/internal/serve"
 	"github.com/sineferro/parliament/network"
@@ -25,8 +24,8 @@ import (
 	"github.com/sineferro/parliament/site"
 )
 
-// Main runs the command line of this process, and returns the code to exit with.
-func Main() int { return program.Main(rootCommand()) }
+// Main runs the command line of this process, and returns the code to exit with. stamp is the version that the build gave, or "".
+func Main(stamp string) int { return program.Main(rootCommand(), stamp) }
 
 // Run runs the command line args until it is over or ctx ends, which is as a signal.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) program.Code {
@@ -64,21 +63,10 @@ func rootCommand() *cobra.Command {
 				Text: "every pair has a way, nothing can deadlock, and the engine that was asked for ran"},
 			program.Exit{Code: program.Findings, Text: "that is not so, or it cannot be told"}),
 		labCommand())
-	root.PersistentPreRunE = noneEmpty
+	root.PersistentPreRunE = program.NoneEmpty
 	program.Inside(root, "github.com/sineferro/flightpath")
 	tellRoost(root)
 	return root
-}
-
-// noneEmpty refuses an option that is given and says nothing, as --client-ca "$CA" does where the variable is not set: taken as
-// not given it would leave out what somebody asked for.
-func noneEmpty(cmd *cobra.Command, _ []string) (err error) {
-	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if f.Value.String() == "" && err == nil {
-			err = program.Usagef("--%s is given and empty", f.Name)
-		}
-	})
-	return err
 }
 
 // writeJSON writes a list that is empty as one, and not as null, which is for what nobody could tell. A node may describe itself

@@ -37,7 +37,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -59,6 +59,7 @@ type Timing interface {
 	Together(ctx context.Context, at time.Time, acts map[string][]nodeapi.Act) []timing.Result
 	Lead(acts int) time.Duration
 	Until(ctx context.Context, at time.Time) error
+	Found() map[string]timing.Found
 }
 
 // Pace is how often each node is read, and how long one may not answer before it is lost. It is lost up to 10 s later than

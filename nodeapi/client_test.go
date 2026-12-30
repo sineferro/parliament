@@ -21,7 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/await"
 )
 
 const testToken = "token-of-the-test"
@@ -83,6 +84,7 @@ var readCalls = map[string]func(context.Context, *Client) (any, error){
 }
 
 func TestClientReads(t *testing.T) {
+	t.Parallel()
 	const now = `"now":"2026-03-04T12:00:00.123456789Z"`
 	for _, tc := range []struct {
 		call, request, answer string
@@ -100,12 +102,12 @@ func TestClientReads(t *testing.T) {
 			{"key":"host.power","value":"on","new":1},{"key":"q:temp","validity":"unpowered"}]}`,
 			Machine{Now: noon, Life: 2, Seq: 42, State: map[string]Value{
 				"host.power": {Text: "on"}, "q:temp": {Validity: "unpowered"}}}},
-		{"machine-changes", "GET /admin/v1/machine/changes?after=41", `{` + now + `,"life":2,"seq":44,"whole":true,"seed":"s",
-			"changes":[
+		{"machine-changes", "GET /admin/v1/machine/changes?after=41", `{` + now + `,"life":2,"seq":44,"whole":true,"more":true,
+			"seed":"s","changes":[
 			{"seq":42,"at":"2026-03-04T12:00:05.123456789Z","key":"a","value":"off"},
 			{"seq":43,"at":"2026-03-04T12:00:05.123456789Z","key":"b","validity":"unpowered"},
 			{"seq":44,"at":"2026-03-04T12:00:05.123456789Z","key":"c","gone":true}]}`,
-			Changes{Now: noon, Life: 2, Seq: 44, Whole: true, Seed: "s", Changes: []Change{
+			Changes{Now: noon, Life: 2, Seq: 44, Whole: true, More: true, Seed: "s", Changes: []Change{
 				{Seq: 42, At: fiveOn, Key: "a", Value: Value{Text: "off"}},
 				{Seq: 43, At: fiveOn, Key: "b", Value: Value{Validity: "unpowered"}},
 				{Seq: 44, At: fiveOn, Key: "c", Gone: true}}}},
@@ -159,6 +161,7 @@ func requestText(r *http.Request) string {
 }
 
 func TestClientActs(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, want string
 		call       func(*Client) error
@@ -174,6 +177,9 @@ func TestClientActs(t *testing.T) {
 		}},
 		{"restore", `POST /admin/v1/restore {"format": 1, "of": "<a>"}`, func(c *Client) error {
 			return c.Restore(t.Context(), json.RawMessage(`{"format": 1, "of": "<a>"}`))
+		}},
+		{"check", `POST /admin/v1/restore/check {"format": 1, "of": "<a>"}`, func(c *Client) error {
+			return c.Restorable(t.Context(), json.RawMessage(`{"format": 1, "of": "<a>"}`))
 		}},
 		{"cancel", `POST /admin/v1/schedule/clear {"id":7}`, func(c *Client) error { return c.Cancel(t.Context(), 7) }},
 	} {
@@ -196,6 +202,7 @@ func TestClientActs(t *testing.T) {
 
 // An act that the node lacks, and a read, which is no act, are never sent.
 func TestClientLacksAct(t *testing.T) {
+	t.Parallel()
 	c := startNode(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != getDocument.path {
 			t.Errorf("asked %s", requestText(r))
@@ -211,6 +218,7 @@ func TestClientLacksAct(t *testing.T) {
 
 // What is read for a reader is never asked by the token that may do everything, but for what the node's API has.
 func TestClientReadsAsReader(t *testing.T) {
+	t.Parallel()
 	const document = `{"paths":{"/admin/v1/updates":{"get":{"operationId":"updates","responses":{"200":{}}}},
 		"/admin/v1/graphql":{"post":{"operationId":"graphql","responses":{"200":{}}}},
 		"/admin/v1/controller/clocks":{"get":{"operationId":"controller-clocks","responses":{"200":{}}}}}}`
@@ -260,6 +268,7 @@ func TestClientReadsAsReader(t *testing.T) {
 
 // What a node is asked for by an operation id comes back as the node wrote it.
 func TestClientHandsOn(t *testing.T) {
+	t.Parallel()
 	const document = `{"paths":{
 		"/admin/v1/machine/changes":{"get":{"operationId":"machine-changes","responses":{"200":{}}}},
 		"/admin/v1/update/stall":{"post":{"operationId":"update-stall","responses":{"200":{},"400":{}}}},
@@ -307,6 +316,7 @@ func TestClientHandsOn(t *testing.T) {
 }
 
 func TestClientSuits(t *testing.T) {
+	t.Parallel()
 	document := func(ids ...string) string {
 		paths := map[string]any{}
 		for _, id := range ids {
@@ -319,12 +329,13 @@ func TestClientSuits(t *testing.T) {
 		name, answer string
 		want         error
 	}{
-		{"a recent one", document("clock-scale", "machine-links", "snapshot-take", "machine-identity"), nil},
-		{"one without links", document("snapshot-take", "machine-identity"), ErrTooOld},
-		{"one without snapshots", document("machine-links", "machine-identity"), ErrTooOld},
-		{"one without other numbers", document("machine-links", "snapshot-take"), ErrTooOld},
+		{"a recent one", document("clock-scale", "machine-links", "snapshot-take", "machine-identity", "restore-check"), nil},
+		{"one without links", document("snapshot-take", "machine-identity", "restore-check"), ErrTooOld},
+		{"one without snapshots", document("machine-links", "machine-identity", "restore-check"), ErrTooOld},
+		{"one without other numbers", document("machine-links", "snapshot-take", "restore-check"), ErrTooOld},
+		{"one that judges no snapshot", document("machine-links", "snapshot-take", "machine-identity"), ErrTooOld},
 		{"one that has them to be read alone", strings.ReplaceAll(document("machine-links", "snapshot-take",
-			"machine-identity"), "post", "get"), ErrTooOld},
+			"machine-identity", "restore-check"), "post", "get"), ErrTooOld},
 		{"no document", "", errNotAPI},
 	} {
 		if err := startNode(t, answering(200, tc.answer)).Suits(t.Context()); err != tc.want {
@@ -335,8 +346,10 @@ func TestClientSuits(t *testing.T) {
 
 // A node that is attached keeps its client, and may come back with another tyto.
 func TestClientSuitsAnew(t *testing.T) {
+	t.Parallel()
 	const act = `"/%s":{"post":{"operationId":"%[1]s"}}`
-	links, take := fmt.Sprintf(act, MachineLinks), fmt.Sprintf(act, SnapshotTake)+","+fmt.Sprintf(act, MachineIdentity)
+	links, take := fmt.Sprintf(act, MachineLinks), fmt.Sprintf(act, SnapshotTake)+","+fmt.Sprintf(act, MachineIdentity)+
+		","+fmt.Sprintf(act, RestoreCheck)
 	var document string
 	documents := 0
 	c := startNode(t, func(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +380,7 @@ func TestClientSuitsAnew(t *testing.T) {
 }
 
 func TestClientReadsDocumentOnce(t *testing.T) {
+	t.Parallel()
 	var documents, acts atomic.Int32
 	c := startNode(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -412,8 +426,9 @@ var wrongShapes = []struct{ call, body string }{
 	{"clock", `{"now":"2026-03-04T12:00:00Z","scale":1} {}`},
 	{"machine", `{"now":"2026-03-04T12:00:00Z","life":0,"seq":-1,"state":[]}`},
 	{"machine", `{"now":"2026-03-04T12:00:00Z","life":0,"seq":1,"state":[{"value":"on"}]}`},
-	{"machine-changes", `{"now":"2026-03-04T12:00:00Z","life":0,"seq":1,"changes":[]}`},
-	{"machine-changes", `{"now":"2026-03-04T12:00:00Z","life":0,"seq":1,"whole":true,"changes":[{"seq":1,"key":"a"}]}`},
+	{"machine-changes", `{"now":"2026-03-04T12:00:00Z","life":0,"seq":1,"more":false,"changes":[]}`},
+	{"machine-changes", `{"now":"2026-03-04T12:00:00Z","life":0,"seq":1,"whole":true,"more":false,` +
+		`"changes":[{"seq":1,"key":"a"}]}`},
 	{"controller-clocks", `[{"controller":"bmc"}]`},
 	{"schedule", `{"entries":[{"id":1,"act":"level","due":"2026-03-04T12:00:00Z"}]}`},
 	{"schedule-add", `{"id":1}`},
@@ -423,6 +438,7 @@ var wrongShapes = []struct{ call, body string }{
 }
 
 func TestClientWrongShape(t *testing.T) {
+	t.Parallel()
 	for _, tc := range wrongShapes {
 		t.Run(tc.call+tc.body, func(t *testing.T) {
 			got, err := readCalls[tc.call](t.Context(), startNode(t, answering(http.StatusOK, tc.body)))
@@ -452,6 +468,7 @@ var refusals = []struct {
 }
 
 func TestClientRefused(t *testing.T) {
+	t.Parallel()
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := startNode(t, answering(tc.status, tc.body)).Clock(t.Context())
@@ -465,6 +482,7 @@ func TestClientRefused(t *testing.T) {
 
 // A node that refuses the token is told from one that is away, and yet did nothing that it was asked for.
 func TestClientWithAnotherToken(t *testing.T) {
+	t.Parallel()
 	const right = "a-token-of-the-node"
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -493,6 +511,7 @@ func TestClientWithAnotherToken(t *testing.T) {
 }
 
 func TestClientCapsAnswer(t *testing.T) {
+	t.Parallel()
 	const whole = `{"now":"2026-03-04T12:00:00Z","scale":1}`
 	for _, tc := range []struct {
 		name string
@@ -509,6 +528,7 @@ func TestClientCapsAnswer(t *testing.T) {
 }
 
 func TestClientLeavesEndlessAnswer(t *testing.T) {
+	t.Parallel()
 	ended := make(chan struct{})
 	c := startNode(t, func(w http.ResponseWriter, _ *http.Request) {
 		defer close(ended)
@@ -521,10 +541,11 @@ func TestClientLeavesEndlessAnswer(t *testing.T) {
 	if _, err := c.Clock(t.Context()); err != ErrTooBig {
 		t.Error(err)
 	}
-	await(t, ended)
+	await.Within(t, ended, "the end")
 }
 
 func TestClientCutOff(t *testing.T) {
+	t.Parallel()
 	t.Run("nobody there", func(t *testing.T) {
 		// A port that was free a moment ago may be another server's by now.
 		if _, err := dialTo(t, "127.0.0.1:1").Clock(t.Context()); !errors.Is(err, errUnreachable) {
@@ -563,18 +584,8 @@ func hangingNode(t *testing.T, start string) (*Client, <-chan struct{}) {
 	return c, asked
 }
 
-func await[T any](t *testing.T, ch <-chan T) T {
-	t.Helper()
-	select {
-	case v := <-ch:
-		return v
-	case <-time.After(waiting):
-		t.Fatal("nothing came")
-		panic("unreachable")
-	}
-}
-
 func TestClientGivesUp(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, start string }{{"before the answer", ""}, {"within it", `{"now":`}} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, asked := hangingNode(t, tc.start)
@@ -582,7 +593,7 @@ func TestClientGivesUp(t *testing.T) {
 			c.clock = driven
 			done := make(chan error, 1)
 			go func() { _, err := c.Clock(context.Background()); done <- err }()
-			await(t, asked)
+			await.Within(t, asked, "the request")
 			driven.Advance(defaultLimit - 1)
 			select {
 			case err := <-done:
@@ -590,7 +601,7 @@ func TestClientGivesUp(t *testing.T) {
 			default:
 			}
 			driven.Advance(1)
-			if err := await(t, done); err != errLate {
+			if err := await.Within(t, done, "the answer"); err != errLate {
 				t.Error(err)
 			}
 		})
@@ -599,6 +610,7 @@ func TestClientGivesUp(t *testing.T) {
 
 // The client's own limit is for a caller that has none, and ends with the call.
 func TestClientLimit(t *testing.T) {
+	t.Parallel()
 	driven := clock.NewDriven(noon)
 	during := make(chan int, 1)
 	c := startNode(t, func(http.ResponseWriter, *http.Request) { during <- driven.Waiters() })
@@ -612,13 +624,14 @@ func TestClientLimit(t *testing.T) {
 		if err := c.Cancel(tc.ctx, 1); err != nil {
 			t.Fatal(err)
 		}
-		if n, after := await(t, during), driven.Waiters(); n != tc.want || after != 0 {
+		if n, after := await.Within(t, during, "the waiters"), driven.Waiters(); n != tc.want || after != 0 {
 			t.Errorf("%d timers during the call and %d after it, want %d and 0", n, after, tc.want)
 		}
 	}
 }
 
 func TestClientDeadlineOfCaller(t *testing.T) {
+	t.Parallel()
 	c, _ := hangingNode(t, "")
 	c.clock = clock.NewDriven(noon)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
@@ -629,15 +642,16 @@ func TestClientDeadlineOfCaller(t *testing.T) {
 }
 
 func TestClientCancelled(t *testing.T) {
+	t.Parallel()
 	for _, call := range []string{"clock", "do"} {
 		t.Run(call, func(t *testing.T) {
 			c, asked := hangingNode(t, "")
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() { _, err := readCalls[call](ctx, c); done <- err }()
-			await(t, asked)
+			await.Within(t, asked, "the request")
 			cancel()
-			if err := await(t, done); err != context.Canceled {
+			if err := await.Within(t, done, "the answer"); err != context.Canceled {
 				t.Error(err)
 			}
 		})
@@ -646,22 +660,24 @@ func TestClientCancelled(t *testing.T) {
 
 // One caller's slow read of the document does not hold another that gives up.
 func TestClientCancelledBehindDocument(t *testing.T) {
+	t.Parallel()
 	c, asked := hangingNode(t, "")
 	first, stop := context.WithCancel(t.Context())
 	done := make(chan error, 2)
 	go func() { done <- c.Do(first, Act{Name: "clock-scale"}) }()
-	await(t, asked)
+	await.Within(t, asked, "the request")
 	second, cancel := context.WithCancel(t.Context())
 	cancel()
 	go func() { done <- c.Do(second, Act{Name: "clock-scale"}) }()
-	if err := await(t, done); err != context.Canceled || first.Err() != nil {
+	if err := await.Within(t, done, "the answer"); err != context.Canceled || first.Err() != nil {
 		t.Error(err)
 	}
 	stop()
-	await(t, done)
+	await.Within(t, done, "the answer")
 }
 
 func TestClientKeepsConnections(t *testing.T) {
+	t.Parallel()
 	const atOnce = 8
 	var opened atomic.Int32
 	came, answered := make(chan struct{}), make(chan struct{})
@@ -694,7 +710,7 @@ func TestClientKeepsConnections(t *testing.T) {
 			})
 		}
 		for range atOnce {
-			await(t, came)
+			await.Within(t, came, "the next request")
 		}
 		for range atOnce {
 			answered <- struct{}{}
@@ -707,6 +723,7 @@ func TestClientKeepsConnections(t *testing.T) {
 }
 
 func TestClientUnixSocket(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "s")
 	l, err := net.Listen("unix", path)
 	if err != nil {
@@ -722,6 +739,7 @@ func TestClientUnixSocket(t *testing.T) {
 }
 
 func TestDialAddress(t *testing.T) {
+	t.Parallel()
 	for _, address := range []string{"", "127.0.0.1", ":9443", "127.0.0.1:", "unix:", "unix:relative", "http://127.0.0.1:9443",
 		"127.0.0.1:9443/x", "127.0.0.1:99999", "127.0.0.1:0", "h:not a port"} {
 		if _, err := Dial(address, func() string { return testToken }); err != ErrAddress {
@@ -731,6 +749,7 @@ func TestDialAddress(t *testing.T) {
 }
 
 func TestClientBodyNotJSON(t *testing.T) {
+	t.Parallel()
 	c := startNode(t, func(_ http.ResponseWriter, r *http.Request) { t.Errorf("asked %s", requestText(r)) })
 	bad := Act{Name: "clock-scale", Body: func() {}}
 	_, scheduled := c.Schedule(t.Context(), noon, bad)
@@ -759,7 +778,7 @@ func FuzzAnswer(f *testing.F) {
 	for _, tc := range refusals {
 		f.Add(tc.status, []byte(tc.body))
 	}
-	f.Add(200, []byte(`{"now":"2026-03-04T12:00:00Z","life":1,"seq":1,"whole":true,"scale":1,"id":1,`+
+	f.Add(200, []byte(`{"now":"2026-03-04T12:00:00Z","life":1,"seq":1,"whole":true,"more":true,"scale":1,"id":1,`+
 		`"due":"2026-03-04T12:00:00Z","runValidity":{},"state":[{"key":"a"}],`+
 		`"changes":[{"seq":1,"at":"2026-03-04T12:00:00Z","key":"a"}],`+
 		`"entries":[{"id":1,"act":"a","due":"2026-03-04T12:00:00Z","state":"fired"}]}`))
@@ -791,9 +810,12 @@ func FuzzAnswer(f *testing.F) {
 	})
 }
 
-func TestChangesWithoutASeed(t *testing.T) {
-	c := startNode(t, answering(200, `{"now":"2026-03-04T12:00:00Z","life":0,"seq":0,"whole":true,"changes":[]}`))
-	if _, err := c.Changes(t.Context(), 0); err != ErrTooOld {
-		t.Errorf("Changes = %v, want %v", err, ErrTooOld)
+func TestChangesOfAnOldTyto(t *testing.T) {
+	t.Parallel()
+	for _, has := range []string{`"more":false`, `"seed":"s"`} { // the other of the two is missing
+		c := startNode(t, answering(200, `{"now":"2026-03-04T12:00:00Z","life":0,"seq":0,"whole":true,"changes":[],`+has+`}`))
+		if _, err := c.Changes(t.Context(), 0); err != ErrTooOld {
+			t.Errorf("with %s alone Changes = %v, want %v", has, err, ErrTooOld)
+		}
 	}
 }

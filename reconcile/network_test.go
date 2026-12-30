@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -125,7 +126,7 @@ func TestFaultLater(t *testing.T) {
 		r.want("told before the instant", n.told, []Waiting(nil))
 		r.passes(2)
 		r.want("told", n.told, want[:2])
-		evs, _, _ := r.log.After(r.seen, 100)
+		evs := r.log.After(r.seen, 100).Events
 		evs = slices.DeleteFunc(evs, func(e events.Event) bool { return e.Kind != events.NetworkRefused })
 		if len(evs) != 2 || evs[1].Key != "lan/switch-stop/s" || evs[1].Value != NoSwitch || evs[1].ActID != want[1].ID {
 			r.Errorf("it tells of %+v", evs)
@@ -232,6 +233,31 @@ func TestFaultWithoutAnAnswer(t *testing.T) {
 				r.Errorf("it gives %v", err)
 			}
 		}
+	})
+}
+
+// What a network read of an enclosure's hardware is over with any number of that.
+func TestCablesTellOfOtherHardware(t *testing.T) {
+	run(t, func(_ *rig, _ *site.Site, a, _ *fake.Config) {
+		a.Numbers = map[string]string{"q:gpu0.guid": "02005e0300002001"}
+	}, func(r *rig) {
+		hardware := func() int { r.Helper(); c, _ := r.k.Cables(); return c.Enclosures["a"].Hardware }
+		first := hardware()
+		r.do(r.a, "machine-condition", map[string]any{"component": "leak0", "health": "critical"})
+		r.passes(2)
+		r.want("after another change", hardware(), first)
+		_, moved := r.k.Cables()
+		r.do(r.a, "machine-identity", map[string]any{"parts": map[string]any{"gpu0": map[string]any{"guid": "02005e0300002002"}}})
+		r.passes(2)
+		r.want("with another GPU", hardware(), first+1)
+		select {
+		case <-moved:
+		default:
+			r.Error("another GPU wakes nobody")
+		}
+		r.k.Hold()
+		r.restore(Saved{})
+		r.want("after a restore", hardware(), first+2)
 	})
 }
 

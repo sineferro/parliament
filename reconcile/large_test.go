@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -185,7 +185,7 @@ func TestShelvesThatGoOffTogether(t *testing.T) {
 			k.settleReadings()
 			seen := log.Last()
 			told := func() (all []string) {
-				evs, _, _ := log.After(seen, 10000)
+				evs := log.After(seen, 10000).Events
 				seen = log.Last()
 				for _, e := range evs {
 					if strings.HasPrefix(e.Key, facts.KeyBus) || e.Key == facts.KeyLink+"r0-tray-1/"+card {
@@ -228,7 +228,7 @@ func TestAFeedIsOverAsItsOwnShelvesSay(t *testing.T) {
 	}
 	seen := log.Last()
 	k.settleReadings()
-	evs, _, _ := log.After(seen, 1000)
+	evs := log.After(seen, 1000).Events
 	i := slices.IndexFunc(evs, func(e events.Event) bool { return e.Key == facts.KeyFeedOver+"whip-0" })
 	if i < 0 || evs[i].Value != "true" || !evs[i].At.Equal(epoch.Add(time.Second)) {
 		t.Errorf("the feed is over in %+v, want it a second after %v", evs, epoch)

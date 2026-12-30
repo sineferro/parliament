@@ -5,11 +5,12 @@ package fleet
 import (
 	"cmp"
 	"encoding/json"
-	"io"
 	"maps"
 	"net/netip"
 	"os"
 	"slices"
+
+	"github.com/sineferro/libhootl/files/bounded"
 )
 
 // BMC is how a tool reaches a BMC, as tyto's own inventory records it.
@@ -47,12 +48,7 @@ type Record struct {
 const maxRecord = 1 << 20 // bytes of what a node writes of itself
 
 func readRecord(path string) (BMC, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return BMC{}, ErrRecord
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxRecord))
+	b, err := bounded.File(path, maxRecord)
 	if err != nil {
 		return BMC{}, ErrRecord
 	}

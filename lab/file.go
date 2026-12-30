@@ -14,7 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/sineferro/flightpath/yamlfile"
+	"github.com/sineferro/libhootl/cli/yamlfile"
 	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/internal/plain"

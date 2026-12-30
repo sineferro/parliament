@@ -122,7 +122,7 @@ type tolerance struct {
 func (s *server) layout(context.Context, *struct{}) (layout, error) {
 	state, p := s.Keeper.State(), s.Plan // the facts and the number of one moment
 	all := layout{
-		Site: s.Name, Run: s.run, Now: s.Timing.Now(), Seq: state.Last, Facts: state.Facts,
+		Site: s.Name, Run: s.Log.Run(), Now: s.Timing.Now(), Seq: state.Last, Facts: state.Facts,
 		Places: byName(p.Places, func(p site.Place) place { return place{p.Kind, p.In} }),
 		Kinds:  byName(p.Kinds, kindOf),
 		Feeds:  byName(p.Feeds, func(f site.Feed) feed { return feed{Position(f.At), f.Capacity} }),

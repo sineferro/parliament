@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/flightpath/program"
-	"github.com/sineferro/flightpath/yamlfile"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/yamlfile"
 
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/lab"

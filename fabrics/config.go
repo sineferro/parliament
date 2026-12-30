@@ -18,9 +18,8 @@ import (
 	"github.com/sineferro/flightpath/network/ether"
 	"github.com/sineferro/flightpath/network/ib"
 	"github.com/sineferro/flightpath/network/nvlink"
-	"github.com/sineferro/flightpath/yamlfile"
+	"github.com/sineferro/libhootl/cli/yamlfile"
 
-	"github.com/sineferro/parliament/internal/secret"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -179,7 +178,6 @@ func (r *reader) network(where string, f fileKeys) (c configured) {
 		r.failed(where+".infiniband", ErrConfig, f.Infiniband.Check())
 		if u := f.Infiniband.UFM; u != nil {
 			u.InsecureFiles = r.insecure
-			r.closed(where+".infiniband.ufm.key", u.Key)
 		}
 		of, err := f.Infiniband.Config(r.dir)
 		r.failed(where+".infiniband", errNamed, err)
@@ -191,7 +189,7 @@ func (r *reader) network(where string, f fileKeys) (c configured) {
 			r.leaveNVLink(where+".nvlink", f.NVLink)
 		}
 		r.failed(where+".nvlink", ErrConfig, f.NVLink.Check())
-		r.closed(where+".nvlink.nmxc.key", f.NVLink.NMXC.Key)
+		f.NVLink.NMXC.InsecureFiles = r.insecure
 		of, err := f.NVLink.Config(r.dir)
 		r.failed(where+".nvlink", errNamed, err)
 		c.nvlink = &of
@@ -200,18 +198,6 @@ func (r *reader) network(where string, f fileKeys) (c configured) {
 		r.broken(where, "%d of ethernet, infiniband and nvlink, not 1", kinds)
 	}
 	return c
-}
-
-// closed refuses a key that others can read, which flightpath leaves to who embeds it. That there is none is flightpath's to
-// tell.
-func (r *reader) closed(where, path string) {
-	if path == "" || r.insecure {
-		return
-	}
-	path = network.Path(r.dir, path)
-	if is, err := os.Stat(path); err == nil && !secret.Closed(is) {
-		r.failed(where, errNamed, fmt.Errorf("%s %w: chmod 600", path, ErrOpen))
-	}
 }
 
 // leaveInfiniband checks the settings, and takes out the files that only the other computer can read.

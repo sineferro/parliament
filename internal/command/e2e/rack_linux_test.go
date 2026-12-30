@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +33,7 @@ func rackOptions(t *testing.T, run string) []string {
 }
 
 func TestRackScenarios(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"cartridge", "cold-start", "feed-loss"} {
 		t.Run(name, func(t *testing.T) {
 			run := runDir(t)
@@ -63,6 +65,7 @@ func gpus(ctx context.Context, address string) ([]byte, error) {
 // The ids that the BMCs of the trays show are those of the GPUs in the domain that runs inside, which is there while its switch
 // has power.
 func TestRackNetworks(t *testing.T) {
+	t.Parallel()
 	run := runDir(t)
 	options := rackOptions(t, run)
 	text, err := os.ReadFile(rack + "rack.yaml")
@@ -75,46 +78,48 @@ func TestRackNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var enclosures []struct {
+	type enclosure struct {
 		Name string
 		BMCs []struct{ Redfish, User, Password string }
 	}
+	var enclosures []enclosure
 	if err := json.Unmarshal(inventory, &enclosures); err != nil {
 		t.Fatal(err)
 	}
 	insecure := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	defer insecure.CloseIdleConnections()
 	client := http.Client{Transport: insecure}
+	idOf := func(name string, gpu int) []byte {
+		t.Helper()
+		at := slices.IndexFunc(enclosures, func(e enclosure) bool { return e.Name == name })
+		b := enclosures[at].BMCs[0]
+		req, err := http.NewRequestWithContext(o.ctx, http.MethodGet,
+			fmt.Sprintf("https://%s/redfish/v1/Systems/1/Processors/GPU_%d", b.Redfish, gpu), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.SetBasicAuth(b.User, b.Password)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var is struct {
+			Oem struct {
+				Nvidia struct{ MNNVLinkTopology struct{ IBGUID string } }
+			}
+		}
+		err = json.NewDecoder(res.Body).Decode(&is)
+		id, bad := strconv.ParseUint(is.Oem.Nvidia.MNNVLinkTopology.IBGUID, 16, 64)
+		if err := errors.Join(err, bad); err != nil || id == 0 {
+			t.Fatal(id, err)
+		}
+		return binary.AppendUvarint(nil, id) // as protobuf has a number
+	}
 	var ids [][]byte
 	for _, e := range enclosures {
-		var tray int
-		if n, _ := fmt.Sscanf(e.Name, "tray-%d", &tray); n != 1 {
-			continue
-		}
-		for gpu := range 2 {
-			b := e.BMCs[0]
-			req, err := http.NewRequestWithContext(o.ctx, http.MethodGet,
-				fmt.Sprintf("https://%s/redfish/v1/Systems/1/Processors/GPU_%d", b.Redfish, gpu), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.SetBasicAuth(b.User, b.Password)
-			res, err := client.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var is struct {
-				Oem struct {
-					Nvidia struct{ MNNVLinkTopology struct{ IBGUID string } }
-				}
-			}
-			err = json.NewDecoder(res.Body).Decode(&is)
-			res.Body.Close()
-			id, bad := strconv.ParseUint(is.Oem.Nvidia.MNNVLinkTopology.IBGUID, 16, 64)
-			if err := errors.Join(err, bad); err != nil || id == 0 {
-				t.Fatal(id, err)
-			}
-			ids = append(ids, binary.AppendUvarint(nil, id)) // as protobuf has a number
+		if strings.HasPrefix(e.Name, "tray-") {
+			ids = append(ids, idOf(e.Name, 0), idOf(e.Name, 1))
 		}
 	}
 	if len(ids) != 8 {
@@ -141,6 +146,29 @@ func TestRackNetworks(t *testing.T) {
 	until("the ids of all GPUs", func(answer []byte, err error) bool {
 		return err == nil && !slices.ContainsFunc(ids, func(id []byte) bool { return !bytes.Contains(answer, id) })
 	})
+
+	done := func(call, body string) {
+		t.Helper()
+		if code := o.call("POST", "/v0/"+call, body, nil); code != 200 {
+			t.Fatalf("%s answered %d", call, code)
+		}
+	}
+	saved, first := `{"file": "`+filepath.Join(filepath.Dir(run), "saved")+`"}`, idOf("tray-1", 0)
+	done("snapshot", saved)
+	done("operator/machine-replace", `{"enclosures": ["tray-1"], "body": {"component": "gpu0"}}`)
+	second := idOf("tray-1", 0)
+	if bytes.Equal(first, second) {
+		t.Fatal("another GPU has the id of the first")
+	}
+	swapped := func(in, out []byte) func([]byte, error) bool {
+		return func(answer []byte, err error) bool {
+			return err == nil && bytes.Contains(answer, in) && !bytes.Contains(answer, out)
+		}
+	}
+	until("the id of another GPU", swapped(second, first))
+	done("restore", saved)
+	until("the id of the first GPU after a restore", swapped(first, second))
+
 	if code := o.call("POST", "/v0/operator/machine-button", `{"enclosures": ["sw-1"], "body": {"computer": "host"}}`,
 		nil); code != 200 {
 		t.Fatalf("the button answered %d", code)

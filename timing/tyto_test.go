@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fleet"
@@ -29,18 +30,14 @@ func TestRealNodes(t *testing.T) {
 	if err := os.WriteFile(accounts, []byte("admin:0123456789abcdef:Administrator\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := os.MkdirTemp("", "parl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := isolate.SocketDir(t)
 	s := &site.Site{Kinds: map[string]site.Kind{"k": {Platform: "levels", Bundle: "b1"}}, Enclosures: map[string]site.Enclosure{}}
 	for i := range 6 {
 		s.Enclosures[fmt.Sprint("n", i)] = site.Enclosure{Kind: "k"}
 	}
 	cfg := fleet.Config{Site: s, Name: "timing", Tyto: binary, Roost: roost, Accounts: accounts, Dir: filepath.Join(dir, "run"),
 		Parallel: 3, Clock: clock.Real()}
-	err = fleet.Run(t.Context(), cfg, func(f *fleet.Fleet) error {
+	err := fleet.Run(t.Context(), cfg, func(f *fleet.Fleet) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		defer cancel()
 		tm := timing.New(clock.Real(), time.Time{}, 1, func(e events.Event) { t.Errorf("told of %+v", e) })

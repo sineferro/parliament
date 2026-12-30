@@ -1,6 +1,5 @@
 # The BMC of a compute tray, as Redfish shows it while the tray runs. Every value is invented. The one shape that is a vendor's
-# is Oem.Nvidia.MNNVLinkTopology.IBGUID, as a GPU's fabric id is read from there. It has decimal digits only: tyto draws a value
-# of its own for each tray, and gives a digit for a digit but any letter for a letter, which would not stay hexadecimal.
+# is Oem.Nvidia.MNNVLinkTopology.IBGUID, as a GPU's fabric id is read from there. tyto draws an id of its own for each tray.
 apiVersion: roost/v1
 kind: Machine
 family: dmtf

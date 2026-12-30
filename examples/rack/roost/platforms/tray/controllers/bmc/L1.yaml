@@ -5,6 +5,10 @@ capabilities:
   reset: {}
 stated:
   - {at: "/redfish/v1/Systems/1#/PowerState", source: host.power}
+  - {at: "/redfish/v1/Systems/1/Processors/GPU_0#/SerialNumber", source: "q:gpu0.serial"}
+  - {at: "/redfish/v1/Systems/1/Processors/GPU_0#/Oem/Nvidia/MNNVLinkTopology/IBGUID", source: "q:gpu0.guid"}
+  - {at: "/redfish/v1/Systems/1/Processors/GPU_1#/SerialNumber", source: "q:gpu1.serial"}
+  - {at: "/redfish/v1/Systems/1/Processors/GPU_1#/Oem/Nvidia/MNNVLinkTopology/IBGUID", source: "q:gpu1.guid"}
   - {at: "/redfish/v1/Systems/1/Processors/GPU_0/Ports/NVLink_0#/ActiveWidth", source: gpu0-nvlink0.link-width}
   - {at: "/redfish/v1/Systems/1/Processors/GPU_0/Ports/NVLink_1#/ActiveWidth", source: gpu0-nvlink1.link-width}
   - {at: "/redfish/v1/Systems/1/Processors/GPU_1/Ports/NVLink_0#/ActiveWidth", source: gpu1-nvlink0.link-width}

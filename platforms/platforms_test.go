@@ -246,7 +246,7 @@ func TestFeedsOfAPlatformWithoutAny(t *testing.T) {
 	}
 }
 
-// numbered is a roost whose platform tray shows the serial number of gpu0.
+// numbered is a roost whose platform tray shows the serial number of gpu0, and none of gpu1.
 func numbered(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -258,8 +258,8 @@ func numbered(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := "stated:\n  - {at: \"/redfish/v1/Systems/1/Processors/GPU_0#/SerialNumber\", source: \"q:gpu0.serial\"}\n"
-	os.WriteFile(set, []byte(strings.Replace(string(text), "stated:\n", row, 1)), 0o600)
+	row := "  - {at: \"/redfish/v1/Systems/1/Processors/GPU_1#/SerialNumber\", source: \"q:gpu1.serial\"}\n"
+	os.WriteFile(set, []byte(strings.Replace(string(text), row, "", 1)), 0o600)
 	return dir
 }
 

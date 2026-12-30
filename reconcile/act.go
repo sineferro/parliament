@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
@@ -208,7 +208,7 @@ func (k *Keeper) together(ctx context.Context, at time.Time, all sent, by []Wait
 		if isRefusal(r.Err) && len(group) > 1 {
 			// None of them was done, and which it is for shows as the next read tells them.
 			if !isOut(r.Err) {
-				k.log.Append(events.Event{At: r.At, Within: duration.Duration(r.Within), Kind: events.Refused,
+				k.log.Append(events.Event{At: r.At, Within: duration.Of(r.Within), Kind: events.Refused,
 					Enclosure: r.Enclosure, Key: nodeapi.MachineLinks})
 			}
 			continue
@@ -224,7 +224,7 @@ func (k *Keeper) together(ctx context.Context, at time.Time, all sent, by []Wait
 
 // became notes what a node made of an act for an instant. It requires k.mu.
 func (k *Keeper) became(ctx context.Context, n *node, o order, r timing.Result) {
-	e := events.Event{At: r.At, Within: duration.Duration(r.Within), Enclosure: r.Enclosure, Key: o.key, ActID: o.by}
+	e := events.Event{At: r.At, Within: duration.Of(r.Within), Enclosure: r.Enclosure, Key: o.key, ActID: o.by}
 	switch {
 	case isOut(r.Err):
 		return
@@ -245,7 +245,7 @@ func (k *Keeper) became(ctx context.Context, n *node, o order, r timing.Result) 
 		if r.Late == 0 {
 			return
 		}
-		e.Kind, e.Value = events.Late, duration.Measured(r.Late).String()
+		e.Kind, e.Value = events.Late, events.Measured(r.Late).String()
 	}
 	k.log.Append(e)
 }

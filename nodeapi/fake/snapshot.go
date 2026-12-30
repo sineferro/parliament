@@ -58,6 +58,14 @@ func (n *Node) RefuseSnapshots(reason string) {
 	n.refuses = reason
 }
 
+// RefuseRestores has the node refuse each restore with a word, though it says of the snapshot that it is right, as where the
+// node changed in between.
+func (n *Node) RefuseRestores(reason string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.refusesRestores = reason
+}
+
 func (n *Node) take(b takeBody) answer {
 	a := done
 	n.name, n.shot, n.wrong = b.Name, nil, nil
@@ -84,12 +92,12 @@ func (n *Node) Taken(ctx context.Context, name string) (json.RawMessage, error) 
 // that even where its caller has gone.
 func (n *Node) Restore(ctx context.Context, snapshot json.RawMessage) error {
 	_, err := callUntil(ctx, n, func() (none struct{}, over <-chan struct{}, err error) {
-		var s saved
-		if n.cfg.Bare {
-			return none, nil, &nodeapi.Refusal{Status: 404}
+		s, err := n.restorable(snapshot)
+		if err != nil {
+			return none, nil, err
 		}
-		if json.Unmarshal(snapshot, &s) != nil || s.State == nil {
-			return none, nil, answer{status: 400, reason: "not-snapshot"}.err()
+		if n.refusesRestores != "" {
+			return none, nil, answer{status: 409, reason: n.refusesRestores}.err()
 		}
 		if n.busy.IsZero() {
 			n.restore(s)
@@ -100,6 +108,22 @@ func (n *Node) Restore(ctx context.Context, snapshot json.RawMessage) error {
 		return none, restored, nil
 	})
 	return err
+}
+
+// Restorable waits for nothing.
+func (n *Node) Restorable(ctx context.Context, snapshot json.RawMessage) error {
+	_, err := call(ctx, n, func() (saved, error) { return n.restorable(snapshot) })
+	return err
+}
+
+func (n *Node) restorable(snapshot json.RawMessage) (s saved, err error) {
+	if n.cfg.Bare {
+		return s, &nodeapi.Refusal{Status: 404}
+	}
+	if json.Unmarshal(snapshot, &s) != nil || s.State == nil {
+		return s, answer{status: 400, reason: "not-snapshot"}.err()
+	}
+	return s, nil
 }
 
 func (n *Node) restore(s saved) {

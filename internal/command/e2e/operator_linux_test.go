@@ -61,10 +61,10 @@ type outcomes struct {
 
 // A provisioning tool speaks to the BMCs, and who develops it has the nodes do by parliament alone what goes wrong for it.
 func TestOperatorOfRealNodes(t *testing.T) {
+	t.Parallel()
 	_, roost := realnode.Need(t)
-	t.Setenv("PARLIAMENT_ROOST", phasedRoost(t, roost))
 	run := runDir(t)
-	o, stop := launch(t, run, toolSite)
+	o, stop := launch(t, run, toolSite, "--roost", phasedRoost(t, roost))
 	addresses := map[string]string{}
 	var all struct {
 		Enclosures []struct {

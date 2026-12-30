@@ -6,7 +6,7 @@ package facts
 import (
 	"time"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -51,7 +51,7 @@ const (
 )
 
 // MaxDelay is of a cable.
-const MaxDelay = duration.Duration(time.Hour)
+const MaxDelay = time.Hour
 
 // Act changes one shared fact. Exactly one member is set.
 type Act struct {

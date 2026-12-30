@@ -41,6 +41,7 @@ func (n networks) Do(_ context.Context, a reconcile.FaultAct, _ int) error {
 }
 
 func TestNetworkFault(t *testing.T) {
+	t.Parallel()
 	n := networks{make(chan reconcile.FaultAct, 1)}
 	r := newRig(t, func(r *rig) { r.cfg.Keeper.Inside(n) })
 	const path = "/v0/networks/fault"
@@ -77,17 +78,18 @@ func TestNetworkFault(t *testing.T) {
 		{`{"network": "lan", "kind": "api-down", "on": true, "for": 1}`, 400, "bad-body"},
 		{`{"network": "lan", "kind": "fire", "on": true}`, 400, "bad-body"},
 		{`{"network": "wan", "kind": "api-down", "on": true}`, 400, "invalid"},
-		{`{"network": "lan", "kind": "x", "of": "no-switch", "on": true}`, 409, "no-switch"},
-		{`{"network": "lan", "kind": "x", "of": "silent", "on": true}`, 502, "no-answer"},
+		{`{"network": "lan", "kind": "switch-stop", "of": "no-switch", "on": true}`, 409, "no-switch"},
+		{`{"network": "lan", "kind": "switch-stop", "of": "silent", "on": true}`, 502, "no-answer"},
 	} {
 		status, got := r.call("POST", path, c.body)
-		if status != c.status || !reflect.DeepEqual(got, any(map[string]any{"reason": c.reason})) {
+		if status != c.status || !reflect.DeepEqual(apart(got), any(map[string]any{"reason": c.reason})) {
 			t.Errorf("%s: answered %d %v, want %d %s", c.body, status, got, c.status, c.reason)
 		}
 	}
 }
 
 func TestNetworkStart(t *testing.T) {
+	t.Parallel()
 	var says error
 	var told bytes.Buffer
 	r := newRig(t, func(r *rig) {
@@ -111,6 +113,7 @@ func TestNetworkStart(t *testing.T) {
 }
 
 func TestNetworkPeriod(t *testing.T) {
+	t.Parallel()
 	var says error
 	var is fabrics.Period
 	asked := ""
@@ -143,7 +146,7 @@ func TestNetworkPeriod(t *testing.T) {
 	} {
 		says = c.err
 		status, got := r.call("POST", path, c.body)
-		if status != c.status || !reflect.DeepEqual(got, any(map[string]any{"reason": c.reason})) {
+		if status != c.status || !reflect.DeepEqual(apart(got), any(map[string]any{"reason": c.reason})) {
 			t.Errorf("%v: answered %d %v, want %d %s", c.err, status, got, c.status, c.reason)
 		}
 	}
@@ -155,6 +158,7 @@ func TestNetworkPeriod(t *testing.T) {
 }
 
 func TestStatusOfNetworks(t *testing.T) {
+	t.Parallel()
 	now := fabrics.Status{Kind: fabrics.Ethernet, Phase: fabrics.Up, Faults: []reconcile.Fault{}}
 	r := newRig(t, func(r *rig) {
 		r.cfg.Networks = func() map[string]fabrics.Status {

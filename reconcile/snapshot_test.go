@@ -8,9 +8,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
@@ -281,7 +281,7 @@ func TestSnapshotIsBetweenTheActs(t *testing.T) {
 		if !all[1].at.After(all[0].at) || !all[2].at.After(all[1].at) {
 			r.Error("two are of one instant")
 		}
-		evs, _, _ := r.log.After(0, 100)
+		evs := r.log.After(0, 100).Events
 		r.want("the snapshot's instant", shot.At, all[1].at)
 		of := func(key string) bool {
 			i := slices.IndexFunc(evs, func(e events.Event) bool { return e.Key == key })
@@ -292,7 +292,7 @@ func TestSnapshotIsBetweenTheActs(t *testing.T) {
 		}
 		r.want("acts in the snapshot", shot.Saved.Facts.Acts, []facts.Act{leak(facts.LeakSmall)})
 		left := at.Add(time.Second).Sub(all[1].at)
-		r.want("what waits", shot.Saved.Waiting, []Left{{ID: 2, In: duration.Duration(left), Act: leak(facts.LeakLarge)}})
+		r.want("what waits", shot.Saved.Waiting, []Left{{ID: 2, In: duration.Of(left), Act: leak(facts.LeakLarge)}})
 	})
 }
 

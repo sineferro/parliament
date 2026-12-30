@@ -20,7 +20,7 @@ func TestReleaseBinary(t *testing.T) {
 	build := func(cgo string, args ...string) string {
 		file := filepath.Join(t.TempDir(), "parliament")
 		cmd := exec.CommandContext(t.Context(), "go", append(append([]string{"build", "-trimpath", "-ldflags",
-			"-X github.com/sineferro/flightpath/program.stamped=" + version, "-o", file}, args...), ".")...)
+			"-X main.stamped=" + version, "-o", file}, args...), ".")...)
 		cmd.Env = append(os.Environ(), "CGO_ENABLED="+cgo, "GOFLAGS=", "GOWORK=off")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)

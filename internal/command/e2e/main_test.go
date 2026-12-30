@@ -15,7 +15,7 @@ const asMain = "PARLIAMENT_TEST_AS_MAIN"
 // The tests name files as somebody at the root of the repository does.
 func TestMain(m *testing.M) {
 	if os.Getenv(asMain) != "" {
-		os.Exit(command.Main())
+		os.Exit(command.Main(""))
 	}
 	if err := os.Chdir("../../.."); err != nil {
 		panic(err)

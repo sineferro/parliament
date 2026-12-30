@@ -4,6 +4,7 @@ package site
 
 import (
 	"bytes"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -68,37 +69,21 @@ func TestWriteOut(t *testing.T) {
 	}
 }
 
-// What the rest of the file reuses of an enclosure, or a repeat takes in by a merge, does not go with the enclosures.
-func TestWriteOutKeepsWhatIsReused(t *testing.T) {
-	for name, text := range map[string]string{
-		"an anchor in an enclosure": `
-enclosures: {a: {kind: k, at: &p r1}, b: {kind: k, at: *p}}
-buses: {b1: {at: *p, from: [a]}, b2: {at: *p, from: [b]}}`,
-		"an anchor within another": `
-feeds: {f: {at: r1}}
-enclosures: {a: {kind: k, at: r1, feeds: &s {from: [f], need: &n 1}}}
-buses: {p: {at: r1, from: [a], need: *n}, q: {<<: *s, at: r1, from: [a]}, r: {<<: *s, at: r1, from: [a]}}`,
-		"a merge in a repeat": `
-repeat:
-  - {for: {n: ["1", "2"]}, <<: {enclosures: {"b-{n}": {kind: k, at: r1}}}}`,
-		"merges in a repeat": `
-repeat:
-  - &one {for: {n: ["1", "2"]}, <<: [{enclosures: {"b-{n}": {kind: k, at: r1}}}, {feeds: {"f-{n}": {at: r1}}}]}
-  - {<<: *one, for: {n: ["3"]}}`,
+// A site file that reuses a part of itself is refused with its line, and neither read nor written out as something else.
+func TestReuseIsRefused(t *testing.T) {
+	for name, c := range map[string]struct{ text, says string }{
+		"an anchor in an enclosure": {`enclosures: {a: {kind: k, at: &p r1}, b: {kind: k, at: *p}}`, "line 5"},
+		"a list that enclosures share": {`feeds: {f: {at: r1}}
+enclosures: {a: {kind: k, at: r1, feeds: {from: &s [f]}}, b: {kind: k, at: r1, feeds: {from: *s}}}`, "line 6"},
+		"a merge in a repeat": {`repeat:
+  - {for: {n: ["1", "2"]}, <<: {enclosures: {"b-{n}": {kind: k, at: r1}}}}`, "line 6"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			text = "apiVersion: parliament/v0\nkind: Site\nplaces: {r1: {kind: rack}}\nkinds: {k: {platform: x}}" + text
-			was, err := Read(strings.NewReader(text))
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, err := WriteOut([]byte(text), nil, func(string, *Enclosure) {})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if is, err := Read(bytes.NewReader(out)); err != nil || !reflect.DeepEqual(is, was) {
-				t.Errorf("%v: got %+v\nof\n%s\nwant %+v", err, is, out, was)
-			}
-		})
+		text := "apiVersion: parliament/v0\nkind: Site\nplaces: {r1: {kind: rack}}\nkinds: {k: {platform: x}}\n" + c.text
+		if _, err := Read(strings.NewReader(text)); !errors.Is(err, ErrForm) || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: it is read with %v, want %v at %s", name, err, ErrForm, c.says)
+		}
+		if out, err := WriteOut([]byte(text), nil, func(string, *Enclosure) {}); !errors.Is(err, ErrForm) || out != nil {
+			t.Errorf("%s: it is written out as %q, %v", name, out, err)
+		}
 	}
 }

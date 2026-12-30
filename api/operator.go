@@ -11,8 +11,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/sineferro/flightpath/operator"
+	"github.com/sineferro/libhootl/api/operator"
 
+	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
 )
 
@@ -36,15 +37,20 @@ type operateIn struct {
 	Body operateBody
 }
 
-// operate gives enclosures an act of their nodes' own API. From a reader it is a question, as the table lets no other pass.
-func (s *server) operate(ctx context.Context, in *operateIn) (operated, error) {
-	if !mayDoEverything(ctx) {
+// ask gives enclosures a question for their nodes.
+func (s *server) ask(ctx context.Context, in *operator.Body[operateBody]) (operated, error) {
+	if !operator.MayDoEverything(ctx) {
 		all, at, err := s.Keeper.QuestionAsReader(ctx, in.Body.Enclosures, in.Body.body())
 		if err != nil {
 			return operated{}, s.notDone(err)
 		}
 		return operated{Done{at}, all}, nil
 	}
+	return s.operate(ctx, &operateIn{ID: nodeapi.Question, Body: in.Body})
+}
+
+// operate gives enclosures an act of their nodes' own API.
+func (s *server) operate(_ context.Context, in *operateIn) (operated, error) {
 	w, all, err := s.give(time.Time{}, in)
 	return operated{Done{w.At}, all}, err
 }
@@ -71,7 +77,7 @@ func (s *server) give(at time.Time, in *operateIn) (reconcile.Waiting, map[strin
 }
 
 func (s *server) read(ctx context.Context, in *ofRead) (json.RawMessage, error) {
-	answer, not, err := s.Keeper.Read(ctx, in.Enclosure, in.ID, in.rest.Encode(), !mayDoEverything(ctx))
+	answer, not, err := s.Keeper.Read(ctx, in.Enclosure, in.ID, in.rest.Encode(), !operator.MayDoEverything(ctx))
 	switch {
 	case err != nil:
 		return nil, s.notDone(err)

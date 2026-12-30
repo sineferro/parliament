@@ -13,7 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/files/dirlock"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 // Dir is a run directory that this process alone has, until Close.
 type Dir struct {
 	path string
-	lock *os.File
+	held *dirlock.Held
 }
 
 // Claim makes a run directory where there is none, and holds it. One that is open to others is refused, and so is one that
@@ -44,29 +45,21 @@ func Claim(ctx context.Context, clk clock.Clock, path string) (*Dir, error) {
 	if fi.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("%s is %w: chmod 700", path, ErrOpenDir)
 	}
-	// A file, as each tyto locks the directory for a moment to make its socket there, and would wait a second in vain.
-	lock, err := os.OpenFile(filepath.Join(path, "lock"), os.O_RDONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) //nolint:gosec // a descriptor fits
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		err = fmt.Errorf("%w %s: stop it, or give another directory", ErrDirInUse, path)
+	held, err := dirlock.Lock(path)
+	if errors.Is(err, dirlock.ErrHeld) {
+		return nil, fmt.Errorf("%w %s: stop it, or give another directory", ErrDirInUse, path)
 	} else if err != nil {
-		err = fmt.Errorf("%s cannot be locked: %w", path, err)
-	}
-	if err == nil {
-		err = waitForLeft(ctx, clk, path)
-	}
-	if err != nil {
-		lock.Close()
 		return nil, err
 	}
-	return &Dir{path: path, lock: lock}, nil
+	if err := waitForLeft(ctx, clk, path); err != nil {
+		held.Close()
+		return nil, err
+	}
+	return &Dir{path: path, held: held}, nil
 }
 
 // Close lets the directory go.
-func (d *Dir) Close() error { return d.lock.Close() }
+func (d *Dir) Close() error { return d.held.Close() }
 
 // waitForLeft waits until no node of an earlier run is left, and not for long.
 func waitForLeft(ctx context.Context, clk clock.Clock, dir string) error {

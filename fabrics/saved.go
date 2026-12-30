@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/sineferro/flightpath/fabric"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/internal/timeout"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/snapshot"
 )
@@ -33,7 +33,7 @@ type owed struct {
 // hold has no network change what it owns until release is called. One that does not end a change in time is saved as it is. All
 // are asked at once, so that one that hangs leaves the others their time.
 func (n *Networks) hold() (release func()) {
-	ctx, cancel := timeout.With(context.Background(), n.site.Base, holding)
+	ctx, cancel := clock.WithTimeout(context.Background(), n.site.Base, holding)
 	defer cancel()
 	var wg sync.WaitGroup
 	held := make([]func(), len(n.all))
@@ -120,7 +120,7 @@ func (n *Networks) Become(ctx context.Context, all map[string]snapshot.Network) 
 // Refail is a snapshot.Networks'.
 func (n *Networks) Refail(ctx context.Context, all map[string]snapshot.Network) {
 	n.feed()
-	ctx, cancel := timeout.With(ctx, n.site.Base, refailIn)
+	ctx, cancel := clock.WithTimeout(ctx, n.site.Base, refailIn)
 	defer cancel()
 	var paid []<-chan struct{}
 	for name, i := range n.all {
@@ -209,7 +209,7 @@ func (n *Networks) pay(ctx context.Context, i *inside) (owes bool) {
 	faults := d.faults
 	n.mu.Unlock()
 
-	limited, cancel := timeout.With(ctx, n.site.Base, refailIn)
+	limited, cancel := clock.WithTimeout(ctx, n.site.Base, refailIn)
 	defer cancel()
 	var left, untried []owed
 	for _, f := range faults {

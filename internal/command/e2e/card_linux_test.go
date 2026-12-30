@@ -24,6 +24,7 @@ enclosures:
 
 // Who asks the BMC of a server for the card in its slot finds the serial number that the BMC of the card itself has.
 func TestACardInARealServer(t *testing.T) {
+	t.Parallel()
 	run := runDir(t)
 	o, stop := launch(t, run, occupiedSite)
 	b := &trays{operated: o, web: trusting(), redfish: map[string]string{}}
@@ -118,6 +119,7 @@ func TestACardInARealServer(t *testing.T) {
 
 // A card of another model, as an operator puts it in, shows its part number in the server too.
 func TestAModelOfACardInARealServer(t *testing.T) {
+	t.Parallel()
 	o, stop := launch(t, runDir(t), `apiVersion: parliament/v0
 kind: Site
 places: {r1: {kind: rack}}

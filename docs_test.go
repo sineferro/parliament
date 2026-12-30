@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -12,16 +13,18 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/sineferro/libhootl/api/gqlguard"
+	"github.com/sineferro/libhootl/files/secret"
+	"github.com/sineferro/libhootl/testing/repocheck"
 )
 
 var (
-	link    = regexp.MustCompile(`\]\(([^)\s]+)\)`)
-	heading = regexp.MustCompile(`(?m)^#+ (.+)$`)
-	fenced  = regexp.MustCompile("(?ms)^ *```.*?^ *```$")
-	inline  = regexp.MustCompile("`([^`\n]+)`")
-	dropped = regexp.MustCompile(`[^a-z0-9 _-]`)
+	fenced = regexp.MustCompile("(?ms)^ *```.*?^ *```$")
+	inline = regexp.MustCompile("`([^`\n]+)`")
 )
 
 // pages has the text of every page here, and of the references in JSON, whose descriptions have links too.
@@ -48,81 +51,12 @@ func pages(t *testing.T) map[string]string {
 	return all
 }
 
-// anchors are the names that GitHub gives the headings of a page.
-func anchors(text string) (all []string) {
-	for _, h := range heading.FindAllStringSubmatch(fenced.ReplaceAllString(text, ""), -1) {
-		title := link.ReplaceAllString(strings.ToLower(h[1]), "")
-		all = append(all, strings.ReplaceAll(dropped.ReplaceAllString(title, ""), " ", "-"))
-	}
-	return all
-}
-
-func TestLinksLeadSomewhere(t *testing.T) {
-	all := pages(t)
-	for page, text := range all {
-		for _, m := range link.FindAllStringSubmatch(inline.ReplaceAllString(fenced.ReplaceAllString(text, ""), ""), -1) {
-			file, anchor, _ := strings.Cut(m[1], "#")
-			if strings.Contains(m[1], ":") {
-				continue
-			}
-			target := page
-			if file != "" {
-				target = path.Join(path.Dir(page), file)
-			}
-			if _, err := os.Stat(target); err != nil {
-				t.Errorf("%s: %v", page, err)
-			} else if anchor != "" && !slices.Contains(anchors(all[target]), anchor) {
-				t.Errorf("%s: %s has no heading %q", page, target, anchor)
-			}
-		}
-	}
-}
-
-// Every page of docs is reached from the README, by one page or more between them.
-func TestEveryPageIsReached(t *testing.T) {
-	all := pages(t)
-	reached := map[string]bool{}
-	var follow func(page string)
-	follow = func(page string) {
-		if reached[page] {
-			return
-		}
-		reached[page] = true
-		for _, m := range link.FindAllStringSubmatch(all[page], -1) {
-			file, _, _ := strings.Cut(m[1], "#")
-			if target := path.Join(path.Dir(page), file); file != "" && all[target] != "" {
-				follow(target)
-			}
-		}
-	}
-	follow("README.md")
-	for page := range all {
-		if strings.HasPrefix(page, "docs/") && !reached[page] {
-			t.Errorf("no page leads to %s", page)
-		}
-	}
-}
-
-// Prose is wrapped, so that a change shows as the lines that changed. Tables cannot be, nor can a long link.
-func TestProseIsPlainAndWrapped(t *testing.T) {
-	written := []string{"docs/reference/cli.md", "docs/reference/exit-codes.md"} // by the code, a paragraph to a line
-	for page, text := range pages(t) {
-		if !strings.HasSuffix(page, ".md") || slices.Contains(written, page) {
-			continue
-		}
-		code := false // what a program printed stays as it is
-		for n, line := range strings.Split(text, "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "```") {
-				code = !code
-			}
-			if len(line) > 130 && !code && line[0] != '|' && strings.Contains(strings.TrimLeft(line, " -")[:100], " ") {
-				t.Errorf("%s:%d has %d columns", page, n+1, len(line))
-			}
-			if i := strings.IndexFunc(line, func(r rune) bool { return r > 126 }); i >= 0 {
-				t.Errorf("%s:%d has %q", page, n+1, line[i:])
-			}
-		}
-	}
+func TestPages(t *testing.T) {
+	r := repocheck.Open(t, ".")
+	r.Links(t)
+	r.Reached(t)
+	r.Plain(t)
+	r.Wrapped(t, 130, "docs/reference/cli.md", "docs/reference/exit-codes.md") // by the code, a paragraph to a line
 }
 
 // What a page names in backquotes is there: the files of this repository, the tests, the targets of make, the commands of
@@ -172,6 +106,40 @@ func TestPagesNameWhatIsThere(t *testing.T) {
 	for kind, least := range map[string]int{"name": 20, "test": 5, "file": 10, "target": 5, "command": 5} {
 		if named[kind] < least {
 			t.Errorf("the pages name only %d of kind %s", named[kind], kind)
+		}
+	}
+}
+
+// The limits that are libhootl's have its values, and no page names one that is not here.
+func TestBoundsOfLibhootl(t *testing.T) {
+	is := map[string]string{
+		"gqlguard.MaxDepth":       strconv.Itoa(gqlguard.MaxDepth),
+		"gqlguard.MaxVisits":      strconv.Itoa(gqlguard.MaxVisits),
+		"gqlguard.MaxFields":      strconv.Itoa(gqlguard.MaxFields),
+		"gqlguard.MaxDefinitions": strconv.Itoa(gqlguard.MaxDefinitions),
+		"secret.MinToken":         fmt.Sprintf("%d characters", secret.MinToken),
+		"secret.MaxTokens":        strconv.Itoa(secret.MaxTokens),
+		"secret.MaxFile":          fmt.Sprintf("%d KiB", secret.MaxFile>>10),
+	}
+	all := pages(t)
+	for page, text := range all {
+		for _, m := range regexp.MustCompile("`((?:gqlguard|secret)\\.[A-Z]\\w*)`").FindAllStringSubmatch(text, -1) {
+			if is[m[1]] == "" {
+				t.Errorf("%s names %s", page, m[1])
+			}
+		}
+	}
+	for name, value := range is {
+		rows := 0
+		for row := range strings.Lines(all["docs/bounds.md"]) {
+			if cells := strings.Split(row, "|"); len(cells) > 3 && strings.Contains(cells[3], "`"+name+"`") {
+				if rows++; !regexp.MustCompile(`\b` + value + `\b`).MatchString(cells[2]) {
+					t.Errorf("%s is %s, and the page has%s", name, value, cells[2])
+				}
+			}
+		}
+		if rows == 0 {
+			t.Errorf("docs/bounds.md does not name %s", name)
 		}
 	}
 }

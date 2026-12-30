@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -31,11 +32,7 @@ func TestRealNodes(t *testing.T) {
 	if err := os.WriteFile(accounts, []byte("admin:0123456789abcdef:Administrator\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := os.MkdirTemp("", "parl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := isolate.SocketDir(t)
 	s := &site.Site{
 		Scale:      1,
 		Kinds:      map[string]site.Kind{"k": {Platform: "levels", Bundle: "b1", Feed: "feed-a"}},
@@ -47,7 +44,7 @@ func TestRealNodes(t *testing.T) {
 	}
 	cfg := fleet.Config{Site: s, Name: "reconcile", Tyto: binary, Roost: roost, Accounts: accounts,
 		Dir: filepath.Join(dir, "run"), Parallel: 4, Clock: clock.Real()}
-	err = fleet.Run(t.Context(), cfg, func(f *fleet.Fleet) error {
+	err := fleet.Run(t.Context(), cfg, func(f *fleet.Fleet) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		defer cancel()
 		log := events.New(10000)
@@ -68,7 +65,7 @@ func TestRealNodes(t *testing.T) {
 			nodes[name] = c
 		}
 
-		_, seq, _ := log.After(0, 10000)
+		seq := log.After(0, 10000).Next
 		if _, err := k.Act(ctx, time.Time{}, facts.Act{Feed: &facts.FeedAct{Feed: "whip"}}); err != nil {
 			return err
 		}
@@ -76,7 +73,8 @@ func TestRealNodes(t *testing.T) {
 			t.Helper()
 			var got []events.Event
 			for len(got) < count {
-				evs, next, _ := log.After(seq, 10000)
+				page := log.After(seq, 10000)
+				evs, next := page.Events, page.Next
 				for _, e := range evs {
 					if is(e) {
 						got = append(got, e)
@@ -84,7 +82,8 @@ func TestRealNodes(t *testing.T) {
 				}
 				seq = next
 				if len(got) < count {
-					if err := log.Wait(ctx, seq); err != nil {
+					log.Follow(ctx, seq, 1)
+					if err := ctx.Err(); err != nil {
 						t.Fatalf("%s: %d of %d seen", what, len(got), count)
 					}
 				}
@@ -115,7 +114,7 @@ func TestRealNodes(t *testing.T) {
 				t.Logf("%s gave no answer to the feed's loss", e.Enclosure)
 				continue
 			}
-			off, most := e.At.Sub(lost.At).Abs(), time.Duration(e.Within+lost.Within)+inTime+late[e.Enclosure]
+			off, most := e.At.Sub(lost.At).Abs(), e.Within.Duration+lost.Within.Duration+inTime+late[e.Enclosure]
 			if e.Kind != events.Change || off > most {
 				t.Errorf("%s lost AC %v after the feed, within %v, by %s, and was told late by %v",
 					e.Enclosure, off, e.Within, e.Kind, late[e.Enclosure])

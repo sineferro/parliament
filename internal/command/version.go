@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/platforms"
@@ -40,16 +40,19 @@ func command(root *cobra.Command, name string) *cobra.Command {
 	return nil
 }
 
-// compareRoosts tells, at a level, where a tyto reads a roost by another release's rules than those that it was held to here.
-func compareRoosts(ctx context.Context, log *slog.Logger, level slog.Level, tyto string) error {
+// compareRoosts warns where a tyto reads another format of a roost than the one that it was held to here, and mentions another
+// release of the same, by which a key may be new to one of the two. It gives the version of the tyto.
+func compareRoosts(ctx context.Context, log *slog.Logger, tyto string) (version string, err error) {
 	its, err := fleet.RoostOf(ctx, clock.Real(), tyto)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if own := platforms.Version(); own != "" && own != its {
-		log.Log(ctx, level,
-			"the nodes may refuse or pass over what the roost has, as their tyto has another release of roost",
-			"tytoRoost", its, "parliamentRoost", own)
+	own := cmp.Or(platforms.Version(), "unknown")
+	if its.Format != platforms.Format {
+		log.Warn("the nodes will not read the roost, as their tyto is for another format of it",
+			"tytoFormat", its.Format, "parliamentFormat", platforms.Format)
+	} else if its.Version != own && its.Version != "unknown" && own != "unknown" {
+		log.Info("the nodes read the roost by another release of roost", "tytoRoost", its.Version, "parliamentRoost", own)
 	}
-	return nil
+	return its.Tyto, nil
 }

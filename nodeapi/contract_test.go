@@ -90,6 +90,7 @@ func (d contractDocument) holds(t *testing.T, at string, s schema, typ reflect.T
 }
 
 func TestContract(t *testing.T) {
+	t.Parallel()
 	address, _ := realnode.Serve(t, nil, "levels", "--bundle", "b1")
 	c, err := Dial(address, realnode.Token)
 	if err != nil {
@@ -121,6 +122,7 @@ func TestContract(t *testing.T) {
 		"snapshot":          {getSnapshot, nil, json.RawMessage{}},
 		"snapshot-taken":    {getTaken, nil, json.RawMessage{}},
 		"restore":           {restoreSnapshot, nil, nil},
+		"restore-check":     {checkRestore, nil, nil},
 	} {
 		got, ok := doc.Paths[use.op.path][strings.ToLower(use.op.method)]
 		if !ok || got.OperationID != id {

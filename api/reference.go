@@ -12,15 +12,18 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/sineferro/flightpath/operator"
+	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/api/gqlguard"
+	"github.com/sineferro/libhootl/api/operator"
 
-	"github.com/sineferro/parliament/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
+
+const forReaders = "x-read-only-token" // in the document, whether a call is for a token that may only read
 
 const tytoReference = "https://github.com/sineferro/tyto/blob/main/docs/reference/operator-api.json"
 
@@ -44,47 +47,38 @@ type object = map[string]any
 func reference() object { return new(server).api().Document().(object) }
 
 func (s *server) api() *operator.API {
-	calls := s.calls()
 	a := operator.New(operator.Config{
 		Info: huma.Info{Title: "parliament operator API", Version: "v0", Description: aboutAPI},
 		Token: "The token of the file that `serve` names as `tokenFile`, or one of `--read-token-file` for the calls whose " +
 			"`" + forReaders + "` is true.",
-		Groups: groups, Calls: gated(calls), Names: names, As: lengths, Words: words, Mend: mend(),
+		Groups: groups, Calls: s.calls(), ReadOnly: reasonTexts[operator.ReadOnly],
+		Names: names, Words: words, Mend: mend(),
 		Refusal: refusal{}, Refuse: s.refuse,
 		Write: func(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) },
 	})
-	paths := a.Document().(object)["paths"].(object)
-	for _, c := range calls {
-		paths[c.Path].(object)[strings.ToLower(c.Method)].(object)[forReaders] = c.Readers
-	}
-	question := paths[graphqlPath].(object)["post"].(object)
+	question := a.Document().(object)["paths"].(object)[graphqlPath].(object)["post"].(object)
 	for _, response := range question["responses"].(object) {
 		if content, is := response.(object)["content"].(object); is {
-			content[graphqlType] = content[jsonType]
+			content[gqlguard.ContentType] = content[jsonType]
 		}
 	}
 	return a
 }
 
-// lengths are the types that JSON has as an operator.Duration.
-var lengths = map[reflect.Type]reflect.Type{
-	reflect.TypeFor[duration.Duration](): reflect.TypeFor[operator.Duration](),
-}
-
 // names is the types of other packages whose own name says too little here.
 var names = map[reflect.Type]string{
-	reflect.TypeFor[facts.State]():         "Facts",
-	reflect.TypeFor[reconcile.Enclosure](): "Node",
-	reflect.TypeFor[refusal]():             "Reason",
-	reflect.TypeFor[happened]():            "Changes",
-	reflect.TypeFor[shown]():               "ControllerClock",
-	reflect.TypeFor[clocks]():              "ControllerClocks",
-	reflect.TypeFor[Trust]():               "Validity",
-	reflect.TypeFor[bmc]():                 "BMC",
-	reflect.TypeFor[fabrics.Status]():      "Network",
-	reflect.TypeFor[layout]():              "Site",
-	reflect.TypeFor[placed]():              "SiteEnclosure",
-	reflect.TypeFor[fabric]():              "SiteNetwork",
+	reflect.TypeFor[facts.State]():                    "Facts",
+	reflect.TypeFor[reconcile.Enclosure]():            "Node",
+	reflect.TypeFor[refusal]():                        "Reason",
+	reflect.TypeFor[eventlog.Changes[events.Event]](): "Changes",
+	reflect.TypeFor[shown]():                          "ControllerClock",
+	reflect.TypeFor[clocks]():                         "ControllerClocks",
+	reflect.TypeFor[Trust]():                          "Validity",
+	reflect.TypeFor[bmc]():                            "BMC",
+	reflect.TypeFor[fabrics.Status]():                 "Network",
+	reflect.TypeFor[layout]():                         "Site",
+	reflect.TypeFor[placed]():                         "SiteEnclosure",
+	reflect.TypeFor[fabric]():                         "SiteNetwork",
 }
 
 // words is the texts that a member can be, or those that it is a list of, by its type and its name.

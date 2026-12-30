@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -27,7 +26,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/sineferro/flightpath/operator"
+	"github.com/sineferro/libhootl/api/operator"
+	ref "github.com/sineferro/libhootl/testing/reference"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
@@ -36,9 +36,7 @@ import (
 	"github.com/sineferro/parliament/reconcile"
 )
 
-var update = flag.Bool("update", false, "write the reference")
-
-const referenceFile = "../docs/reference/operator-api.json"
+const referenceDir = "../docs/reference"
 
 // doc is the document as a client reads it.
 type doc struct {
@@ -113,6 +111,9 @@ type exchange struct {
 // call is the path of the document that serves a request, and what it says of that.
 func (d *doc) call(method, path string) (template string, op any) {
 	path, _, _ = strings.Cut(path, "?")
+	if item, is := d.paths[path]; is { // before one with a name in it, as OpenAPI has it
+		return path, item[strings.ToLower(method)]
+	}
 	for template, item := range d.paths {
 		form := regexp.MustCompile(`\{\w+\}`).ReplaceAllString(template, "[^/]+")
 		if regexp.MustCompile("^" + form + "$").MatchString(path) {
@@ -241,22 +242,16 @@ func plain(t testing.TB, v any) any {
 }
 
 func TestReferenceIsWritten(t *testing.T) {
-	for file, v := range map[string]object{referenceFile: reference(), "../docs/reference/inventory.schema.json": inventory()} {
-		var b bytes.Buffer
+	t.Parallel()
+	for file, v := range map[string]object{"operator-api.json": reference(), "inventory.schema.json": inventory()} {
+		var b strings.Builder
 		e := json.NewEncoder(&b)
 		e.SetEscapeHTML(false)
 		e.SetIndent("", "  ")
 		if err := e.Encode(v); err != nil {
 			t.Fatal(err)
 		}
-		if *update {
-			if err := os.WriteFile(file, b.Bytes(), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if is, err := os.ReadFile(file); err != nil || !bytes.Equal(is, b.Bytes()) {
-			t.Errorf("%s is not what the code makes: run make reference (%v)", file, err)
-		}
+		ref.Matches(t, file, b.String())
 	}
 }
 
@@ -270,19 +265,13 @@ func inventory() object {
 }
 
 func TestSchemaIsWritten(t *testing.T) {
-	const file = "../docs/reference/schema.graphql"
-	text := "# What POST /v0/graphql can be asked. The code makes this file: run make reference.\n\n" + graph.Schema()
-	if *update {
-		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if is, err := os.ReadFile(file); err != nil || string(is) != text {
-		t.Errorf("%s is not what the code makes: run make reference (%v)", file, err)
-	}
+	t.Parallel()
+	ref.Matches(t, "schema.graphql",
+		"# What POST /v0/graphql can be asked. The code makes this file: run make reference.\n\n"+graph.Schema())
 }
 
 func TestInventoryIsAsItsSchemaSays(t *testing.T) {
+	t.Parallel()
 	c := jsonschema.NewCompiler()
 	if err := c.AddResource(docURL, plain(t, inventory())); err != nil {
 		t.Fatal(err)
@@ -303,6 +292,7 @@ func TestInventoryIsAsItsSchemaSays(t *testing.T) {
 }
 
 func TestReferenceIsServed(t *testing.T) {
+	t.Parallel()
 	want, err := json.Marshal(reference())
 	if err != nil {
 		t.Fatal(err)
@@ -312,9 +302,13 @@ func TestReferenceIsServed(t *testing.T) {
 	}
 }
 
+// explained is a reason in what the document says of a refusal.
+var explained = regexp.MustCompile("(?m)^- `([a-z-]+)`: ?(.*)$")
+
 func TestEveryCallIsDescribed(t *testing.T) {
+	t.Parallel()
 	ids, used := map[string]bool{}, map[string]bool{}
-	for _, c := range gated(new(server).calls()) {
+	for _, c := range new(server).calls() {
 		if c.ID == "" || c.Summary == "" || c.Text == "" || ids[c.ID] {
 			t.Errorf("%s has the id %q, the summary %q and the text %q", c.Path, c.ID, c.Summary, c.Text)
 		}
@@ -322,9 +316,12 @@ func TestEveryCallIsDescribed(t *testing.T) {
 		if !slices.ContainsFunc(groups, func(g *huma.Tag) bool { return g.Name == c.Group }) {
 			t.Errorf("%s is of the group %q", c.ID, c.Group)
 		}
-		for _, r := range c.Refuses {
-			if used[r.Word] = true; r.Text == "" {
-				t.Errorf("%s has the reason %q, which nothing explains", c.ID, r.Word)
+		responses, _ := child(document(t).paths[c.Path][strings.ToLower(c.Method)], "responses").(map[string]any)
+		for _, response := range responses {
+			for _, r := range explained.FindAllStringSubmatch(child(response, "description").(string), -1) {
+				if used[r[1]] = true; r[2] == "" {
+					t.Errorf("%s has the reason %q, which nothing explains", c.ID, r[1])
+				}
 			}
 		}
 	}
@@ -359,6 +356,7 @@ func TestEveryCallIsDescribed(t *testing.T) {
 
 // Nothing is wrong with a request that has no body, query or name but its token.
 func TestEveryCallWantsTheToken(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	for _, c := range new(server).calls() {
 		req := r.request(r.ctx, c.Method, strings.NewReplacer("{name}", "a", "{id}", "1").Replace(c.Path), c.Example)
@@ -379,6 +377,7 @@ func TestEveryCallWantsTheToken(t *testing.T) {
 
 // Doubts are raised by events, whose kinds may grow.
 func TestWhyKnowsEveryDoubt(t *testing.T) {
+	t.Parallel()
 	for kind := range events.Kinds {
 		if events.IsDoubt(kind) && !slices.Contains(whys, kind) {
 			t.Errorf("%s is no word of why", kind)
@@ -387,6 +386,7 @@ func TestWhyKnowsEveryDoubt(t *testing.T) {
 }
 
 func TestReferenceLinksLeadSomewhere(t *testing.T) {
+	t.Parallel()
 	b, err := json.Marshal(reference())
 	if err != nil {
 		t.Fatal(err)
@@ -399,7 +399,7 @@ func TestReferenceLinksLeadSomewhere(t *testing.T) {
 		if strings.HasPrefix(link[1], "https://") {
 			continue
 		}
-		page, err := os.ReadFile(filepath.Join(filepath.Dir(referenceFile), link[1]))
+		page, err := os.ReadFile(filepath.Join(referenceDir, link[1]))
 		if err != nil {
 			t.Error(err)
 			continue
@@ -418,6 +418,7 @@ func TestReferenceLinksLeadSomewhere(t *testing.T) {
 // Each call is tried with a request that it takes and one that it does not. What rig.call sees is held to the document, here and
 // in all other tests.
 func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(r *rig) {
 		r.cfg.Keeper.Inside(networks{make(chan reconcile.FaultAct, 1)})
 		r.cfg.StartNetwork = func(_ context.Context, name string) error {
@@ -487,6 +488,8 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"POST", "/v0/schedule/clear", `{"id": 99}`, 400}, {"POST", "/v0/schedule/clear", `{}`, 400},
 		{"POST", "/v0/operator/machine-button", `{"enclosures": ["a", "b"], "body": {"computer": "host"}}`, 200},
 		{"POST", "/v0/operator/machine-button", `{"enclosures": ["a", "a"]}`, 400},
+		{"POST", "/v0/operator/graphql", `{"enclosures": ["a"], "body": {"query": "{machine {state {key}}}"}}`, 200},
+		{"POST", "/v0/operator/graphql", `{}`, 400},
 		{"GET", "/v0/operator/updates?enclosure=a", ``, 200}, {"GET", "/v0/operator/updates", ``, 400},
 		{"POST", "/v0/snapshot", file, 200}, {"POST", "/v0/snapshot", file, 409},
 		{"POST", "/v0/restore", file, 200}, {"POST", "/v0/restore", `{"file": "s"}`, 400},
@@ -511,6 +514,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 
 // What a question is answered with has two types, and is the same in both.
 func TestDocumentHasBothTypesOfGraphQL(t *testing.T) {
+	t.Parallel()
 	responses := child(document(t).paths["/v0/graphql"], "post", "responses").(map[string]any)
 	some := 0
 	for status, of := range responses {

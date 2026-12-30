@@ -52,7 +52,7 @@ go test -race $PKGS                          # where the change touches concurre
 - Tight code: no slop, no API without a caller, no knob nothing sets.
 - Standard library first, then the de facto library for the job: Cobra, huma, `log/slog`, `go.yaml.in/yaml/v3`. A new module gets
   its line in `scripts/release-modules.txt`.
-- No wall clock and no `math/rand` in logic: time comes through roost's `clock` package, so that tests drive it.
+- No wall clock and no `math/rand` in logic: time comes through libhootl's `clock` package, so that tests drive it.
 - A node or a BMC may hang, or answer without end or with nonsense: every read has a limit, and `docs/bounds.md` lists each.
 - Errors use fixed words, are matched with `errors.Is`, and never quote what a node answered.
 - Comments are rare and say why, never how. Doc comments state the contract of an exported item.

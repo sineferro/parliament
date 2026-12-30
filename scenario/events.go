@@ -88,7 +88,7 @@ func (a occurred) judge(evs []events.Event) error {
 func first(evs []events.Event, h happening) (found, error) {
 	for _, e := range evs {
 		if h.is(e) {
-			return found{h, e, e.At.Add(-time.Duration(e.Within)), e.At.Add(time.Duration(e.Within))}, nil
+			return found{h, e, e.At.Add(-e.Within.Duration), e.At.Add(e.Within.Duration)}, nil
 		}
 		if h.kind == events.Change && e.Kind == events.Gap && e.Enclosure == h.enclosure {
 			return found{}, &Failure{Err: ErrCannotTell, Wanted: h.String(), Had: "changes of " + h.enclosure + " lost before it"}

@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:
-      TYTO: v0.16.0 # the one in the images
+      TYTO: v0.16.1 # the one in the images
       PARLIAMENT_TYTO: ${{ github.workspace }}/bin/tyto
       PARLIAMENT_ROOST: ${{ github.workspace }}/tyto/testing/roost
     steps:

@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/nodeapi/fake"
@@ -391,13 +391,13 @@ func TestStepsHold(t *testing.T) {
 				t.Errorf("got %v, want only the last step to fail", err)
 			}
 			var facts []string
-			evs, _, _ := d.log.After(0, 1000)
+			evs := d.log.After(0, 1000).Events
 			for _, e := range evs {
 				fact := e.Enclosure + " " + e.Key + " " + e.Value
 				if e.Loss != 0 {
 					fact += fmt.Sprint(" loss ", e.Loss)
 				}
-				if e.Delay != 0 {
+				if e.Delay.Duration != 0 {
 					fact += fmt.Sprint(" delay ", e.Delay)
 				}
 				facts = append(facts, fact)
@@ -449,7 +449,7 @@ func TestSeveralActsAreOneInstant(t *testing.T) {
 				return
 			}
 			var off []time.Time
-			evs, _, _ := d.log.After(0, 1000)
+			evs := d.log.After(0, 1000).Events
 			for _, e := range evs {
 				if strings.HasPrefix(e.Key, "feed/whip-") || e.Key == "leak" {
 					off = append(off, e.At)
@@ -506,7 +506,7 @@ func TestActsThatComeAfterTheirInstantAreAskedForAnew(t *testing.T) {
 		t.Fatal(err)
 	}
 	var at []time.Time
-	evs, _, _ := d.log.After(0, 1000)
+	evs := d.log.After(0, 1000).Events
 	for _, e := range evs {
 		if e.Key == "leak" {
 			at = append(at, e.At)
@@ -769,7 +769,7 @@ func TestFailureNamesItsStep(t *testing.T) {
 // TestEvents puts events in the list while the first step is done, and compares what the second makes of them.
 func TestEvents(t *testing.T) {
 	at := func(ms int, within time.Duration, kind, enclosure, value string) events.Event {
-		return events.Event{At: epoch.Add(time.Duration(ms) * time.Millisecond), Within: duration.Duration(within),
+		return events.Event{At: epoch.Add(time.Duration(ms) * time.Millisecond), Within: duration.Of(within),
 			Kind: kind, Enclosure: enclosure, Key: "k",
 			Value: value}
 	}

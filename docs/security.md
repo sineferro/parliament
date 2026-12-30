@@ -33,7 +33,7 @@ Parliament runs simulated machines for labs and CI. This page says what it prote
 there are, and how long that takes tells nothing of them. Without one every answer is 401, with no body. With `--cert` it speaks
 TLS 1.2 or later alone, and with `--client-ca` it takes only clients with a certificate that one of those has signed. Who the
 client is by that is not looked at. A certificate that is broken, expired or not valid yet is never taken into use: at the start
-it ends the program, and later the last good one stays.
+it ends the program, and later the last good one stays. So it is with the files of tokens, which are read again at each request.
 
 **The token reaches the file system.** `snapshot` makes a file, and `restore` reads one, at any whole path that parliament's user
 may. It never writes over a file, and never says what is in one, but its answers tell whether there is one. With `--cert` that is
@@ -54,10 +54,10 @@ unless it is given a `clientCA`, and with a certificate it may be at any address
 
 **Files with secrets.** The run directory is refused if its group or others may enter it, and one program at a time holds it. In
 it the token, the inventory with the logins, the logs and `kept` are for their owner alone. So is a snapshot, wherever it is
-written. A file of tokens, a key and the file of `--accounts` are refused if others can read them. The group may, if the file
-is root's, as Kubernetes has no other way to give a Secret to who is not root. `--insecure-files` ends that rule for all of them,
-and says nothing at a start. A parliament that is killed while it writes a snapshot leaves a `.parliament-*` beside it, closed to
-others, which has as much in it: remove that.
+written. A file of tokens, a key and the file of `--accounts` are refused if others can read them. The group may, if the file is
+root's, as Kubernetes has no other way to give a Secret to who is not root. `--insecure-files` ends that rule for all of them,
+and says nothing at a start. A parliament that is killed while it writes a snapshot leaves a file beside it, of its name with a
+dot before it, closed to others, which has as much in it: remove that.
 
 **No secret is an argument.** A node gets its tokens in its environment, and no `TYTO_` variable of parliament's own. The API's
 tokens are in files, whose names are told and not their text.

@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sineferro/flightpath/yamlfile"
+	"github.com/sineferro/libhootl/cli/yamlfile"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/site"
 )
@@ -359,7 +359,7 @@ func (l *fileLink) action(step string) (action, error) {
 		member, value, n = "loss", *l.Loss, n+1
 	}
 	if l.Delay != nil {
-		member, value, n = "delay", duration.Duration(*l.Delay), n+1
+		member, value, n = "delay", duration.Of(*l.Delay), n+1
 	}
 	if n != 1 {
 		return nil, broken(where, ErrForm, "it has %d of to, loss and delay, not 1", n)

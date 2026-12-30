@@ -11,9 +11,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/clock"
 
-	"github.com/sineferro/parliament/duration"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/nodeapi"
@@ -296,7 +296,7 @@ func TestOperateWaits(t *testing.T) {
 		waits := []Waiting{{ID: w.ID, At: at, Operator: &o}}
 		r.want("waiting", r.k.State().Waiting, waits)
 		r.want("kept", k.kept().Waiting, waits)
-		r.want("in a snapshot", r.saves().Waiting, []Left{{ID: w.ID, In: duration.Duration(4 * every), Operator: &o}})
+		r.want("in a snapshot", r.saves().Waiting, []Left{{ID: w.ID, In: duration.Of(4 * every), Operator: &o}})
 		r.passes(3)
 		r.want("before its instant", r.told(), []string(nil))
 		r.passes(3)

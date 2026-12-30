@@ -23,28 +23,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/clock"
+	"github.com/sineferro/libhootl/api/endpoint"
+	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/internal/realnode"
 	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
 )
 
-func shortDir(t *testing.T) string {
-	dir, err := os.MkdirTemp("", "parl") // a socket's path has little room
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return dir
-}
-
 // A node that never answers holds up neither the site nor its end.
 func TestRunWithoutAnAnswer(t *testing.T) {
-	dir := shortDir(t)
+	t.Parallel()
+	dir := isolate.SocketDir(t)
 	tokens := filepath.Join(dir, "tokens")
 	os.WriteFile(tokens, []byte("a: a-token-of-the-node\n"), 0o600)
 	clk := clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -72,7 +70,8 @@ func TestRunWithoutAnAnswer(t *testing.T) {
 		}
 	}
 	run := cfg.Fleet.Dir
-	want := Ready{API: cfg.Listen, TokenFile: filepath.Join(run, "token"), Inventory: filepath.Join(run, "inventory")}
+	want := Ready{Ready: endpoint.Ready{API: cfg.Listen, TokenFile: filepath.Join(run, "token")},
+		Inventory: filepath.Join(run, "inventory")}
 	ready.Nodes = nil
 	if !reflect.DeepEqual(ready, want) {
 		t.Errorf("ready is %+v, want %+v", ready, want)
@@ -98,7 +97,9 @@ func TestRunWithoutAnAnswer(t *testing.T) {
 
 // The end of a run is told late where the next one was quicker, and does not end that.
 func TestTheEndOfAnEarlierRun(t *testing.T) {
-	cfg := Config{Log: slog.New(slog.DiscardHandler), Fleet: fleet.Config{Name: "demo", Dir: filepath.Join(shortDir(t), "run"),
+	t.Parallel()
+	dir := filepath.Join(isolate.SocketDir(t), "run")
+	cfg := Config{Log: slog.New(slog.DiscardHandler), Fleet: fleet.Config{Name: "demo", Dir: dir,
 		Clock: clock.Real(), Tokens: map[string]string{"a": "a-token-of-the-node"}, Site: &site.Site{Scale: 1,
 			Kinds:      map[string]site.Kind{"k": {}},
 			Enclosures: map[string]site.Enclosure{"a": {Kind: "k", Attach: "unix:/nobody"}}}}}
@@ -130,7 +131,8 @@ func TestTheEndOfAnEarlierRun(t *testing.T) {
 
 // Whoever sees to a node that ended or refuses its token tells of that, so of these there is one line and not two.
 func TestWhatComesToNodesIsTold(t *testing.T) {
-	logged := buffer{awaited: "enclosure=last", said: make(chan struct{})}
+	t.Parallel()
+	var logged await.Output
 	cfg := Config{Log: slog.New(slog.NewTextHandler(&logged, nil)), Fleet: fleet.Config{Clock: clock.Real(), Dir: "/run",
 		Site: &site.Site{Scale: 1, Enclosures: map[string]site.Enclosure{"attached": {Attach: "tray:9443"}}}}}
 	s := newSite(nil, cfg, snapshot.Of{})
@@ -148,11 +150,7 @@ func TestWhatComesToNodesIsTold(t *testing.T) {
 	over := make(chan struct{})
 	go func() { defer close(over); s.tell(ctx, seen) }()
 	event(events.Lost, "last", "", "")
-	select {
-	case <-logged.said:
-	case <-time.After(10 * time.Second):
-		t.Error("nothing is told")
-	}
+	logged.Await(t, "enclosure=last")
 	cancel()
 	<-over
 	lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
@@ -184,9 +182,10 @@ exit 3
 
 // Where a restart fails before the end of the last run is dealt with, it is the restart that leaves the enclosure without a node.
 func TestRestartFails(t *testing.T) {
-	dir := shortDir(t)
+	t.Parallel()
+	dir := isolate.SocketDir(t)
 	program, pipe := filepath.Join(dir, "node"), filepath.Join(dir, "pipe")
-	if err := errors.Join(os.WriteFile(program, []byte(startsOnce), 0o700), syscall.Mkfifo(pipe, 0o600)); err != nil {
+	if err := errors.Join(realnode.Program(program, startsOnce), syscall.Mkfifo(pipe, 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	cfg := Config{Log: slog.New(slog.DiscardHandler), Fleet: fleet.Config{Name: "demo", Dir: filepath.Join(dir, "run"),
@@ -253,11 +252,12 @@ exit 3
 
 // A node that is to be started again is tried for until it starts, or is not to be there any more.
 func TestAgain(t *testing.T) {
+	t.Parallel()
 	for _, comes := range []bool{true, false} {
 		t.Run(map[bool]string{true: "until it starts", false: "until a restore leaves it out"}[comes], func(t *testing.T) {
-			dir := shortDir(t)
+			dir := isolate.SocketDir(t)
 			program, pipe, up := filepath.Join(dir, "node"), filepath.Join(dir, "pipe"), filepath.Join(dir, "began")
-			if err := errors.Join(os.WriteFile(program, []byte(startsAtLast), 0o700), syscall.Mkfifo(pipe, 0o600),
+			if err := errors.Join(realnode.Program(program, startsAtLast), syscall.Mkfifo(pipe, 0o600),
 				syscall.Mkfifo(up, 0o600)); err != nil {
 				t.Fatal(err)
 			}
@@ -322,10 +322,11 @@ func TestAgain(t *testing.T) {
 
 // The end of a node is told of, and the node is tried for again only where that was asked for.
 func TestWatch(t *testing.T) {
+	t.Parallel()
 	for _, restart := range []bool{true, false} {
-		dir := shortDir(t)
+		dir := isolate.SocketDir(t)
 		program, pipe := filepath.Join(dir, "node"), filepath.Join(dir, "pipe")
-		if err := errors.Join(os.WriteFile(program, []byte(startsOnce), 0o700), syscall.Mkfifo(pipe, 0o600)); err != nil {
+		if err := errors.Join(realnode.Program(program, startsOnce), syscall.Mkfifo(pipe, 0o600)); err != nil {
 			t.Fatal(err)
 		}
 		clk := hasty{clock.Real(), make(chan struct{})}
@@ -342,10 +343,7 @@ func TestWatch(t *testing.T) {
 			defer cancel()
 			over := make(chan struct{})
 			go func() { defer close(over); s.watch(ctx) }()
-			if err := s.log.Wait(t.Context(), 0); err != nil {
-				return err
-			}
-			if evs, _, _ := s.log.After(0, 1); evs[0].Kind != events.Lost || evs[0].Enclosure != "a" {
+			if evs := s.log.Follow(t.Context(), 0, 1).Events; evs[0].Kind != events.Lost || evs[0].Enclosure != "a" {
 				t.Errorf("it is told of as %+v", evs)
 			}
 			tried := false
@@ -377,6 +375,7 @@ func TestWatch(t *testing.T) {
 
 // What cannot be kept is told once for each cause, and again after a save that worked.
 func TestTellUnkept(t *testing.T) {
+	t.Parallel()
 	var logged bytes.Buffer
 	s := &running{cfg: Config{Log: slog.New(slog.NewTextHandler(&logged, nil))}}
 	full, gone := errors.New("full"), errors.New("gone")
@@ -405,9 +404,10 @@ exec sleep 60
 
 // A restart ends a node that hangs, and never one of which that is not known.
 func TestRestartOfANodeThatHangs(t *testing.T) {
-	dir := shortDir(t)
+	t.Parallel()
+	dir := isolate.SocketDir(t)
 	program := filepath.Join(dir, "node")
-	if err := os.WriteFile(program, []byte(hangs), 0o700); err != nil {
+	if err := realnode.Program(program, hangs); err != nil {
 		t.Fatal(err)
 	}
 	clk := clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -417,6 +417,8 @@ func TestRestartOfANodeThatHangs(t *testing.T) {
 			Enclosures: map[string]site.Enclosure{"a": {Kind: "k"}}}}}
 	err := fleet.Run(t.Context(), cfg.Fleet, func(f *fleet.Fleet) error {
 		s := newSite(f, cfg, snapshot.Of{})
+		var retried []string
+		s.retry = func(name string) { retried = append(retried, name) }
 		ctx, cancel := context.WithCancel(t.Context())
 		kept := make(chan struct{})
 		go func() { defer close(kept); s.keeper.Run(ctx) }()
@@ -459,8 +461,8 @@ func TestRestartOfANodeThatHangs(t *testing.T) {
 		if _, _, err := s.start(ctx, "a", true); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("without its program the restart gave %v", err)
 		}
-		if got := s.keeper.State().Enclosures["a"].State; got != reconcile.Absent {
-			t.Errorf("after that a is %s, want %s", got, reconcile.Absent)
+		if got := s.keeper.State().Enclosures["a"].State; got != reconcile.Absent || !slices.Equal(retried, []string{"a"}) {
+			t.Errorf("after that a is %s, want %s, and is tried for again: %q", got, reconcile.Absent, retried)
 		}
 		return nil
 	})
@@ -488,9 +490,10 @@ exec sleep 60
 
 // A restore that is to be without a node ends one that is just being started too, and it does not come back.
 func TestEndWhileItStarts(t *testing.T) {
-	dir := shortDir(t)
+	t.Parallel()
+	dir := isolate.SocketDir(t)
 	program, began, pipe := filepath.Join(dir, "node"), filepath.Join(dir, "began"), filepath.Join(dir, "pipe")
-	if err := errors.Join(os.WriteFile(program, []byte(startsTwice), 0o700), syscall.Mkfifo(began, 0o600),
+	if err := errors.Join(realnode.Program(program, startsTwice), syscall.Mkfifo(began, 0o600),
 		syscall.Mkfifo(pipe, 0o600)); err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +546,8 @@ func TestEndWhileItStarts(t *testing.T) {
 
 // The operator API of a node that parliament did not start is all that is known of it.
 func TestClocksOfAnAttachedNode(t *testing.T) {
-	socket := filepath.Join(shortDir(t), "node")
+	t.Parallel()
+	socket := filepath.Join(isolate.SocketDir(t), "node")
 	l, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -564,7 +568,8 @@ func TestClocksOfAnAttachedNode(t *testing.T) {
 	}
 	node.Start()
 	defer node.Close()
-	cfg := Config{Log: slog.New(slog.DiscardHandler), Fleet: fleet.Config{Name: "demo", Dir: filepath.Join(shortDir(t), "run"),
+	dir := filepath.Join(isolate.SocketDir(t), "run")
+	cfg := Config{Log: slog.New(slog.DiscardHandler), Fleet: fleet.Config{Name: "demo", Dir: dir,
 		Clock: clock.Real(), Tokens: map[string]string{"a": "a-token-of-the-node"}, Site: &site.Site{Scale: 1,
 			Kinds:      map[string]site.Kind{"k": {}},
 			Enclosures: map[string]site.Enclosure{"a": {Kind: "k", Attach: "unix:" + socket}}}}}
@@ -579,97 +584,23 @@ func TestClocksOfAnAttachedNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-idle:
-	case <-time.After(10 * time.Second):
-		t.Error("the connection stays open")
-	}
+	await.Within(t, idle, "the end of the connection")
 }
 
-func TestAPIToken(t *testing.T) {
-	dir := t.TempDir()
-	run := filepath.Join(dir, "run")
-	os.Mkdir(run, 0o700)
-	made, path, err := apiToken("", run, false)
-	if err != nil || len(made) < minToken || path != filepath.Join(run, "token") {
-		t.Fatalf("made %q at %s, %v", made, path, err)
-	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Errorf("%s: %v, %v; want mode 0600", path, fi, err)
-	}
-	if again, _, err := apiToken("", run, false); again != made || err != nil {
-		t.Errorf("the next run has %q, %v; want the same", again, err)
-	}
-	for name, c := range map[string]struct {
-		text string
-		mode fs.FileMode
-		want error
-	}{
-		"open":     {"a-token-of-the-test", 0o640, ErrOpen},
-		"empty":    {"", 0o600, ErrToken},
-		"short":    {"fifteen-letters", 0o600, ErrToken},
-		"two":      {"a-token-of-the-test another", 0o600, ErrToken},
-		"no ASCII": {"a-token-of-the-t\u00e9st", 0o600, ErrToken},
-	} {
-		if c.want == ErrOpen && os.Getuid() == 0 {
-			continue // the group may read a file of root's
-		}
-		file := filepath.Join(dir, name)
-		os.WriteFile(file, []byte(c.text), c.mode)
-		if _, _, err := apiToken(file, run, false); !errors.Is(err, c.want) || !strings.Contains(err.Error(), file) {
-			t.Errorf("%s: %v, want %v and the file", name, err, c.want)
-		}
-	}
-}
-
-// Whoever says so has files that others can read taken.
+// Whoever says so has the nodes' tokens taken though others can read them, and who does not is told how. The files of the API's
+// own tokens are TestServeRefusesAnAPI's.
 func TestInsecureFiles(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "open")
-	os.WriteFile(file, []byte("a-token-of-the-test"), 0o604)
-	if _, err := readSecret(file, false); !errors.Is(err, ErrOpen) || !strings.Contains(err.Error(), "--insecure-files") {
-		t.Errorf("an open file gives %v, want %v and the option", err, ErrOpen)
-	}
-	if token, _, err := apiToken(file, t.TempDir(), true); token != "a-token-of-the-test" || err != nil {
-		t.Errorf("an open token is %q, %v", token, err)
-	}
-}
-
-func TestListen(t *testing.T) {
-	path := filepath.Join(shortDir(t), "s")
-	first, at, err := listen("unix:"+path, false)
-	if err != nil || at != "unix:"+path {
-		t.Fatalf("listens at %q, %v", at, err)
-	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Errorf("the socket is %v, %v", fi, err)
-	}
-	if _, _, err := listen("unix:"+path, false); err == nil ||
-		err.Error() != "another process has the socket "+path+": stop it, or give another path" {
-		t.Error("it took the socket of one that listens, or", err)
-	}
-	first.(*net.UnixListener).SetUnlinkOnClose(false) // as a killed process does
-	first.Close()
-	second, _, err := listen("unix:"+path, false)
-	if err != nil {
-		t.Fatalf("a socket that nobody listens at: %v", err)
-	}
-	second.Close()
-	if err := os.WriteFile(path, []byte("mine"), 0o600); err != nil {
+	t.Parallel()
+	cfg := attaching(t, serveNode(t, fake.Config{}))
+	if err := os.Chmod(cfg.AttachTokens, 0o604); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := listen("unix:"+path, false); err == nil ||
-		err.Error() != path+" is there, and is no socket: give another path" {
-		t.Error("it took the place of a file that is no socket, or", err)
+	err := Run(t.Context(), cfg, func(Ready) { t.Error("it came up") })
+	if program.CodeOf(err) != program.Refused || !strings.HasSuffix(err.Error(), "chmod 600, or give --insecure-files") {
+		t.Errorf("an open file gives %v", err)
 	}
-	if b, err := os.ReadFile(path); err != nil || string(b) != "mine" {
-		t.Errorf("the file has %q, %v", b, err)
-	}
-
-	l, at, err := listen("127.0.0.1:0", false)
-	if err != nil || at != l.Addr().String() || strings.HasSuffix(at, ":0") {
-		t.Fatalf("listens at %q, %v", at, err)
-	}
-	l.Close()
+	cfg.InsecureFiles = true
+	drive(t, cfg).stop()
 }
 
 func TestTheLogFollowsTheSite(t *testing.T) {
@@ -710,10 +641,10 @@ func TestTheLogFollowsTheSite(t *testing.T) {
 			s := sized(c.enclosures, c.links, c.inner)
 			log := newSite(nil, Config{Fleet: fleet.Config{Site: s, Clock: base}}, snapshot.Of{}).log
 			log.Append(make([]events.Event, c.want+1)...)
-			if _, _, whole := log.After(1, 1); !whole {
+			if whole := log.After(1, 1).Whole; !whole {
 				t.Errorf("it keeps fewer than %d", c.want)
 			}
-			if _, _, whole := log.After(0, 1); whole {
+			if whole := log.After(0, 1).Whole; whole {
 				t.Errorf("it keeps more than %d", c.want)
 			}
 		})

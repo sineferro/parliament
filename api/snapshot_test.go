@@ -15,7 +15,34 @@ import (
 	"github.com/sineferro/parliament/snapshot"
 )
 
+// saving is the networks inside, and does what is asked of it as they are saved.
+type saving struct {
+	snapshot.Networks
+	then func()
+}
+
+func (s saving) Save() map[string]snapshot.Network {
+	s.then()
+	return s.Networks.Save()
+}
+
+func TestASnapshotThatIsTakenAndNotWritten(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, func(r *rig) {
+		r.cfg.Site.Networks = saving{r.cfg.Site.Networks, func() { os.RemoveAll(dir) }}
+	})
+	status, got := r.call("POST", "/v0/snapshot", `{"file": "`+filepath.Join(dir, "s")+`"}`)
+	if status != 500 || !reflect.DeepEqual(got, jsonOf(t, `{"reason": "not-written"}`)) {
+		t.Errorf("it answered %d %v", status, got)
+	}
+}
+
 func TestSnapshotAndRestore(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	file := filepath.Join(t.TempDir(), "s")
 	body := `{"file": "` + file + `"}`
@@ -37,8 +64,8 @@ func TestSnapshotAndRestore(t *testing.T) {
 		t.Errorf("one where no file can be made answered %d %v", status, got)
 	}
 	status, got = r.call("POST", "/v0/snapshot", `{"file": "`+file+strings.Repeat("s", 255)+`"}`)
-	if status != 500 || !reflect.DeepEqual(got, jsonOf(t, `{"reason": "not-written"}`)) {
-		t.Errorf("one that is taken and cannot have its name answered %d %v", status, got)
+	if status != 404 || !reflect.DeepEqual(got, jsonOf(t, `{"reason": "no-file"}`)) {
+		t.Errorf("one with a name that is too long answered %d %v", status, got)
 	}
 
 	r.cfg.Log.Append(events.Event{Kind: events.Missed})
@@ -82,12 +109,32 @@ func giving(s *snapshot.Snapshot) func() (*snapshot.Snapshot, error) {
 	return func() (*snapshot.Snapshot, error) { return s, nil }
 }
 
-func TestHalfRestored(t *testing.T) {
+func TestANodeWouldRefuse(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	snap := r.taken()
 	n := snap.Nodes["b"]
-	n.Snapshot = json.RawMessage(`{}`)
+	n.Snapshot, n.Tyto = json.RawMessage(`{}`), "v0.16.1"
 	snap.Nodes["b"] = n
+	file := filepath.Join(t.TempDir(), "s")
+	if err := snapshot.Write(file, giving(snap)); err != nil {
+		t.Fatal(err)
+	}
+	want := jsonOf(t, `{"reason": "not-restored", "enclosures": {"b": "not-snapshot"},
+		"detail": "the snapshot is of tyto v0.16.1"}`)
+	if status, got := r.call("POST", "/v0/restore", `{"file": "`+file+`"}`); status != 409 || !reflect.DeepEqual(got, want) {
+		t.Errorf("the restore answered %d %v", status, got)
+	}
+	if status, got := r.call("POST", "/v0/facts/feed", `{"feed": "whip", "on": false}`); status != 200 {
+		t.Errorf("an act after it answered %d %v", status, got)
+	}
+}
+
+func TestHalfRestored(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	snap := r.taken()
+	r.nodes["b"].RefuseRestores("not-snapshot")
 	file := filepath.Join(t.TempDir(), "s")
 	if err := snapshot.Write(file, giving(snap)); err != nil {
 		t.Fatal(err)
