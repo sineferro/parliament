@@ -20,6 +20,7 @@ import (
 	"github.com/sineferro/libhootl/api/gqlguard"
 	"github.com/sineferro/libhootl/files/secret"
 	"github.com/sineferro/libhootl/testing/repocheck"
+	"github.com/sineferro/tyto/nodeapi"
 )
 
 var (
@@ -50,6 +51,8 @@ func pages(t *testing.T) map[string]string {
 	}
 	return all
 }
+
+func TestEveryFileNamesItsLicense(t *testing.T) { repocheck.Open(t, ".").SPDX(t, "BSD-3-Clause") }
 
 func TestPages(t *testing.T) {
 	r := repocheck.Open(t, ".")
@@ -110,20 +113,24 @@ func TestPagesNameWhatIsThere(t *testing.T) {
 	}
 }
 
-// The limits that are libhootl's have its values, and no page names one that is not here.
-func TestBoundsOfLibhootl(t *testing.T) {
+// The limits that are libhootl's and tyto's have their values, and no page names one that is not here.
+func TestBoundsOfOthers(t *testing.T) {
 	is := map[string]string{
 		"gqlguard.MaxDepth":       strconv.Itoa(gqlguard.MaxDepth),
 		"gqlguard.MaxVisits":      strconv.Itoa(gqlguard.MaxVisits),
 		"gqlguard.MaxFields":      strconv.Itoa(gqlguard.MaxFields),
 		"gqlguard.MaxDefinitions": strconv.Itoa(gqlguard.MaxDefinitions),
+		"nodeapi.MaxAnswer":       fmt.Sprintf("%d MiB", nodeapi.MaxAnswer>>20),
+		"nodeapi.MaxChanges":      strconv.Itoa(nodeapi.MaxChanges),
+		"nodeapi.MaxLinks":        strconv.Itoa(nodeapi.MaxLinks),
+		"nodeapi.MaxLinksBody":    fmt.Sprintf("%d KiB", nodeapi.MaxLinksBody>>10),
 		"secret.MinToken":         fmt.Sprintf("%d characters", secret.MinToken),
 		"secret.MaxTokens":        strconv.Itoa(secret.MaxTokens),
 		"secret.MaxFile":          fmt.Sprintf("%d KiB", secret.MaxFile>>10),
 	}
 	all := pages(t)
 	for page, text := range all {
-		for _, m := range regexp.MustCompile("`((?:gqlguard|secret)\\.[A-Z]\\w*)`").FindAllStringSubmatch(text, -1) {
+		for _, m := range regexp.MustCompile("`((?:gqlguard|nodeapi|secret)\\.[A-Z]\\w*)`").FindAllStringSubmatch(text, -1) {
 			if is[m[1]] == "" {
 				t.Errorf("%s names %s", page, m[1])
 			}

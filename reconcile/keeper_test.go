@@ -17,12 +17,12 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/timing"
 )

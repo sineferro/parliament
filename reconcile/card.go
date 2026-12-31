@@ -12,11 +12,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sineferro/roost/identity"
+	"github.com/sineferro/libhootl/hwid"
 	"github.com/sineferro/roost/platform/statekey"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/internal/each"
-	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -27,18 +27,11 @@ const (
 	readPresents = "machine-presentation"
 )
 
-type (
-	replaceBody struct {
-		Component string            `json:"component"`
-		Serial    string            `json:"serial"`
-		Identity  map[string]string `json:"identity,omitempty"`
-	}
-	numbersBody struct {
-		Parts     map[string]map[string]string `json:"parts,omitempty"`
-		Resources map[string]map[string]string `json:"resources,omitempty"`
-		Waiting   json.RawMessage              `json:"waiting,omitempty"` // of what the node answers, and no statement
-	}
-)
+type replaceBody struct {
+	Component string            `json:"component"`
+	Serial    string            `json:"serial"`
+	Identity  map[string]string `json:"identity,omitempty"`
+}
 
 // occupant is an enclosure that is a part of the one that it sits in. It is one thing with one serial number and its other
 // numbers, which its own node says.
@@ -106,8 +99,8 @@ func (k *Keeper) begunWith(n *node, m nodeapi.Machine) {
 		n.slots[c.part] = &slot{own: map[string]string{}}
 	}
 	for key, v := range m.State {
-		part, _, _ := statekey.Key(key).Identity()
-		if s := n.slots[part]; s != nil && v.Validity == "" && statesNumber(statekey.Key(key), v.Text) {
+		part, kind, _ := statekey.Key(key).Identity()
+		if s := n.slots[part]; s != nil && v.Validity == "" && kind.Digits() > 0 && statesNumber(statekey.Key(key), v.Text) {
 			s.own[strings.TrimPrefix(key, numberKey(part, ""))] = v.Text
 		}
 	}
@@ -185,7 +178,7 @@ func (k *Keeper) giving(under map[string]*node, o Operator) {
 			}
 		}
 		if o.Act == actRenumber {
-			var of numbersBody
+			var of nodeapi.Numbers
 			if json.Unmarshal(o.Body, &of) != nil {
 				continue
 			}
@@ -215,18 +208,19 @@ func cardNumbers(part string, h *hardware, s *slot, says, shows map[string]strin
 	all := map[string]string{"serial": says["serial"]}
 	for name, text := range says {
 		key := statekey.Key(numberKey(part, name))
-		if _, is := shows[name]; !is {
+		_, kind, _ := key.Identity()
+		if _, is := shows[name]; !is || kind != statekey.SerialKind && !statesNumber(key, text) {
 			continue
 		}
-		if _, kind, _ := key.Identity(); kind != statekey.SerialKind && kind != statekey.PartNumberKind {
+		if kind.Digits() > 0 {
 			own, is := s.own[name]
-			switch first := h.isFirst(h.serial) && sameNumber(key, h.numbers[name], text); {
-			case first && !is, !statesNumber(key, text):
+			switch first := h.isFirst(h.serial) && kind.Same(h.numbers[name], text); {
+			case first && !is:
 				continue
 			case first:
 				text = own
 			default: // without what a platform writes around it
-				_, text, _ = identity.In(text, numberDigits[kind])
+				_, text, _ = hwid.In(text, kind.Digits())
 			}
 		}
 		all[name] = text
@@ -248,7 +242,7 @@ func (k *Keeper) cardAsides(n *node) []aside {
 		a.part = c.part
 		for _, name := range inTurn(is) {
 			key := numberKey(c.part, name)
-			if !sameNumber(statekey.Key(key), shows[name], is[name]) {
+			if !kindOf(statekey.Key(key)).Same(shows[name], is[name]) {
 				a.key, a.text, a.held = key, is[name], false
 				break
 			}
@@ -256,7 +250,7 @@ func (k *Keeper) cardAsides(n *node) []aside {
 		if a.held {
 			maps.DeleteFunc(shows, func(name, text string) bool {
 				_, stated := is[name]
-				return stated || name != "part-number" && !statesNumber(statekey.Key(numberKey(c.part, name)), text)
+				return stated || !statesNumber(statekey.Key(numberKey(c.part, name)), text)
 			})
 			s.held, s.rest, s.swaps = is, shows, h.swaps
 			continue
@@ -274,7 +268,7 @@ func (k *Keeper) cardAsides(n *node) []aside {
 				maps.Copy(numbers, s.rest)
 			}
 			maps.Copy(numbers, is)
-			a.act = nodeapi.Act{Name: actRenumber, Body: numbersBody{Parts: map[string]map[string]string{c.part: numbers}}}
+			a.act = nodeapi.Act{Name: actRenumber, Body: nodeapi.Numbers{Parts: map[string]map[string]string{c.part: numbers}}}
 		}
 		all = append(all, a)
 	}
@@ -296,7 +290,7 @@ func (k *Keeper) recard() {
 				}
 				is := cardNumbers(c.part, &as, s, says, shows)
 				return !slices.ContainsFunc(slices.Collect(maps.Keys(is)), func(name string) bool {
-					return !sameNumber(statekey.Key(numberKey(c.part, name)), shows[name], is[name])
+					return !kindOf(statekey.Key(numberKey(c.part, name))).Same(shows[name], is[name])
 				})
 			}
 			// The first card may have had a number then that nobody knows it by any more. What the server shows of it tells.
@@ -306,7 +300,7 @@ func (k *Keeper) recard() {
 			h.serial = says["serial"]
 			s.held = map[string]string{} // what it is told next is no repair
 			key := statekey.Serial(c.part)
-			if !sameNumber(key, shows["serial"], says["serial"]) && (!h.isFirst(shows["serial"]) || !h.isFirst(says["serial"])) {
+			if !kindOf(key).Same(shows["serial"], says["serial"]) && (!h.isFirst(shows["serial"]) || !h.isFirst(says["serial"])) {
 				s.swaps = -1 // the snapshot is of before the server was told of another card
 			}
 		}
@@ -354,8 +348,8 @@ func (k *Keeper) inSlot(enclosure, act string, body json.RawMessage) string {
 }
 
 // renumbering is the body of an act that changes numbers, nil for one that the node refuses.
-func renumbering(body []byte) *numbersBody {
-	var of numbersBody
+func renumbering(body []byte) *nodeapi.Numbers {
+	var of nodeapi.Numbers
 	if jsonv2.Unmarshal(body, &of, jsonv2.RejectUnknownMembers(true)) != nil {
 		return nil
 	}
@@ -386,7 +380,7 @@ func cardHolds(part string, says, shows, asked map[string]string) bool {
 	addressed := slices.ContainsFunc(slices.Collect(maps.Keys(says)), address)
 	for name, text := range asked {
 		was, shown := shows[name]
-		if !shown || sameNumber(statekey.Key(numberKey(part, name)), was, text) {
+		if !shown || kindOf(statekey.Key(numberKey(part, name))).Same(was, text) {
 			continue
 		}
 		if _, is := says[name]; is || addressed && address(name) {

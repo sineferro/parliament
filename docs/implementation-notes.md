@@ -107,6 +107,6 @@ what `os/exec` starts.
 
 ## The fake node
 
-`nodeapi/fake` is a node in memory, and most tests run on it. `nodetest.Behaves`, and what is beside it for the platforms that
-have such a part, hold it and a real tyto to the same behaviour. A change of what parliament relies on goes there first, or the
-tests pass on a node that is none. The package comment of `fake` names the few things that are of the fake alone.
+tyto's `nodeapi/fake` is a node in memory, and most tests run on it. `nodetest.Behaves`, and what is beside it for the platforms
+that have such a part, hold it and a real tyto to the same behaviour. A change of what parliament relies on goes there first, or
+the tests pass on a node that is none. The package comment of `fake` names the few things that are of the fake alone.

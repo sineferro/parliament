@@ -9,9 +9,10 @@ require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/graph-gophers/graphql-go v1.11.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	github.com/sineferro/flightpath v0.2.1
-	github.com/sineferro/libhootl v0.1.0
-	github.com/sineferro/roost v0.9.1
+	github.com/sineferro/flightpath v0.2.2
+	github.com/sineferro/libhootl v0.2.0
+	github.com/sineferro/roost v0.9.2
+	github.com/sineferro/tyto v0.16.2
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.6
 )
@@ -34,3 +35,5 @@ require (
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+tool github.com/sineferro/libhootl/cmd/release

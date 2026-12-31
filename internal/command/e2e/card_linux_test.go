@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sineferro/parliament/nodeapi/nodetest"
+	"github.com/sineferro/tyto/nodeapi/nodetest"
 )
 
 const occupiedSite = `apiVersion: parliament/v0

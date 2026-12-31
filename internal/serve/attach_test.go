@@ -25,10 +25,10 @@ import (
 	"github.com/sineferro/libhootl/files/secret"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fleet"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"

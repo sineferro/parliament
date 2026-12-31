@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/tyto/nodeapi/nodetest"
+
 	"github.com/sineferro/parliament/internal/realnode"
-	"github.com/sineferro/parliament/nodeapi/nodetest"
 )
 
 const slotSite = `apiVersion: parliament/v0

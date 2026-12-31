@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 )
 
 func checkCommand() *cobra.Command {
@@ -26,7 +26,7 @@ not looked for, as they may be on another computer.`,
 	tyto := cmd.Flags().String("tyto", "", "the tyto program that is to serve from --roost (default none)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if *tyto != "" && *roost == "" {
-			return program.Usagef("--tyto is for --roost")
+			return exitcode.Usagef("--tyto is for --roost")
 		}
 		s, err := readSite(args[0], *roost)
 		if err != nil {
@@ -35,7 +35,7 @@ not looked for, as they may be on another computer.`,
 		if *tyto != "" {
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 			if _, err := compareRoosts(cmd.Context(), log, *tyto); err != nil {
-				return program.Usagef("--tyto: %w", err)
+				return exitcode.Usagef("--tyto: %w", err)
 			}
 		}
 		if *networks != "" {

@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/network"
@@ -54,7 +54,7 @@ cables or switches. The exit code is 1 if that is further than the tolerance tha
 		}
 		r, err := network.Of(s, links)
 		if err != nil {
-			return program.Usage.Of(err)
+			return exitcode.Usage.Of(err)
 		}
 		switch {
 		case asJSON:
@@ -65,7 +65,7 @@ cables or switches. The exit code is 1 if that is further than the tolerance tha
 			err = r.Write(cmd.OutOrStdout())
 		}
 		if err == nil && !r.Met() {
-			return program.Findings.Of(errNetworks)
+			return exitcode.Findings.Of(errNetworks)
 		}
 		return err
 	}
@@ -76,7 +76,7 @@ cables or switches. The exit code is 1 if that is further than the tolerance tha
 func readStatus(file string) ([]facts.LinkState, error) {
 	f, err := os.Open(file)
 	if err != nil {
-		return nil, program.Usage.Of(err)
+		return nil, exitcode.Usage.Of(err)
 	}
 	defer f.Close()
 	var status struct {
@@ -85,7 +85,7 @@ func readStatus(file string) ([]facts.LinkState, error) {
 		} `json:"facts"`
 	}
 	if err := json.NewDecoder(f).Decode(&status); err != nil || status.Facts.Links == nil {
-		return nil, program.Usagef("%s is no status of a site", file)
+		return nil, exitcode.Usagef("%s is no status of a site", file)
 	}
 	return status.Facts.Links, nil
 }

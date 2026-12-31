@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/internal/serve"
@@ -41,7 +41,7 @@ func TestInterrupted(t *testing.T) {
 		"--dir", filepath.Join(dir, "run")}
 	for _, c := range []struct {
 		args []string
-		code program.Code
+		code exitcode.Code
 		said string
 	}{
 		{[]string{"serve", "examples/rack/rack.yaml"}, 0, ""},
@@ -57,7 +57,7 @@ func TestInterrupted(t *testing.T) {
 
 // The code of a run is what its scenario came to. A site without a node is ready at once.
 func TestRunEndsAsItsScenario(t *testing.T) {
-	for wanted, code := range map[string]program.Code{"true": 0, "false": program.Findings} {
+	for wanted, code := range map[string]exitcode.Code{"true": 0, "false": exitcode.Findings} {
 		file := filepath.Join(t.TempDir(), "scenario.yaml")
 		text := "{apiVersion: parliament/v0, kind: Scenario, steps: [{wait: {limit: 1ms, status: {/valid: " + wanted + "}}}]}"
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {

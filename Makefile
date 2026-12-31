@@ -1,5 +1,5 @@
-# Local targets that mirror CI (.github/workflows). Plain `make` only builds; `make check` runs the checks that need no node and
-# no image, and `make help` lists all targets.
+# What CI runs (.github/workflows), and more. Plain `make` only builds; `make check` runs all that CI does but what needs real
+# nodes or images, and `make help` lists all targets.
 
 SHELL    := bash
 GO       ?= go
@@ -8,10 +8,14 @@ FUZZTIME ?= 30s
 CROSS_OS ?= linux darwin freebsd netbsd openbsd
 # Empty where neither git nor the archive says it, which leaves the version to what Go knows.
 STAMP     = $(shell scripts/version.sh 2>/dev/null)
+# COUNT=1 runs every test again. Without it, Go keeps the result of a test whose package and inputs have not changed.
+COUNT    ?=
+TESTFLAGS = $(if $(COUNT),-count=$(COUNT))
 # go test says nothing of a test that was skipped.
 SKIPPED   = [ -n "$$PARLIAMENT_TYTO" ] || echo "NOT RUN: the tests with real nodes, as PARLIAMENT_TYTO is not set. See make real"
 
-.PHONY: build test race fuzz fmt lint cross spdx check real images reference dist clean help
+.PHONY: build test race fuzz fmt lint cross spdx check real real-contract images reference dist \
+	test-image-names test-action verdict clean help
 
 ## build: every package, and the program as ./parliament
 build:
@@ -20,12 +24,12 @@ build:
 
 ## test: every test. Those with real nodes are skipped where the environment names none
 test:
-	$(GO) test ./...
+	$(GO) test $(TESTFLAGS) ./...
 	@$(SKIPPED)
 
 ## race: the same under the race detector
 race:
-	$(GO) test -race ./...
+	$(GO) test -race $(TESTFLAGS) ./...
 
 ## fuzz: run each fuzz target for FUZZTIME (default 30s); test runs only their seeds
 fuzz:
@@ -52,6 +56,11 @@ real:
 	$(GO) test -count=1 -p 1 ./...
 	@[ "$$($(GO) env GOOS)" = linux ] || echo "NOT RUN: the tests that need Linux, which are most of internal/command/e2e"
 
+## real-contract: those of docs/reference/contract.md alone, by their names, and with the reason of each that is skipped
+real-contract:
+	test -x "$(PARLIAMENT_TYTO)" && test -d "$(PARLIAMENT_ROOST)"
+	$(GO) test -count=1 -v -run '^(TestDriven|TestContractNamesItsTests)$$' ./internal/serve
+
 ## lint: gofmt, go vet and golangci-lint (.golangci.yml)
 lint:
 	test -z "$$(gofmt -l .)"
@@ -63,13 +72,18 @@ cross:
 	@set -e; for os in $(CROSS_OS); do echo "cross: $$os"; export GOOS=$$os GOARCH=amd64; \
 		$(GO) build ./...; $(GO) vet ./...; done
 
-## spdx: every .go file has its SPDX line
+## spdx: every source file names its licence
 spdx:
-	scripts/check-spdx.sh
+	$(GO) test -count=1 -run '^TestEveryFileNamesItsLicense$$' .
 
-## check: the checks that need nothing else
-check: build lint cross spdx test race
-	@$(SKIPPED)
+## check: all that CI runs but what needs real nodes or images, with no test result from the cache
+check: COUNT := 1
+check: build lint cross test-image-names test race dist
+	@echo 'check: passed. CI also runs, and this did not:'
+	@echo '  make real real-contract  needs a tyto and its test roost, as PARLIAMENT_TYTO and PARLIAMENT_ROOST'
+	@echo '  make test-action         needs a tyto too, and node'
+	@echo '  make images              needs docker or nerdctl'
+	@echo '  the action, action.yml, used in a job of GitHub, where make test-action has a stand-in for that'
 
 ## dist: the program for each system that a release has, checked, and the licences, into local/dist
 dist:
@@ -78,6 +92,20 @@ dist:
 ## images: the images of a lab, built, and a lab of each kind of network. It needs docker, or CLI=nerdctl, and the network
 images:
 	scripts/check-images.sh
+
+## test-image-names: the script that says which release the image tag latest is of
+test-image-names:
+	scripts/test-image-names.sh
+
+## test-action: the action of action.yml, run as GitHub would, on the tyto of PARLIAMENT_TYTO. It needs node, curl and jq
+test-action: build
+	test -x "$(PARLIAMENT_TYTO)"
+	scripts/test-action.sh ./parliament "$(PARLIAMENT_TYTO)"
+
+## verdict: fail unless each word of RESULTS is success. The job "ci" judges the other jobs so
+verdict:
+	@[ -n "$$RESULTS" ] || { echo 'verdict: RESULTS is empty'; exit 1; }
+	@for r in $$RESULTS; do [ "$$r" = success ] || { echo "a run ended $$r"; exit 1; }; done
 
 ## clean: remove the built binary and the test cache
 clean:

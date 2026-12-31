@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/sineferro/parliament/nodeapi/fake"
+	"github.com/sineferro/tyto/nodeapi/fake"
 )
 
 const inputKey = "i:out.load"

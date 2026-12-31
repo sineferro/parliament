@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
 	"github.com/sineferro/parliament/fleet"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
@@ -305,7 +305,7 @@ func TestALastStateThatIsNotKept(t *testing.T) {
 		}
 		stop()
 	})
-	if !errors.Is(err, ErrUnkept) || program.CodeOf(err) != NotUp {
-		t.Errorf("it ended with %v, code %d", err, program.CodeOf(err))
+	if !errors.Is(err, ErrUnkept) || exitcode.Of(err) != NotUp {
+		t.Errorf("it ended with %v, code %d", err, exitcode.Of(err))
 	}
 }

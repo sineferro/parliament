@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/testing/await"
 )
 
@@ -118,7 +118,7 @@ type secured struct {
 func serving(t *testing.T, args []string) (api, tokenFile string, stderr *await.Output, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	first, ended := make(chan []byte, 1), make(chan program.Code, 1)
+	first, ended := make(chan []byte, 1), make(chan exitcode.Code, 1)
 	stderr = new(await.Output)
 	go func() { ended <- Run(ctx, args, writer(func(b []byte) { first <- bytes.Clone(b) }), stderr) }()
 	stop = func() { cancel(); ended <- <-ended }
@@ -251,24 +251,24 @@ func TestCertificateFiles(t *testing.T) {
 	broken := pemFile(t, "CERTIFICATE", []byte("not one"))
 	for _, c := range []struct {
 		listen, cert, key, ca string
-		code                  program.Code
+		code                  exitcode.Code
 		file, says            string
 	}{
-		{anywhere, good.cert, "", "", program.Usage, "", "[cert key]"},
-		{anywhere, "", good.key, "", program.Usage, "", "[cert key]"},
-		{"127.0.0.1:0", "", "", good.cert, program.Usage, "", "--client-ca is for --cert"},
-		{"unix:" + filepath.Join(t.TempDir(), "s"), good.cert, good.key, "", program.Usage, "", "takes no certificate"},
-		{"localhost:0", good.cert, good.key, "", program.Usage, "", "not IP:PORT"},
-		{anywhere, nowhere, good.key, "", program.Usage, nowhere, "no such file"},
-		{anywhere, broken, good.key, "", program.Usage, broken, "a certificate in"},
-		{anywhere, good.key, good.key, "", program.Usage, good.key, "no PEM certificate"},
-		{anywhere, old.cert, old.key, "", program.Usage, old.cert, "expired"},
-		{anywhere, early.cert, early.key, "", program.Usage, early.cert, "is not valid before"},
-		{anywhere, good.cert, nowhere, "", program.Usage, nowhere, "no such file"},
-		{anywhere, good.cert, other.key, "", program.Usage, other.key, "does not match"},
-		{anywhere, good.cert, open.key, "", program.Refused, open.key, "is open to its group"},
-		{anywhere, good.cert, good.key, nowhere, program.Usage, nowhere, "no such file"},
-		{anywhere, good.cert, good.key, old.cert, program.Usage, old.cert, "expired"},
+		{anywhere, good.cert, "", "", exitcode.Usage, "", "[cert key]"},
+		{anywhere, "", good.key, "", exitcode.Usage, "", "[cert key]"},
+		{"127.0.0.1:0", "", "", good.cert, exitcode.Usage, "", "--client-ca is for --cert"},
+		{"unix:" + filepath.Join(t.TempDir(), "s"), good.cert, good.key, "", exitcode.Usage, "", "takes no certificate"},
+		{"localhost:0", good.cert, good.key, "", exitcode.Usage, "", "not IP:PORT"},
+		{anywhere, nowhere, good.key, "", exitcode.Usage, nowhere, "no such file"},
+		{anywhere, broken, good.key, "", exitcode.Usage, broken, "a certificate in"},
+		{anywhere, good.key, good.key, "", exitcode.Usage, good.key, "no PEM certificate"},
+		{anywhere, old.cert, old.key, "", exitcode.Usage, old.cert, "expired"},
+		{anywhere, early.cert, early.key, "", exitcode.Usage, early.cert, "is not valid before"},
+		{anywhere, good.cert, nowhere, "", exitcode.Usage, nowhere, "no such file"},
+		{anywhere, good.cert, other.key, "", exitcode.Usage, other.key, "does not match"},
+		{anywhere, good.cert, open.key, "", exitcode.Refused, open.key, "is open to its group"},
+		{anywhere, good.cert, good.key, nowhere, exitcode.Usage, nowhere, "no such file"},
+		{anywhere, good.cert, good.key, old.cert, exitcode.Usage, old.cert, "expired"},
 	} {
 		line := siteOfNone(t, "--listen", c.listen)
 		for flag, path := range map[string]string{"--cert": c.cert, "--key": c.key, "--client-ca": c.ca} {

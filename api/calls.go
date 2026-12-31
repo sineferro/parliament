@@ -12,9 +12,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/sineferro/libhootl/api/operator"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/snapshot"
 )

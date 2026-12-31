@@ -14,8 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/libhootl/cli/program"
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/cli/exitcode"
+	"github.com/sineferro/libhootl/files/yamlfile"
 
 	"github.com/sineferro/parliament/internal/serve"
 	"github.com/sineferro/parliament/scenario"
@@ -23,7 +23,7 @@ import (
 )
 
 // interrupted is the code of a run that a signal ended.
-const interrupted program.Code = 13
+const interrupted exitcode.Code = 13
 
 var errInterrupted = interrupted.Of(errors.New("interrupted before the scenario was over"))
 
@@ -37,12 +37,12 @@ It ends with 1 where a step does not hold.`,
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		f, err := os.Open(args[1])
 		if err != nil {
-			return program.Usage.Of(err)
+			return exitcode.Usage.Of(err)
 		}
 		defer f.Close()
 		s, err := scenario.Read(f)
 		if err != nil {
-			return program.Usage.Of(yamlfile.At(args[1], err))
+			return exitcode.Usage.Of(yamlfile.At(args[1], err))
 		}
 		if err := complete(args[0]); err != nil {
 			return err
@@ -95,7 +95,7 @@ func steps(ctx context.Context, cfg serve.Config, s *scenario.Scenario, r serve.
 		Began: func(step int, name string) {
 			cfg.Log.Info("a step begins", "step", step, "name", name)
 		}}
-	return program.Findings.Of(scenario.Run(ctx, s, at))
+	return exitcode.Findings.Of(scenario.Run(ctx, s, at))
 }
 
 func enclosuresOf(s *site.Site, nodes map[string]serve.Node) map[string]scenario.Enclosure {

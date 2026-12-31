@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/parliament/internal/serve"
 )
@@ -33,12 +33,12 @@ func TestTwoSitesOfOneName(t *testing.T) {
 	for _, c := range []struct {
 		file   string
 		more   []string
-		code   program.Code
+		code   exitcode.Code
 		stderr string
 	}{
 		{"one", nil, serve.NotUp, "did not start"},
 		{"one", nil, serve.NotUp, "did not start"},
-		{"two", nil, program.Refused, "--name"},
+		{"two", nil, exitcode.Refused, "--name"},
 		{"two", []string{"--name", "rack"}, serve.NotUp, "did not start"},
 		{"two", []string{"--dir", filepath.Join(dir, "run")}, serve.NotUp, "did not start"},
 		{"one", nil, serve.NotUp, "did not start"},

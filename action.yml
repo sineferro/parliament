@@ -1,0 +1,93 @@
+name: parliament
+description: Starts a simulated site of machines, whose BMCs answer Redfish, for the steps after it to test against
+branding: {icon: server, color: gray-dark}
+inputs:
+  site:
+    description: The site file. Without it the site is examples/small-rack of parliament's repository
+  roost:
+    description: The directory with the machines of the site. Without it they are those of examples/rack/roost, all invented
+  username:
+    description: The login of every BMC, an Administrator
+    default: admin
+  password:
+    description: Its password. Without one it is drawn anew for each run
+  port:
+    description: The port of 127.0.0.1 for the first BMC. The next has the one after it. Without it each has a free one
+  args:
+    description: More flags of parliament serve, one to a line, as --name=lab
+  program:
+    description: A parliament of your own to run, in place of the release that this action is of
+  tyto:
+    description: A tyto of your own for the nodes, in place of the release that this parliament is tested with
+outputs:
+  inventory:
+    description: A file in JSON with every machine's name, and the address and login of its BMC
+    value: ${{ steps.outputs.outputs.inventory }}
+  username:
+    description: The login of every BMC
+    value: ${{ steps.files.outputs.username }}
+  password:
+    description: Its password, masked in the logs
+    value: ${{ steps.files.outputs.password }}
+  act:
+    description: A program that asks the operator API, as ACT status, and as ACT facts/feed '{"feed":"whip-1","on":false}' to act
+    value: ${{ steps.outputs.outputs.act }}
+  operator:
+    description: Where the operator API answers, as http://127.0.0.1:41235/v0
+    value: ${{ steps.outputs.outputs.operator }}
+  token:
+    description: The token of the operator API, masked in the logs
+    value: ${{ steps.files.outputs.token }}
+  dir:
+    description: The run directory of the site, with a log for each machine
+    value: ${{ steps.outputs.outputs.dir }}
+runs:
+  using: composite
+  steps:
+    - id: files
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/scripts/action.sh" files'
+      env:
+        PROGRAM: ${{ inputs.program }}
+        SITE: ${{ inputs.site }}
+        ROOST: ${{ inputs.roost }}
+        LOGIN: ${{ inputs.username }}
+        PASSWORD: ${{ inputs.password }}
+        PORT: ${{ inputs.port }}
+        ARGS: ${{ inputs.args }}
+    # It fetches a release and checks it. Without ready it is not run.
+    - id: tyto
+      uses: sineferro/libhootl/actions/run-release@1ecb316bdf2b15b9cbdfb7102f1848432979748e # v0.2.0
+      with:
+        repository: sineferro/tyto
+        version: ${{ steps.files.outputs.tyto }}
+        program: ${{ inputs.tyto }}
+        dir: ${{ steps.files.outputs.dir }}
+    # It ends parliament, and so its nodes, with the job.
+    - id: run
+      uses: sineferro/libhootl/actions/run-release@1ecb316bdf2b15b9cbdfb7102f1848432979748e # v0.2.0
+      with:
+        repository: sineferro/parliament
+        version: v0.6.2 # the release that this is of: its workflow refuses another tag
+        program: ${{ inputs.program }}
+        dir: ${{ steps.files.outputs.dir }}
+        args: |
+          serve
+          ${{ steps.files.outputs.site }}
+          --roost=${{ steps.files.outputs.roost }}
+          --accounts=${{ steps.files.outputs.dir }}/accounts
+          --token-file=${{ steps.files.outputs.dir }}/token
+          --dir=${{ steps.files.outputs.dir }}/run
+          --listen=127.0.0.1:0
+          --tyto=${{ steps.tyto.outputs.program }}
+          ${{ steps.files.outputs.address }}
+          ${{ steps.files.outputs.port }}
+          ${{ inputs.args }}
+        ready: '^{'
+        logs: run/*.log
+    - id: outputs
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/scripts/action.sh" outputs'
+      env:
+        DIR: ${{ steps.run.outputs.dir }}
+        READY: ${{ steps.run.outputs.ready }}

@@ -14,8 +14,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
+	"github.com/sineferro/roost/platform/statekey"
+	"github.com/sineferro/roost/platform/statekey/statekeytest"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
+
 	"github.com/sineferro/parliament/site"
 )
 
@@ -604,6 +607,39 @@ func TestARestoreOfACardThatItsServerWasNotToldOf(t *testing.T) {
 				guid := map[string]string{firstMAC: firstGUID, newMAC: newGUID}[c.mac]
 				r.inSlot("in the end", c.serial, c.mac, guid, c.faulty)
 				r.want("told", r.told(), []string(nil))
+			})
+		})
+	}
+}
+
+// A card may show what is no number that a part may have. Its server is told of the rest: an act that states one such number is
+// refused altogether.
+func TestACardWithANumberThatNoPartMayHave(t *testing.T) {
+	const model, slotModel, cardGUID = "q:board.part-number", "q:card.part-number", "q:board.guid.P1"
+	at := map[statekey.NumberKind][2]string{statekey.MACKind: {"q:board.mac.P1", slotMAC},
+		statekey.PortGUIDKind: {cardGUID, slotGUID}, statekey.PartNumberKind: {model, slotModel}}
+	for i, c := range statekeytest.Numbers {
+		keys, has := at[c.Kind]
+		if !has {
+			continue
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			run(t, func(r *rig, s *site.Site, a, b *fake.Config) {
+				addressed(r, s, a, b)
+				b.Numbers[model], b.Numbers[cardGUID] = "M-1", "02005e0300009001"
+			}, func(r *rig) {
+				serial := fmt.Sprint("B-", 100+i)
+				r.swap(serial)
+				r.b.Set(keys[0], nodeapi.Value{Text: c.Text})
+				r.passes(5)
+				r.gives(renumber, numbered(`"serial":"`+serial+`-B"`))
+				r.passes(5)
+				r.want("its serial number", r.at(slotSerial), serial+"-B")
+				if c.Err == nil && !kindOf(statekey.Key(keys[1])).Same(r.at(keys[1]), c.Text) {
+					r.Errorf("the server shows %q for %q", r.at(keys[1]), c.Text)
+				}
+				r.want("told", slices.DeleteFunc(r.told(), func(e string) bool { return !strings.HasPrefix(e, "refused") }),
+					[]string{})
 			})
 		})
 	}

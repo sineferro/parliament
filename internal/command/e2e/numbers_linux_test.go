@@ -3,14 +3,17 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/sineferro/tyto/nodeapi/nodetest"
+
 	"github.com/sineferro/parliament/internal/realnode"
-	"github.com/sineferro/parliament/nodeapi/nodetest"
 	"github.com/sineferro/parliament/reconcile"
 )
 
@@ -35,7 +38,12 @@ type asked struct {
 func launchNumbered(t *testing.T) (asked, func() error) {
 	t.Helper()
 	_, roost := realnode.Need(t)
-	o, stop := launch(t, runDir(t), numberedSite, "--roost", nodetest.CardRoost(t, roost))
+	return launchOn(t, nodetest.CardRoost(t, roost))
+}
+
+func launchOn(t *testing.T, roost string) (asked, func() error) {
+	t.Helper()
+	o, stop := launch(t, runDir(t), numberedSite, "--roost", roost)
 	return asked{o, bmcsOf(o)}, stop
 }
 
@@ -153,6 +161,43 @@ func TestTheNumbersOfARealCard(t *testing.T) {
 	a.done("machine-baseline", `{"again": true}`, "server", "card")
 	if why := a.why(); len(why) > 0 {
 		t.Errorf("the run is not valid: %q", why)
+	}
+	if err := stop(); err != nil {
+		t.Error(err)
+	}
+}
+
+// A capture may show a part number with a tab in it. tyto refuses an act that states it for a new part, so the server is told
+// of the card's other numbers alone.
+func TestARealCardWithANumberThatNoPartMayHave(t *testing.T) {
+	t.Parallel()
+	const (
+		serial, model = "q:" + nodetest.Card + ".serial", "q:" + nodetest.Card + ".part-number"
+		mac           = "q:" + nodetest.Card + ".mac." + nodetest.CardPort
+		was, tabbed   = "PartNumber: NIC-100", `PartNumber: "NIC\t100"`
+	)
+	_, roost := realnode.Need(t)
+	roost = nodetest.CardRoost(t, roost)
+	file := filepath.Join(roost, "machines", nodetest.CardPlatform+".yaml")
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := bytes.Replace(text, []byte(was), []byte(tabbed), 1)
+	if bytes.Equal(other, text) {
+		t.Fatalf("%s has no %s", file, was)
+	}
+	if err := os.WriteFile(file, other, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, stop := launchOn(t, roost)
+	if card := a.state("card"); card[model] != "NIC\t100" {
+		t.Fatalf("the card shows %q", card[model])
+	}
+	a.done("machine-replace", `{"component": "`+nodetest.Card+`", "serial": "CARD-8"}`, "card")
+	a.until(a.shows("server", serial, "CARD-8"))
+	if card, server := a.state("card"), a.state("server"); server[mac] != card[mac] || server[model] != "NIC\t100" {
+		t.Errorf("the server shows %q and %q, and the card %q", server[mac], server[model], card[mac])
 	}
 	if err := stop(); err != nil {
 		t.Error(err)

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/tyto/nodeapi"
 )
 
 // A broken node may never come to the end of its changes. The log is every node's.

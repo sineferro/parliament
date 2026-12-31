@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 )
 
 func TestRoutes(t *testing.T) {
@@ -49,7 +49,7 @@ func TestRoutes(t *testing.T) {
 	for _, c := range []struct {
 		name           string
 		args           []string
-		code           program.Code
+		code           exitcode.Code
 		stdout, stderr string // what they hold
 	}{
 		{"with a site, by a link", []string{link, "--site", examples + "site.yaml"}, 0, string(text), ""},
@@ -65,15 +65,15 @@ func TestRoutes(t *testing.T) {
 			`"missing":{"cables":16,"compared":16,"differ":[{"a":"leaf-1/p5","b":"spine-1/p1"}],"untold":[]},` +
 				`"extra":{"cables":15,"compared":15,"differ":[],"untold":[]}`, ""},
 		{"JSON of halves and no cycle", []string{link, "--json"}, 0, `"halves":200,"rails":[]},"deadlock":{"cycle":[],`, ""},
-		{"another engine", []string{half}, program.Findings, "minhop, and not as asked: ftree\n", "the routes have a fault"},
-		{"JSON of a name that is no text", []string{half, "--json"}, program.Findings, "\"from\":[\"host-1\ufffd\",", ""},
+		{"another engine", []string{half}, exitcode.Findings, "minhop, and not as asked: ftree\n", "the routes have a fault"},
+		{"JSON of a name that is no text", []string{half, "--json"}, exitcode.Findings, "\"from\":[\"host-1\ufffd\",", ""},
 		{"ranks", []string{link, "--ranks", listed}, 0, "ranks as listed", ""},
-		{"no such ranks", []string{link, "--ranks", examples + "cut.txt"}, program.Usage, "", "no order of ranks: line 1"},
-		{"no list", []string{link, "--ranks", dir + "/none"}, program.Usage, "", "no such file"},
-		{"no files", []string{dir}, program.Usage, "", "ibnetdiscover.txt"},
-		{"no directory", []string{dir + "/none"}, program.Usage, "", "no such file"},
-		{"no site", []string{link, "--site", dir + "/none"}, program.Usage, "", "no such file"},
-		{"no argument", nil, program.Usage, "", "accepts 1 arg"},
+		{"no such ranks", []string{link, "--ranks", examples + "cut.txt"}, exitcode.Usage, "", "no order of ranks: line 1"},
+		{"no list", []string{link, "--ranks", dir + "/none"}, exitcode.Usage, "", "no such file"},
+		{"no files", []string{dir}, exitcode.Usage, "", "ibnetdiscover.txt"},
+		{"no directory", []string{dir + "/none"}, exitcode.Usage, "", "no such file"},
+		{"no site", []string{link, "--site", dir + "/none"}, exitcode.Usage, "", "no such file"},
+		{"no argument", nil, exitcode.Usage, "", "accepts 1 arg"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -81,7 +81,7 @@ func TestRoutes(t *testing.T) {
 			if code != c.code || !strings.Contains(stdout.String(), c.stdout) || !strings.Contains(stderr.String(), c.stderr) {
 				t.Errorf("exit %d, stdout %q, stderr %q; want %d, %q and %q", code, &stdout, &stderr, c.code, c.stdout, c.stderr)
 			}
-			if c.code == 0 && stderr.Len() > 0 || c.code == program.Usage && stdout.Len() > 0 {
+			if c.code == 0 && stderr.Len() > 0 || c.code == exitcode.Usage && stdout.Len() > 0 {
 				t.Errorf("stdout %q, stderr %q", &stdout, &stderr)
 			}
 		})

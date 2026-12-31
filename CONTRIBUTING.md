@@ -35,7 +35,7 @@ A pull request is complete: it includes the tests for what it changes, and CI pa
 ## Checks
 
 ```
-make check          # build, lint, SPDX headers, other systems, tests, race
+make check          # all that CI runs but what needs real nodes or images, which it names at its end
 make real           # the tests with real nodes: PARLIAMENT_TYTO and PARLIAMENT_ROOST name a tyto and its test roost
 ```
 

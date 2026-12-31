@@ -18,7 +18,7 @@ import (
 	"github.com/sineferro/flightpath/network/ether"
 	"github.com/sineferro/flightpath/network/ib"
 	"github.com/sineferro/flightpath/network/nvlink"
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/files/yamlfile"
 
 	"github.com/sineferro/parliament/site"
 )

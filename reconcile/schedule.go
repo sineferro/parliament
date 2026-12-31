@@ -10,9 +10,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sineferro/tyto/nodeapi"
+
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/internal/each"
-	"github.com/sineferro/parliament/nodeapi"
 )
 
 // Waiting is an act for an instant of site time that has not come, on a fact, on nodes or on a network. ID is 0 for one that was

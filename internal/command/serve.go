@@ -16,9 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/cli/program"
-	"github.com/sineferro/libhootl/cli/yamlfile"
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/files/yamlfile"
 
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/internal/serve"
@@ -64,20 +65,20 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 		switch {
 		case prefix != "":
 			if cfg.Fleet.Prefix, err = netip.ParsePrefix(prefix); err != nil {
-				return program.Usagef("--prefix is an address and a length, as 127.1.0.0/24")
+				return exitcode.Usagef("--prefix is an address and a length, as 127.1.0.0/24")
 			}
 		case address != "":
 			if cfg.Fleet.Address, err = netip.ParseAddr(address); err != nil {
-				return program.Usagef("--address is an IP address")
+				return exitcode.Usagef("--address is an IP address")
 			}
 		case fl.Changed("port"), fl.Changed("ipmi-port"):
-			return program.Usagef("--port and --ipmi-port are of --prefix or --address")
+			return exitcode.Usagef("--port and --ipmi-port are of --prefix or --address")
 		}
 		if !fl.Changed("ipmi-port") {
 			cfg.Fleet.IPMIPort = cfg.Fleet.Port
 		}
 		if cfg.Fleet.Parallel < 1 {
-			return program.Usagef("--parallel is at least 1")
+			return exitcode.Usagef("--parallel is at least 1")
 		}
 		if cfg.Fleet.Site, err = readSite(file, cfg.Fleet.Roost); err != nil {
 			return err
@@ -90,13 +91,13 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 				}
 			}
 			if missing != nil {
-				return program.Usagef("the site has nodes to start, and required flag(s) %s not set",
+				return exitcode.Usagef("the site has nodes to start, and required flag(s) %s not set",
 					strings.Join(missing, ", "))
 			}
 		}
 		if cfg.Fleet.Name == "" && cfg.Fleet.Dir == "" {
 			if cfg.SiteFile, err = filepath.Abs(file); err != nil {
-				return program.Usage.Of(err)
+				return exitcode.Usage.Of(err)
 			}
 		}
 		if cfg.Fleet.Name == "" {
@@ -105,7 +106,7 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 		if cfg.Fleet.Dir == "" {
 			cache, err := os.UserCacheDir()
 			if err != nil {
-				return program.Usage.Of(err)
+				return exitcode.Usage.Of(err)
 			}
 			cfg.Fleet.Dir = filepath.Join(cache, "parliament", cfg.Fleet.Name)
 		}
@@ -114,7 +115,7 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 				return err
 			}
 			if err := cfg.Networks.Programs(); err != nil {
-				return program.Usage.Of(yamlfile.At(networks, err))
+				return exitcode.Usage.Of(yamlfile.At(networks, err))
 			}
 			cfg.Version = program.Version()
 		}
@@ -137,9 +138,9 @@ func insecureFiles(cmd *cobra.Command, to *bool) {
 func readNetworks(path, siteFile string, s *site.Site, insecure bool) (*fabrics.Config, error) {
 	c, err := fabrics.ReadConfig(path, siteFile, s, insecure)
 	if errors.Is(err, fabrics.ErrOpen) {
-		return nil, program.Refused.Of(fmt.Errorf("%w, or give --insecure-files", err))
+		return nil, exitcode.Refused.Of(fmt.Errorf("%w, or give --insecure-files", err))
 	} else if err != nil {
-		return nil, program.Usage.Of(err)
+		return nil, exitcode.Usage.Of(err)
 	}
 	return c, nil
 }
@@ -166,13 +167,13 @@ No token is ever an argument.`,
 	cmd.MarkFlagsRequiredTogether("cert", "key")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if cfg.ClientCA != "" && cfg.Cert == "" {
-			return program.Usagef("--client-ca is for --cert")
+			return exitcode.Usagef("--client-ca is for --cert")
 		}
 		if err := complete(args[0]); err != nil {
 			return err
 		}
 		if cfg.Keep = fl.Changed("dir"); cfg.Fresh && !cfg.Keep {
-			return program.Usagef("--fresh is for --dir, as nothing is kept without it")
+			return exitcode.Usagef("--fresh is for --dir, as nothing is kept without it")
 		}
 		return serve.Run(cmd.Context(), cfg, func(r serve.Ready) {
 			json.NewEncoder(cmd.OutOrStdout()).Encode(r) //nolint:errcheck // the site runs on without a reader

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/sineferro/flightpath/topology/cabling"
 )
 
 // The most that a network may be told to have.
@@ -68,33 +70,20 @@ func (b *builder) networks(f *file) error {
 
 // ratio reads a blocking factor, nil for none.
 func ratio(where, text string) (*big.Rat, error) {
-	if text == "" {
-		return nil, nil //nolint:nilnil // none is told
-	}
-	down, up, _ := strings.Cut(text, ":")
-	x, okX := number(down)
-	y, okY := number(up)
-	if !okX || !okY || x == 0 || y == 0 {
+	r, ok := cabling.ReadRatio(text)
+	if !ok && text != "" {
 		return nil, broken(where, ErrForm, "%q is not a ratio as 2:1", text)
 	}
-	return big.NewRat(int64(x), int64(y)), nil
+	return r, nil
 }
 
 // part reads a throughput, nil for none.
 func part(where, text string) (*big.Rat, error) {
-	if text == "" {
-		return nil, nil //nolint:nilnil // none is told
-	}
-	over, under, divided := strings.Cut(text, "/")
-	x, okX := number(over)
-	y, okY := number(under)
-	if !divided {
-		y, okY = 1, true
-	}
-	if !okX || !okY || x == 0 || x > y {
+	r, ok := cabling.ReadPart(text)
+	if !ok && text != "" {
 		return nil, broken(where, ErrForm, "%q is no part of 1 as 1/2", text)
 	}
-	return big.NewRat(int64(x), int64(y)), nil
+	return r, nil
 }
 
 // network is the ports of a kind that are of a network.

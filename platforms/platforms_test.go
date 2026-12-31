@@ -13,9 +13,9 @@ import (
 	"testing"
 
 	"github.com/sineferro/roost/platform"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/internal/realnode"
-	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/site"
 )
 

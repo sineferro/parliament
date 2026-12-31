@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/site"
 )
 

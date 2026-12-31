@@ -13,8 +13,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/libhootl/cli/program"
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/cli/exitcode"
+	"github.com/sineferro/libhootl/files/yamlfile"
 
 	"github.com/sineferro/parliament/network"
 	"github.com/sineferro/parliament/platforms"
@@ -75,21 +75,21 @@ a dragonfly has no rails.`,
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		if !site.IsName(name) {
-			return program.Usagef("a name is of lower-case letters, digits and inner hyphens")
+			return exitcode.Usagef("a name is of lower-case letters, digits and inner hyphens")
 		}
 		if roost != "" {
 			if err := platforms.Check(roost); err != nil {
-				return program.Usage.Of(err)
+				return exitcode.Usage.Of(err)
 			}
 			n.Platforms = platformsOf(roost)
 		}
 		var ok bool
 		if n.Ask.Blocking, ok = network.ReadRatio(blocking); !ok && blocking != "" {
-			return program.Usagef("--blocking is a ratio as 2:1")
+			return exitcode.Usagef("--blocking is a ratio as 2:1")
 		}
 		ports, err := site.Expand(n.SwitchPorts, network.MaxRadix)
 		if err != nil {
-			return program.Usagef("--switch-ports: %w", err)
+			return exitcode.Usagef("--switch-ports: %w", err)
 		}
 		n.Ask.Radix, n.Name = len(ports), "compute"
 		if n.TrayPorts == "" {
@@ -98,11 +98,11 @@ a dragonfly has no rails.`,
 		n.Comment = fmt.Sprintf("Made by parliament make %s.", name)
 		if from != "" {
 			if roost == "" || !site.IsName(from) {
-				return program.Usagef("--network is a name in networks/ of a --roost")
+				return exitcode.Usagef("--network is a name in networks/ of a --roost")
 			}
 			f, err := os.Open(filepath.Join(roost, "networks", from+".yaml"))
 			if err != nil {
-				return program.Usage.Of(err)
+				return exitcode.Usage.Of(err)
 			}
 			defer f.Close()
 			n.From, n.Name = f, from
@@ -113,7 +113,7 @@ a dragonfly has no rails.`,
 		// A dragonfly has no rails, and a file of a network says its own.
 		if roost != "" && from == "" && n.Ask.Shape == fatTree && !fl.Changed("rails") && !fl.Changed("adapters") {
 			if err := railsOfGPUs(cmd.ErrOrStderr(), roost, &n); err != nil {
-				return program.Usage.Of(err)
+				return exitcode.Usage.Of(err)
 			}
 		}
 		text, err := network.Make(n)
@@ -121,9 +121,9 @@ a dragonfly has no rails.`,
 			err = yamlfile.At(filepath.Join(roost, "networks", from+".yaml"), err)
 		}
 		if errors.Is(err, network.ErrAsk) {
-			return program.Usagef("%w (hosts are --racks by --trays, and the radix is how many --switch-ports there are)", err)
+			return exitcode.Usagef("%w (hosts are --racks by --trays, and the radix is how many --switch-ports there are)", err)
 		} else if err != nil {
-			return program.Usage.Of(err)
+			return exitcode.Usage.Of(err)
 		}
 		s, err := site.ReadWith(bytes.NewReader(text), n.Platforms)
 		if err != nil {
@@ -187,17 +187,17 @@ func railsOfGPUs(stderr io.Writer, roost string, n *network.New) error {
 func writeNew(roost, kind, name string, text []byte) error {
 	r, err := os.OpenRoot(roost)
 	if err != nil {
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	defer r.Close()
 	if err := r.Mkdir(kind, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	f, err := r.OpenFile(kind+"/"+name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, os.ErrExist) {
-		return program.Refused.Of(err)
+		return exitcode.Refused.Of(err)
 	} else if err != nil {
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	}
 	_, err = io.Copy(f, strings.NewReader(string(text)))
 	if err = errors.Join(err, f.Close()); err != nil {

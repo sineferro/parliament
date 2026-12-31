@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/files/secret"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
 	"github.com/sineferro/parliament/fleet"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/snapshot"
 )
 
@@ -23,22 +23,22 @@ func TestCoded(t *testing.T) {
 	for name, c := range map[string]struct {
 		err    error
 		starts bool
-		want   program.Code
+		want   exitcode.Code
 	}{
 		"no error":                  {nil, true, 0},
-		"before a node is started":  {failed, false, program.Usage},
+		"before a node is started":  {failed, false, exitcode.Usage},
 		"a node that did not start": {fmt.Errorf("fleet: %w", &fleet.StartError{}), false, NotUp},
 		"once the nodes are up":     {failed, true, NotUp},
-		"a snapshot of others":      {fmt.Errorf("x: %w", &snapshot.Error{Reason: snapshot.OtherRoost}), true, program.Usage},
+		"a snapshot of others":      {fmt.Errorf("x: %w", &snapshot.Error{Reason: snapshot.OtherRoost}), true, exitcode.Usage},
 		"a node that is not there":  {fmt.Errorf("x: %w", &snapshot.Error{Reason: snapshot.NotJoined}), true, NotUp},
-		"a port of another width":   {fmt.Errorf("x: %w", snapshot.ErrKeptRoost), false, program.Refused},
-		"another site's facts":      {fmt.Errorf("x: %w", snapshot.ErrKeptOther), false, program.Refused},
-		"another site's directory":  {fmt.Errorf("x: %w", ErrOtherSite), false, program.Refused},
-		"an open directory":         {fmt.Errorf("x: %w", fleet.ErrOpenDir), false, program.Refused},
-		"a directory in use":        {fmt.Errorf("x: %w", fleet.ErrDirInUse), false, program.Usage},
-		"a file that is open":       {fmt.Errorf("%w: x", secret.ErrOpen), true, program.Refused},
+		"a port of another width":   {fmt.Errorf("x: %w", snapshot.ErrKeptRoost), false, exitcode.Refused},
+		"another site's facts":      {fmt.Errorf("x: %w", snapshot.ErrKeptOther), false, exitcode.Refused},
+		"another site's directory":  {fmt.Errorf("x: %w", ErrOtherSite), false, exitcode.Refused},
+		"an open directory":         {fmt.Errorf("x: %w", fleet.ErrOpenDir), false, exitcode.Refused},
+		"a directory in use":        {fmt.Errorf("x: %w", fleet.ErrDirInUse), false, exitcode.Usage},
+		"a file that is open":       {fmt.Errorf("%w: x", secret.ErrOpen), true, exitcode.Refused},
 	} {
-		if got := program.CodeOf(coded(c.err, c.starts)); got != c.want {
+		if got := exitcode.Of(coded(c.err, c.starts)); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
 	}
@@ -70,8 +70,8 @@ func TestARefusedSnapshotIsAWrongFile(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
 			err := Run(ctx, cfg, func(Ready) { stop() })
-			if err == nil || err.Error() != saved+": "+c.text || program.CodeOf(err) != program.Usage {
-				t.Errorf("it ended with %d, %v; want %d, %s", program.CodeOf(err), err, program.Usage, c.text)
+			if err == nil || err.Error() != saved+": "+c.text || exitcode.Of(err) != exitcode.Usage {
+				t.Errorf("it ended with %d, %v; want %d, %s", exitcode.Of(err), err, exitcode.Usage, c.text)
 			}
 		})
 	}

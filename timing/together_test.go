@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
 )
 
 // widths is what the node's link became, and when.

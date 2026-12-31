@@ -12,8 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/tyto/nodeapi/fake"
+
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/nodeapi/fake"
 )
 
 func TestReadSnapshots(t *testing.T) {

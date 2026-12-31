@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/sineferro/flightpath/topology/cabling"
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 )
 
 // unitRoost makes a roost with the platform "unit", which has so many parts of a kind and the ports nic1 and on. Its network
@@ -61,7 +61,7 @@ func unitRoost(t *testing.T, kind string, parts, nics int) string {
 }
 
 // makeUnits makes a site of four trays of the platform "unit", and gives its file with what stderr has.
-func makeUnits(t *testing.T, roost, flags string) (code program.Code, text, stderr string) {
+func makeUnits(t *testing.T, roost, flags string) (code exitcode.Code, text, stderr string) {
 	t.Helper()
 	var out, errs bytes.Buffer
 	line := "make it --tray unit --switch ibswitch --switch-ports p{1..6} --roost " + roost + " " + flags
@@ -131,7 +131,7 @@ func TestRailsOfGPUsRefused(t *testing.T) {
 		{"ports of other names", 2, 2, "", "card1, card2: no component with a link, and it has nic1, nic2"},
 		{"no range", 2, 2, "--tray-ports nic{1", `a tray's ports: "nic{1" does not hold one range`},
 	} {
-		if code, made, stderr := makeUnits(t, unitRoost(t, "gpu", c.parts, c.nics), c.flags); code != program.Usage ||
+		if code, made, stderr := makeUnits(t, unitRoost(t, "gpu", c.parts, c.nics), c.flags); code != exitcode.Usage ||
 			made != "" || !strings.Contains(stderr, c.says) {
 			t.Errorf("%s: exit %d, %q, %s", c.name, code, made, stderr)
 		}

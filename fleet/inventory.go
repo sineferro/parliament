@@ -10,7 +10,7 @@ import (
 	"os"
 	"slices"
 
-	"github.com/sineferro/libhootl/files/bounded"
+	"github.com/sineferro/tyto/inventory"
 )
 
 // BMC is how a tool reaches a BMC, as tyto's own inventory records it.
@@ -48,21 +48,22 @@ type Record struct {
 const maxRecord = 1 << 20 // bytes of what a node writes of itself
 
 func readRecord(path string) (BMC, error) {
-	b, err := bounded.File(path, maxRecord)
-	if err != nil {
+	nodes, err := inventory.Read(path, maxRecord)
+	if err != nil || len(nodes) != 1 {
 		return BMC{}, ErrRecord
 	}
-	var nodes []BMC
-	if json.Unmarshal(b, &nodes) != nil || len(nodes) != 1 {
-		return BMC{}, ErrRecord
-	}
+	n := nodes[0]
 	// A node that starts again gets the same addresses, which have to be some.
-	for _, address := range []string{nodes[0].Redfish, cmp.Or(nodes[0].IPMI, nodes[0].Redfish)} {
+	for _, address := range []string{n.Redfish, cmp.Or(n.IPMI, n.Redfish)} {
 		if _, err := netip.ParseAddrPort(address); err != nil {
 			return BMC{}, ErrRecord
 		}
 	}
-	return nodes[0], nil
+	b := BMC{Redfish: n.Redfish, IPMI: n.IPMI, User: n.User, Password: n.Password, MACs: make([]MAC, len(n.MACs))}
+	for i, card := range n.MACs {
+		b.MACs[i] = MAC(card)
+	}
+	return b, nil
 }
 
 // Inventory is the path of the site's inventory: every enclosure, where it is, and the addresses and login of its BMCs.

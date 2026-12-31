@@ -26,10 +26,10 @@ description: Use when changing parliament's Go code, its tests, its generated re
 - A key of a scenario: `scenario/scenario.go` and `docs/guides/scenarios.md`.
 - A key of a lab file: `lab/file.go`, the templates, the examples in `examples/lab` and `docs/guides/lab.md`. A text of the user's
   goes through `internal/plain`.
-- What parliament relies on of a node: `nodeapi/nodetest` first, then `nodeapi/fake`. Run `make real`.
+- What parliament relies on of a node: in tyto, `nodeapi/nodetest` first, then `nodeapi/fake`. Then `make real` here.
 - A limit: `docs/bounds.md`. What is assumed of a real rack: `docs/stand-ins.md`.
-- The version of tyto: `TYTO` in `images/Dockerfile`, the matrix in `.github/workflows/unit.yml`, whose first is the oldest that
-  is taken, and the pages. `TestOneTyto` finds each that was left.
+- The version of tyto: `TYTO` in `images/Dockerfile`, `go.mod`, the `ref` of tyto in `.github/workflows/ci.yml`, and the pages.
+  `TestOneTyto` finds each that was left.
 - A dependency: `scripts/release-modules.txt`.
 
 ## With flightpath

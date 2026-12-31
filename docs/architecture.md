@@ -48,7 +48,8 @@ of the linter, as its table is closed: a package that has no place fails, and fi
    flightpath's `topology/report`, which reports what each network is worth and how far it is off what it was meant to be. It also
    writes the file of a site around a network that flightpath's library has made. Which cable is where and what a network is meant
    to be is here, and what that is worth as a network is worked out there.
-2. **Nodes.** `nodeapi` speaks to a node and `fleet` runs them. Neither knows what the site makes of it.
+2. **Nodes.** `fleet` runs the nodes, and does not know what the site makes of them. What speaks to one is tyto's own client,
+   `nodeapi`.
 3. **Keeping them.** `timing`, `reconcile` and `snapshot` keep the nodes as the facts are, and `events` has what happened.
 4. **Networks inside.** `fabrics` runs networks of flightpath over the cables and the power, and alone imports what runs them.
 5. **Drivers.** `api` shows and steers all that, and holds none of it. `graph` answers its questions in GraphQL: it walks the
@@ -62,8 +63,8 @@ Underneath are libhootl's `clock`, the one source of time, and `duration`, a len
 `internal/each` does one thing for many at once, and `internal/plain` is the one rule for a text of the user's that `network` or
 `lab` writes into a file of another program.
 
-`nodeapi/fake`, `nodeapi/nodetest`, `internal/realnode` and `internal/loopback` are for tests. The second holds a fake node and a
-real tyto to the same behaviour, the third finds the real one, and the last has an address for servers that take their port again.
+`internal/realnode` and `internal/loopback` are for tests. The first finds a real tyto, and the second has an address for servers
+that take their port again.
 
 ## What comes from libhootl
 
@@ -82,7 +83,7 @@ change to one of these goes there.
 | `internal/serve` | The API's TLS and its socket, from `tlsfiles` and `unixsocket` |
 | `snapshot` | The files of a state, whole or not there at all, from `sealed` |
 | `fleet` | The running of a node's process and its end, from `group`, and the lock on a run directory, from `dirlock` |
-| `nodeapi`, `api`, `scenario`, `fleet`, `snapshot` | The reading of an answer or a file up to a limit, from `bounded` |
+| `api`, `scenario`, `snapshot` | The reading of an answer or a file up to a limit, from `bounded` |
 
 ## What comes from flightpath
 
@@ -93,6 +94,7 @@ parliament's.
 |---|---|
 | `network` | The reports on a network and on routes, and the making of one |
 | `fabrics` | What runs a network |
+| `site` | The reading of a blocking factor and a throughput, from `topology/cabling` |
 
 No other package imports it.
 
@@ -105,16 +107,25 @@ key newer than tyto's passes `parliament check`, and the node that is to serve i
 - `platforms` takes its readers, `format/roostdir` for what a roost is and `platform`, with the name of the BMC. So a roost is
   read here by the same rules as by the nodes that serve from it, where their tyto has the same release of roost: parliament
   says where not. No other package reads one: whoever reads a site file is given a function.
-- `site`, `lab`, `platforms`, `reconcile` and `nodeapi/fake` take the form of the keys, `platform/statekey`, and spell none
+- `site`, `lab`, `platforms` and `reconcile` take the form of the keys, `platform/statekey`, and spell none
   themselves: a key has one definition, and that is roost's.
 
 The last imports the standard library alone, so it brings nothing with it.
 
 ## What comes from tyto
 
-No package does. Parliament speaks to a node by the operator API alone, through its own client in `nodeapi`, and so has no need
-of tyto's packages. A node that is attached may be of another release. `nodeapi/nodetest` holds the client and the fake to a
-real tyto.
+[tyto](https://github.com/sineferro/tyto) runs as a program, and parliament speaks to it by its operator API alone. What it
+imports of tyto says how to do that, and links nothing of what a node is made of.
+
+| Package here | Takes |
+|---|---|
+| `timing`, `reconcile`, `snapshot`, `scenario`, `api`, `internal/serve` | The client of a node, from `nodeapi` |
+| `fleet` | What a node writes of its addresses and login as it starts, from `inventory` |
+| The tests of the first | The fake node, from `nodeapi/fake`, and what both it and a real one are held to, from `nodeapi/nodetest` |
+
+The tyto that `go.mod` names is that of the client. The program that runs may be of another release, as may a node that is
+attached: a site refuses one that lacks a call which it needs. `internal/realnode` holds the tyto at hand to all that the
+client's release says of a node.
 
 ## Rules that shape it
 
