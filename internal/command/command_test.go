@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/parliament/internal/serve"
 	"github.com/sineferro/parliament/platforms"
@@ -66,7 +66,7 @@ func TestRun(t *testing.T) {
 	for _, c := range []struct {
 		name           string
 		args           []string
-		code           program.Code
+		code           exitcode.Code
 		stdout, stderr string // what stderr holds
 	}{
 		{"a site", []string{"check", good}, 0, "5 enclosures, 4 links\n", ""},
@@ -113,10 +113,10 @@ func TestRun(t *testing.T) {
 			"examples/rack/networks.yaml"}, 2, "",
 			"networks.nvl: " + rack + " has no such network"},
 		{"networks with an open token", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--networks", exposed},
-			program.Refused, "", "chmod 600, or give --insecure-files"},
+			exitcode.Refused, "", "chmod 600, or give --insecure-files"},
 		{"networks with an open token that is taken", []string{"check", "examples/rack/rack.yaml", "--roost", roost,
 			"--networks", exposed, "--insecure-files"}, 0, "12 enclosures, 28 links\n", ""},
-		{"open accounts", append(serves(), "--accounts", open), program.Refused, "", "--insecure-files"},
+		{"open accounts", append(serves(), "--accounts", open), exitcode.Refused, "", "--insecure-files"},
 		{"open accounts that are taken", append(serves(), "--accounts", open, "--insecure-files"), serve.NotUp, "",
 			"did not start"},
 		{"networks without their programs", serves("--networks", unprogrammed), 2, "",
@@ -134,7 +134,7 @@ func TestRun(t *testing.T) {
 		{"no program", []string{"serve", good}, 2, "", `"accounts", "roost", "tyto" not set`},
 		{"no roost", []string{"serve", good, "--tyto", "t", "--accounts", closed}, 2, "", `flag(s) "roost" not set`},
 		{"no program for a site whose nodes all run", []string{"serve", racks, "--attach-tokens", open, "--dir",
-			filepath.Join(dir, "racks")}, program.Refused, "", "open to its group or others"},
+			filepath.Join(dir, "racks")}, exitcode.Refused, "", "open to its group or others"},
 		{"no program for a scenario on such a site", []string{"run", racks, loss, "--dir", filepath.Join(dir, "racks")}, 2, "",
 			"an attached enclosure has no token: r1-shelf"},
 		{"racks that are attached", []string{"check", racks}, 0, "6 enclosures, 2 links\n", ""},
@@ -152,7 +152,7 @@ func TestRun(t *testing.T) {
 			"--client-ca is given and empty"},
 		{"a program of such a variable", serves("--tyto", ""), 2, "", "--tyto is given and empty"},
 		{"none at once", serves("--parallel", "0"), 2, "", "--parallel"},
-		{"attached tokens that all can read", serves("--attach-tokens", open), program.Refused, "",
+		{"attached tokens that all can read", serves("--attach-tokens", open), exitcode.Refused, "",
 			"open to its group or others"},
 		{"a new start of what is not kept", append(serves()[:8:8], "--fresh"), 2, "", "--fresh is for --dir"},
 		{"a directory that is damaged", serves("--dir", damaged), 2, "", "--fresh begins the site anew"},

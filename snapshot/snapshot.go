@@ -17,10 +17,10 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/internal/each"
-	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/timing"

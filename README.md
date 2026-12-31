@@ -2,10 +2,10 @@
 
 <img src="docs/parliament.svg" alt="" width="150" align="right">
 
-[![unit tests][tests badge]][tests] [![release][release badge]][releases]
+[![ci][ci badge]][ci] [![release][release badge]][releases]
 
-[tests badge]: https://github.com/sineferro/parliament/actions/workflows/unit.yml/badge.svg?branch=main
-[tests]: https://github.com/sineferro/parliament/actions/workflows/unit.yml?query=branch%3Amain
+[ci badge]: https://github.com/sineferro/parliament/actions/workflows/ci.yml/badge.svg?branch=main
+[ci]: https://github.com/sineferro/parliament/actions/workflows/ci.yml?query=branch%3Amain
 [release badge]: https://img.shields.io/github/v/release/sineferro/parliament
 [releases]: https://github.com/sineferro/parliament/releases
 
@@ -18,7 +18,7 @@ a shelf's own is planned. Parliament starts or attaches to those nodes and makes
 each node's operator API. A tool under test talks to the nodes directly, never through parliament.
 
 This is early work: every format may change from one release to the next, but later releases read the snapshots and run
-directories of earlier ones. It needs tyto v0.16.1 or later.
+directories of earlier ones. It needs tyto v0.16.2 or later.
 
 A [release](https://github.com/sineferro/parliament/releases) has the program for Linux, macOS and FreeBSD, and
 [images](docs/guides/lab.md#get-the-images) for a lab. Or [build it](#build-and-test).
@@ -49,6 +49,7 @@ Read [the concepts](docs/concepts.md) first. Then pick what you want to do:
    throughput, whether it is rail-optimized, and what is cabled wrong. For [a fabric that runs](docs/guides/routes-report.md),
    simulated or real, which cables hold up the patterns of MPI, and whether the routes can deadlock.
 6. **Run a lab**, a site with virtual machines in one container, by compose or in Kubernetes: [a lab](docs/guides/lab.md).
+7. **Test in a workflow of GitHub**: [the action](docs/guides/github-action.md) starts a site for the steps after it.
 
 ## The commands
 
@@ -86,7 +87,7 @@ You need Go 1.27, `make` and a unix system: Linux, macOS or a BSD. `make check` 
 ```
 make build     # the program, ./parliament
 make test      # the tests. Those with real nodes are skipped
-make check     # all that CI runs, but for the programs of a release, the images and the tests with real nodes
+make check     # all that CI runs, but for the images and the tests with real nodes
 ```
 
 [Development](docs/development.md#tests-with-real-nodes) says how to run the tests with real nodes.

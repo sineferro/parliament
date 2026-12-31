@@ -13,8 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sineferro/tyto/nodeapi"
+
 	"github.com/sineferro/parliament/internal/realnode"
-	"github.com/sineferro/parliament/nodeapi"
 )
 
 // ask reads from the operator API of a real node.
@@ -40,8 +41,9 @@ func ask(t *testing.T, address, path string, into any) {
 	}
 }
 
-// The bodies of the acts that give a part its numbers are written and read here by hand. A member of the numbers that is not
-// known here would hide from the site that a card holds one of them.
+// The body of the act that replaces a part is written here by hand, and that of the numbers is a type of the tyto that go.mod
+// names, where the node may be of another. A member of the numbers that is not known here would hide from the site that a card
+// holds one of them.
 func TestTheBodiesOfNumbersAreThoseOfTheNode(t *testing.T) {
 	address, _ := realnode.Serve(t, nil, "levels", "--bundle", "b1")
 	var doc struct {
@@ -68,9 +70,9 @@ func TestTheBodiesOfNumbersAreThoseOfTheNode(t *testing.T) {
 	if !slices.Equal(replace.Required, []string{"component"}) {
 		t.Errorf("machine-replace needs %q", replace.Required)
 	}
-	if has := slices.Sorted(maps.Keys(numbers.Properties)); !slices.Equal(has, members(numbersBody{})) ||
+	if has := slices.Sorted(maps.Keys(numbers.Properties)); !slices.Equal(has, members(nodeapi.Numbers{})) ||
 		len(numbers.Required) > 0 {
-		t.Errorf("machine-identity takes %q, and needs %q; here it has %q", has, numbers.Required, members(numbersBody{}))
+		t.Errorf("machine-identity takes %q, and needs %q; here it has %q", has, numbers.Required, members(nodeapi.Numbers{}))
 	}
 }
 

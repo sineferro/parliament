@@ -5,7 +5,7 @@ package snapshot
 import (
 	"testing"
 
-	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/tyto/nodeapi"
 )
 
 func TestWordOfARefusedToken(t *testing.T) {

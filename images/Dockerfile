@@ -2,7 +2,7 @@
 # The images of a lab, each a target: parliament, guest and relay. The context is this repository. docs/guides/lab.md has the
 # commands
 FROM scratch AS tyto
-ARG TYTO=v0.16.1
+ARG TYTO=v0.16.2
 ADD --keep-git-dir=true https://github.com/sineferro/tyto.git#${TYTO} /
 
 FROM scratch AS flightpath
@@ -16,19 +16,22 @@ ENV CGO_ENABLED=0
 COPY . /src/parliament
 COPY --from=tyto . /src/tyto
 COPY --from=flightpath . /src/flightpath
-# scripts/version.sh of each has its version from the .git beside it, so none of the three leaves that out
-RUN mkdir -p /out/bin /out/licenses && for of in tyto flightpath; do cd /src/$of \
- && stamp=$(scripts/version.sh || true) \
+# scripts/version.sh of each has its version from the .git beside it, or from an archive that git made, and fails without either.
+# The licences of all three are gathered by the tool that parliament names
+RUN release=$(cd /src/parliament && go tool -n release) \
+ && mkdir -p /out/bin /out/licenses && for of in tyto flightpath; do cd /src/$of \
+ && stamp=$(scripts/version.sh) \
  && go build -trimpath -o /out/bin/$of \
    -ldflags "-X main.stamped=$stamp" . \
- && /src/parliament/scripts/licenses.sh . > /out/licenses/$of || exit 1; done \
+ && "$release" licenses . > /out/licenses/$of || exit 1; done \
  && cp -r /src/tyto/testing/roost /out/roost && cp -r /src/parliament/images/roost/. /out/roost/
 
 FROM build AS compiled
 RUN cd /src/parliament && mkdir /out/program \
+ && stamp=$(scripts/version.sh) \
  && go build -trimpath -o /out/program/parliament-linux-amd64 \
-   -ldflags "-X main.stamped=$(scripts/version.sh || true)" . \
- && scripts/licenses.sh . > /out/program/LICENSES.txt
+   -ldflags "-X main.stamped=$stamp" . \
+ && go tool release licenses . > /out/program/LICENSES.txt
 
 # Files by the names that a release gives them, as scripts/release-image.sh puts those of the release in the place of this stage
 FROM scratch AS program

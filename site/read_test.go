@@ -339,7 +339,7 @@ func TestReadRefuses(t *testing.T) {
 		{"a repeated key", enclosure("t1: {kind: k, at: r1}"), ErrForm, "a duplicate key: line "},
 		{"a scale too low", head + "clock: {scale: 0.0009}", ErrForm, "clock.scale"},
 		{"a scale too high", head + "clock: {scale: 60.01}", ErrForm, "clock.scale"},
-		{"a scale that is no number", head + "clock: {scale: .nan}", ErrForm, "clock.scale"},
+		{"a scale that is no number", head + "clock: {scale: .nan}", ErrForm, "/clock/scale: .nan, expected decimal digits"},
 		{"a file too large", head + "#" + strings.Repeat("x", maxBytes), ErrForm, "is too long"},
 
 		{"two ranges", enclosure(`"e{1..2}-{1..2}": {kind: k, at: r1}`), ErrForm, "one range"},

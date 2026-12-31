@@ -7,9 +7,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
+
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
 )
 
 // wary is a node that may refuse the token.

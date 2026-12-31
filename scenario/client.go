@@ -18,10 +18,10 @@ import (
 
 	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/files/bounded"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/nodeapi"
 )
 
 // What is read of an answer. The largest site's status, with all of its links down and why, is some 25 MB.

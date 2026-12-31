@@ -7,8 +7,7 @@ import (
 	"strconv"
 
 	"github.com/sineferro/roost/platform/statekey"
-
-	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/tyto/nodeapi"
 )
 
 // A node is told its share when that is off by more than both of these from what the node was told, or is none by now. Readings

@@ -16,7 +16,7 @@ that, and a release refuses it.
 `go list -f '{{.ImportPath}}: {{.Doc}}' ./...` prints every package with its purpose. The ones to meet first:
 
 - `site`, `facts`: what the file says, and what is so now.
-- `nodeapi`, `fleet`: a node as parliament sees it, and the processes of the nodes.
+- `fleet`: the processes of the nodes. The client of a node is tyto's, `nodeapi`.
 - `reconcile`, with `timing` and `snapshot`: how the nodes are kept as the facts are. The comment of `reconcile` names the files.
 - `api`: the operator API, whose calls are the table in `api/calls.go`.
 - `graph`: the questions in GraphQL that the API answers.
@@ -25,17 +25,19 @@ that, and a release refuses it.
 
 ## Make targets
 
-`make help` lists them. `make build` writes `./parliament`, `make test` runs every test, and `make check` all that needs no node
-and no image. `make cross` builds and vets each package for each unix.
+`make help` lists them. `make build` writes `./parliament`, `make test` runs every test, and `make check` all that CI does
+but what needs real nodes or images, which it names at its end. It runs every test again, and `make check -j2` runs two parts at a
+time. `make cross` builds and vets each package for each unix.
 
 ## Tests with real nodes
 
 They need `PARLIAMENT_TYTO` to name a tyto program and `PARLIAMENT_ROOST` its test roost, `testing/roost` in its source, both by
 whole paths. Without them these tests are skipped, which `make test` and `make check` say at their end, and with one of the two
-alone they fail. `make real` runs all tests with them, one package at a time:
+alone they fail. `make real` runs all tests with them, one package at a time, and `make real-contract` those of the contract
+alone:
 
 ```sh
-git clone --depth 1 --branch v0.16.1 https://github.com/sineferro/tyto ../tyto
+git clone --depth 1 --branch v0.16.2 https://github.com/sineferro/tyto ../tyto
 go build -C ../tyto -o ../bin/tyto .
 make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath ../tyto/testing/roost)"
 ```
@@ -47,8 +49,9 @@ contract](reference/contract.md), on fake nodes and on real ones.
 A run of which every step is to hold may have a node that was late, on a busy machine. Such a run is made once more, and fails
 the test if that one is late too.
 
-`fleet/tyto_test.go`, `timing/tyto_test.go`, `reconcile/tyto_test.go` and `nodeapi/behaves_test.go` hold what one package relies
-on.
+`fleet/tyto_test.go`, `timing/tyto_test.go` and `reconcile/tyto_test.go` hold what one package relies on.
+`internal/realnode/platforms_test.go` holds the tyto at hand, and the platforms of the example rack, to what tyto's client expects
+of a node.
 
 `make images` builds [the images of a lab](guides/lab.md) and starts a lab for each kind of [network](guides/lab.md#the-network).
 In each a machine sends to what it is to reach and to what it is not, and the lab's rules have to let through just the first. It
@@ -116,18 +119,33 @@ each target for `FUZZTIME`.
 
 ## CI and releases
 
-Lint and the SPDX check run on every push (`check.yml`). On every pull request and every push to `main` CI also runs the tests,
-and those with real nodes (`unit.yml`), the race run (`race.yml`), and the build of each system, the programs and the images
-(`build.yml`). On a pull request the job `full suite` (`full.yml`) passes only when all of them do.
+`ci.yml` runs on every pull request, on every push to `main` and by hand. Its last job, `ci`, passes only if every other did, and
+is the one that branch protection requires. The name of each other begins with its group: `lint` runs no program of the project,
+`unit` has the Go tests, and `functional` runs what is built:
+
+- `lint`: `make lint test-image-names cross`
+- `unit`: `make race`, which has every test
+- `functional / release (amd64)`: `make images`, and the action
+- `functional / e2e, release (arm64)`: the programs of a release, the tests with real nodes (`make real real-contract`), and the
+  action with its test
+
+`action.yml` is [an action for the workflows of others](guides/github-action.md). It is a composite one: `scripts/action.sh`
+makes parliament's files and the outputs, and
+[run-release](https://github.com/sineferro/libhootl/blob/main/docs/guides/run-release.md) of libhootl fetches the release that
+the action is taken at, with the tyto that `images/Dockerfile` names, runs it and ends it. `action.yml` names that by the commit
+of a release of libhootl, which need not be the one in `go.mod`. `make test-action` plays GitHub's runner for it, and releases
+of its own, and fails if that commit is of no release. It needs Linux, node, curl, jq, and a tyto as `PARLIAMENT_TYTO`, and
+`LIBHOOTL=DIR` has it take a work tree of libhootl. `ci.yml` uses it on GitHub too, on amd64 and arm64, with this commit's
+parliament as its `program`, and `.github/actions/nothing-left` fails that job if the action leaves anything.
 
 A release starts with a pushed tag, `vX.Y.Z`. `release.yml` runs no test again. It refuses a commit that is not on `main`, that
-has not passed all four there, or whose `go.mod` replaces a module, and a tag that was moved or whose release is published. It
-puts the programs, an SBOM for each, the licences and the checksums on a draft release, which is then published by hand. The SBOMs
-are made by a program of others, in a job that can write nothing, and the draft takes only programs with the checksums of the job
-that built them. It builds both images and gathers their sources too and pushes nothing, so that what can fail in that fails
-before there is a draft. A run that failed can be run again: it replaces the draft that it left. Do not move a tag after that
-either: the draft is of the commit that the tag was at. A tag such as `vX.Y.Z-rc.1` rehearses it on a draft that is marked as a
-pre-release. Publish that draft too to rehearse the images.
+has not passed `ci` there, or whose `go.mod` replaces a module, and a tag that was moved or whose release is published. It puts
+the programs, an SBOM for each, the licences and the checksums on a draft release, which is then published by hand. The SBOMs
+are made by a program of others, after the programs are handed on and in a job that can write nothing, and the draft takes only
+programs with the checksums of the job that built them. It builds both images and gathers their sources too and pushes nothing,
+so that what can fail in that fails before there is a draft. A run that failed can be run again: it replaces the draft that it
+left. Do not move a tag after that either: the draft is of the commit that the tag was at. A tag such as `vX.Y.Z-rc.1` rehearses
+it on a draft that is marked as a pre-release. Publish that draft too to rehearse the images.
 
 When the release is published, `container.yml` builds the images `parliament` and `parliament-relay` from the tag and the
 release's own program, checks them, and pushes them to `ghcr.io/sineferro` under the release's tag, and before each the source of
@@ -142,5 +160,7 @@ an image that is there is left as it is, and only what is missing is done. `scri
 After a release is published, pull both images without a login. No workflow does it, and GitHub may make a new package private
 beside a public repository.
 
-`make dist` builds the same programs into `local/dist`. `scripts/check-release-binary.sh` checks each: that it links only the
-modules of `scripts/release-modules.txt`, and says its version. A new module gets its line there.
+`make dist` builds the same programs into `local/dist`. `go tool release check`, a tool of
+[libhootl](https://github.com/sineferro/libhootl/blob/main/docs/guides/release.md), checks each: that it links exactly the modules
+of `scripts/release-modules.txt`, and says its version. A new module gets its line there, and one that is gone loses it.
+`scripts/version.sh`, which gives the version, runs a script of libhootl. Both are of the version that `go.mod` names.

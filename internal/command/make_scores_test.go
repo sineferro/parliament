@@ -17,7 +17,7 @@ import (
 
 	"github.com/sineferro/flightpath/topology/cabling"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 )
 
 // portsOnly makes a roost of one platform, which has 64 ports of each name that the file of an InfiniBand has.
@@ -69,31 +69,31 @@ func TestAFileAndItsSiteScoreAlike(t *testing.T) {
 		name string
 		ask  cabling.Ask
 		but  []string
-		code program.Code
+		code exitcode.Code
 		says string // the JSON of what is off, or of what is right
 	}{
 		{"whole", railed, nil, 0, `{"what":"rails","want":"4","is":"yes","off":"0"`},
-		{"a cable moved", railed, swap, program.Findings,
+		{"a cable moved", railed, swap, exitcode.Findings,
 			`"off":"2","unit":"cables","cause":["r1-tray-3/hca0","r1-tray-3/hca1"]`},
 		{"a cable moved, and accepted", railed, append(swap, "rails: 4\n", "rails: 4\ndeviationAcceptedBy: Kim\n"), 0,
 			`"deviationAcceptedBy":"Kim"`},
-		{"over the blocking factor", thin, []string{`blocking: "2:1"`, `blocking: "1:1"`}, program.Findings,
+		{"over the blocking factor", thin, []string{`blocking: "2:1"`, `blocking: "1:1"`}, exitcode.Findings,
 			`"off":"2","unit":"times"`},
 		{"over it and within the tolerance", thin, []string{`blocking: "2:1"`,
 			"blocking: \"1:1\"\ntolerance: {blocking: \"2:1\"}"}, 0,
 			`"tolerance":"2:1","passes":true`},
 		{"over it and beyond the tolerance", thin, []string{`blocking: "2:1"`,
 			"blocking: \"1:1\"\ntolerance: {blocking: \"3:2\"}"},
-			program.Findings, `"tolerance":"3:2","passes":false`},
+			exitcode.Findings, `"tolerance":"3:2","passes":false`},
 		{"under the throughput and within the tolerance", thin, []string{`blocking: "2:1"`,
 			"throughput: \"1\"\ntolerance: {throughput: \"1/2\"}"}, 0, `"tolerance":"1/2","passes":true`},
-		{"under the throughput", thin, []string{`blocking: "2:1"`, "throughput: \"2/3\""}, program.Findings,
+		{"under the throughput", thin, []string{`blocking: "2:1"`, "throughput: \"2/3\""}, exitcode.Findings,
 			`{"what":"throughput","want":"2/3","is":"no"`},
 		{"planes", cabling.Ask{Hosts: 8, Rails: 2, Planes: 2, Radix: 8}, nil, 0, `"planes":2`},
 		{"a dragonfly", dragonfly, nil, 0, `{"what":"shape","want":"dragonfly","is":"yes"`},
 		{"a dragonfly without a cable", dragonfly,
 			[]string{"  - {a: \"net-group-1-router-3/p4\", b: \"net-group-4-router-1/p4\"}\n", ""},
-			program.Findings, `"off":"1","unit":"cables"`},
+			exitcode.Findings, `"off":"1","unit":"cables"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			c.ask.Name = "net"

@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/parliament/internal/realnode"
 	"github.com/sineferro/parliament/internal/serve"
@@ -106,7 +106,7 @@ steps:
 	os.WriteFile(filepath.Join(dir, "settings/c-1"), []byte("{qemu: /nonexistent/qemu, directory: c-1}"), 0o600)
 	for _, c := range []struct {
 		name, site, scenario string
-		code                 program.Code
+		code                 exitcode.Code
 		stderr               string
 	}{
 		{"the example", "examples/small-rack/rack.yaml", "examples/small-rack/feed-loss.yaml", 0, ""},
@@ -118,7 +118,7 @@ steps:
 		{"a VM whose program is missing", noProgram, again, serve.NotUp,
 			"c-1 did not start: it exited before it was ready, with code 2: " +
 				"tyto serve: --vm: the program in qemu is not found"},
-		{"failed", siteFile, tooSoon, program.Findings, "step 5 (too-soon)"},
+		{"failed", siteFile, tooSoon, exitcode.Findings, "step 5 (too-soon)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			args := []string{c.site, c.scenario, "--tyto", tyto, "--roost", roostOf(c.site, roost), "--accounts", accounts,

@@ -14,9 +14,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
+
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -328,7 +329,7 @@ type unfit struct {
 	why error
 }
 
-func (u unfit) Suits(context.Context) error { return u.why }
+func (u unfit) Suits(context.Context, ...string) error { return u.why }
 
 // Its Join says which node and why, in words that are not the node's.
 func TestANodeThatDoesNotSuitIsNotRead(t *testing.T) {
@@ -362,7 +363,7 @@ type changing struct {
 	old   atomic.Bool
 }
 
-func (c *changing) Suits(context.Context) error {
+func (c *changing) Suits(context.Context, ...string) error {
 	c.asked.Add(1)
 	if c.old.Load() {
 		return nodeapi.ErrTooOld

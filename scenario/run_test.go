@@ -21,11 +21,11 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
 )
 
 // holds checks a key of a node's machine.
@@ -342,6 +342,7 @@ func TestDark(t *testing.T) {
 	bmc := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		close(asked)
 		<-r.Context().Done()
+		panic(http.ErrAbortHandler) // to return would send a status, which may come before the asker has closed
 	}))
 	defer bmc.Close()
 	d.bmcAt(bmc.Listener.Addr().String())

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/files/yamlfile"
 
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"

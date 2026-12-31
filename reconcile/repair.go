@@ -7,8 +7,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sineferro/tyto/nodeapi"
+
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/nodeapi"
 )
 
 // order is a node being told its target for a key.

@@ -9,7 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/tyto/nodeapi"
+
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )

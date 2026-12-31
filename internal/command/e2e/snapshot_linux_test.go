@@ -13,11 +13,11 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/files/sealed"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/internal/realnode"
-	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
 )
 
@@ -115,13 +115,13 @@ steps:
 		"--accounts", accountsBeside(run), "--dir", run, "--from", file}
 	if len(taken.Doubts) == 0 {
 		runHeld(t, args...)
-	} else if code := runMain(t, &stderr, append([]string{"run"}, args...)...); code != int(program.Findings) ||
+	} else if code := runMain(t, &stderr, append([]string{"run"}, args...)...); code != int(exitcode.Findings) ||
 		!tooBusy.Match(stderr.Bytes()) {
 		t.Errorf("a scenario from one with the doubts %v ended with %d and said:\n%s", taken.Doubts, code, &stderr)
 	}
 	stderr.Reset()
 	if code := runMain(t, &stderr, "serve", filepath.Join(filepath.Dir(run), "real.yaml"), "--tyto", tyto, "--roost", roost,
-		"--accounts", accountsBeside(run), "--dir", run, "--name", "another", "--from", file); code != int(program.Usage) ||
+		"--accounts", accountsBeside(run), "--dir", run, "--name", "another", "--from", file); code != int(exitcode.Usage) ||
 		!strings.Contains(stderr.String(), "another name") {
 		t.Errorf("under another name it ended with %d and said:\n%s", code, &stderr)
 	}

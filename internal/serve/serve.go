@@ -16,16 +16,16 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/api/endpoint"
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/files/reread"
 	"github.com/sineferro/libhootl/files/secret"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/api"
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
-	"github.com/sineferro/parliament/nodeapi"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
@@ -83,7 +83,7 @@ type Node struct {
 
 // NotUp is the code of a site that did not come up, though nothing is wrong with what it was given, that ended by itself, or that
 // ended without its last state kept.
-const NotUp program.Code = 10
+const NotUp exitcode.Code = 10
 
 // ErrUnkept is a site that ended without what it was then in its run directory. That still has what was there before.
 var ErrUnkept = errors.New("serve: the run directory does not have what the site was at its end")
@@ -101,16 +101,16 @@ func coded(err error, starts bool) error {
 	no, is := errors.AsType[*snapshot.Error](err)
 	switch {
 	case is && no.OfFile(): // some of which only the nodes can tell
-		return program.Usage.Of(err)
+		return exitcode.Usage.Of(err)
 	case errors.Is(err, secret.ErrOpen):
-		return program.Refused.Of(fmt.Errorf("%w, or give --insecure-files", err))
+		return exitcode.Refused.Of(fmt.Errorf("%w, or give --insecure-files", err))
 	case slices.ContainsFunc([]error{ErrOtherSite, snapshot.ErrKeptOther, snapshot.ErrKeptRoost, fleet.ErrOpenDir},
 		func(e error) bool { return errors.Is(err, e) }):
-		return program.Refused.Of(err)
+		return exitcode.Refused.Of(err)
 	case starts || not:
 		return NotUp.Of(err)
 	}
-	return program.Usage.Of(err)
+	return exitcode.Usage.Of(err)
 }
 
 // fromFile names the file of a snapshot that the site did not become.

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 )
 
 // tokens has a file hold these, in one step.
@@ -32,14 +32,14 @@ func TestServeRefusesAnAPI(t *testing.T) {
 	tokens(t, open, 0o644, "a-token-that-all-can-read")
 	for _, c := range []struct {
 		flag, value string
-		code        program.Code
+		code        exitcode.Code
 		says        string
 	}{
-		{"--listen", "0.0.0.0:0", program.Usage, "give a certificate"},
-		{"--token-file", open, program.Refused, "open to its group or others: chmod 600, or give --insecure-files"},
-		{"--read-token-file", open, program.Refused, "open to its group or others: chmod 600, or give --insecure-files"},
+		{"--listen", "0.0.0.0:0", exitcode.Usage, "give a certificate"},
+		{"--token-file", open, exitcode.Refused, "open to its group or others: chmod 600, or give --insecure-files"},
+		{"--read-token-file", open, exitcode.Refused, "open to its group or others: chmod 600, or give --insecure-files"},
 	} {
-		run := func(more ...string) (code program.Code, came bool, said string) {
+		run := func(more ...string) (code exitcode.Code, came bool, said string) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var stderr strings.Builder
@@ -50,7 +50,7 @@ func TestServeRefusesAnAPI(t *testing.T) {
 		if code, came, said := run(); code != c.code || came || !strings.Contains(said, c.says) {
 			t.Errorf("%s %s: %d, %q", c.flag, c.value, code, said)
 		}
-		if code, came, said := run("--insecure-files"); c.code == program.Refused && (code != 0 || !came) {
+		if code, came, said := run("--insecure-files"); c.code == exitcode.Refused && (code != 0 || !came) {
 			t.Errorf("%s %s with --insecure-files: %d, %q", c.flag, c.value, code, said)
 		}
 	}

@@ -9,15 +9,18 @@ import (
 	"time"
 
 	"github.com/sineferro/roost/platform/statekey"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/nodeapi"
 )
 
 // mostPages is how many answers with more behind them a node may give in a row. Until there is no more, it is then read whole at
 // the usual pace.
 const mostPages = 4
+
+// needs are the calls of a node that the site cannot do without: a tyto of before some of them does not suit it.
+var needs = []string{nodeapi.MachineLinks, nodeapi.SnapshotTake, nodeapi.MachineIdentity, nodeapi.RestoreCheck}
 
 // The values of Back and Gap: what the node is since it was last read, "" for the same.
 const (
@@ -53,7 +56,9 @@ type change struct {
 }
 
 func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
-	suits := func() error { return nodeapi.Tell(ctx, k.base, k.limit(), n.api.Suits) }
+	suits := func() error {
+		return nodeapi.Tell(ctx, k.base, k.limit(), func(ctx context.Context) error { return n.api.Suits(ctx, needs...) })
+	}
 	begins := !n.known || n.lost
 	if begins {
 		if err := suits(); err != nil {

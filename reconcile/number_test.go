@@ -18,7 +18,8 @@ func TestStatedNumber(t *testing.T) {
 		{"q:c.mac.P1", "03:00:5E:00:20:01", false}, {"q:c.mac.P1", "FF:FF:FF:FF:FF:FF", false}, {"q:c.mac.P1", "N/A", false},
 		{"q:c.mac.P1", guid, false}, {"q:c.guid.P1", guid, true}, {"q:c.guid", guid, true}, {"q:c.guid", "", false},
 		{"q:c.uuid", "2b0c7a51-6d3e-4f82-9a17-c45e08d1f36b", true}, {"q:c.uuid", guid, false},
-		{"q:c.serial", guid, false}, {"q:c.part-number", guid, false}, {"c.link-width", guid, false},
+		{"q:c.serial", guid, true}, {"q:c.part-number", guid, true},
+		{"q:c.part-number", " ", false}, {"c.link-width", guid, false},
 	} {
 		if is := statesNumber(statekey.Key(c.key), c.text); is != c.is {
 			t.Errorf("%s of %q: %v", c.key, c.text, is)

@@ -28,7 +28,7 @@ func TestReleaseBinary(t *testing.T) {
 		return file
 	}
 	check := func(file, want string) (string, error) {
-		out, err := exec.CommandContext(t.Context(), "scripts/check-release-binary.sh", file, want).CombinedOutput()
+		out, err := exec.CommandContext(t.Context(), "go", "tool", "release", "check", file, want).CombinedOutput()
 		return string(out), err
 	}
 	released := build("0")
@@ -55,6 +55,7 @@ func TestReleaseBinary(t *testing.T) {
 }
 
 // Whatever says which tyto to fetch says the one that the images have, and the README asks for no older one, as none is tested.
+// The client of a node, which go.mod takes from tyto, is that one's too.
 func TestOneTyto(t *testing.T) {
 	read := func(file string) string {
 		text, err := os.ReadFile(file)
@@ -71,8 +72,14 @@ func TestOneTyto(t *testing.T) {
 		return found[1]
 	}
 	newest := find("images/Dockerfile", `(?m)^ARG TYTO=(v\S+)$`)
-	if ran := find(".github/workflows/unit.yml", `(?m)^ +TYTO: (v\S+)`); ran != newest {
+	if ran := find(".github/workflows/ci.yml", `(?m)^ +repository: sineferro/tyto\n +ref: (v\S+)`); ran != newest {
 		t.Errorf("CI runs real nodes of tyto %s, and the images have %s", ran, newest)
+	}
+	client := regexp.MustCompile(`(?m)^(?:require )?\s*github\.com/sineferro/tyto (v\S+)`).FindStringSubmatch(read("go.mod"))
+	if client == nil {
+		t.Error("go.mod names no release of tyto")
+	} else if client[1] != newest {
+		t.Errorf("go.mod has tyto %s, and the images %s", client[1], newest)
 	}
 	named := regexp.MustCompile(`tyto(?:@|/blob/|/tree/|\.git#| )(v[0-9]+\.[0-9]+\.[0-9]+)|--branch (v[0-9.]+[0-9]) \S+/tyto\b`)
 	places := 0

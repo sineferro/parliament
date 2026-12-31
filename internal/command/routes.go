@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/parliament/network"
 	"github.com/sineferro/parliament/site"
@@ -40,11 +40,11 @@ asked for first did not run or that cannot be told.`,
 	roost := roostFlag(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if *roost != "" && siteFile == "" {
-			return program.Usagef("--roost is for --site")
+			return exitcode.Usagef("--roost is for --site")
 		}
 		dir, err := os.OpenRoot(args[0]) // so that all files are of one directory, though a link to it may move
 		if err != nil {
-			return program.Usage.Of(err)
+			return exitcode.Usage.Of(err)
 		}
 		defer dir.Close()
 		var s *site.Site
@@ -57,14 +57,14 @@ asked for first did not run or that cannot be told.`,
 		if ranks != "" {
 			f, err := os.Open(ranks)
 			if err != nil {
-				return program.Usage.Of(err)
+				return exitcode.Usage.Of(err)
 			}
 			defer f.Close()
 			order = f
 		}
 		r, err := network.OfRoutes(dir.FS(), s, order)
 		if err != nil {
-			return program.Usage.Of(err)
+			return exitcode.Usage.Of(err)
 		}
 		if asJSON {
 			err = writeJSON(cmd.OutOrStdout(), r)
@@ -72,7 +72,7 @@ asked for first did not run or that cannot be told.`,
 			err = r.Write(cmd.OutOrStdout())
 		}
 		if err == nil && !r.Met() {
-			return program.Findings.Of(errRoutes)
+			return exitcode.Findings.Of(errRoutes)
 		}
 		return err
 	}

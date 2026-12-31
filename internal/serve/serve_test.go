@@ -24,16 +24,16 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/api/endpoint"
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/internal/realnode"
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
@@ -596,7 +596,7 @@ func TestInsecureFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := Run(t.Context(), cfg, func(Ready) { t.Error("it came up") })
-	if program.CodeOf(err) != program.Refused || !strings.HasSuffix(err.Error(), "chmod 600, or give --insecure-files") {
+	if exitcode.Of(err) != exitcode.Refused || !strings.HasSuffix(err.Error(), "chmod 600, or give --insecure-files") {
 		t.Errorf("an open file gives %v", err)
 	}
 	cfg.InsecureFiles = true

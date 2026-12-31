@@ -204,28 +204,49 @@ func bmcsOf(o *operated) *trays {
 	return b
 }
 
-// tyto alone knows a platform's parts, so what it says of a slot whose part is none has to reach who starts the lab.
-func TestPartOfALabsSlot(t *testing.T) {
+// A lab writes slots in tyto's words and to tyto's limits, and tyto alone knows a platform's parts: what it refuses has to reach
+// who starts the lab.
+func TestALabsSlotsAtTyto(t *testing.T) {
 	t.Parallel()
 	tyto, roost := realnode.Need(t)
 	roost = labRoost(t, tyto, roost)
-	for part, says := range map[string]string{
-		"card9": `--vm: slot 1 names "card9", which is no part of the machine`,
-		"cpld":  "--vm: the program in qemu is not found", // which it looks for once the slots are right
+	const (
+		right = "--vm: the program in qemu is not found" // which it looks for once the slots are right
+		wrong = ": slots gives slots of the guest by number, 1 to 8"
+		one   = "card: e1000e\nslots: {1: {vfio-user: /cards, part: cpld, control: true, functions: {count: 127}}}\n"
+		most  = "slots: {1: {vfio-user: /c1, functions: {count: 120}}, 2: {vfio-user: /c2}, 3: {vfio-user: /c3}, " +
+			"4: {vfio-user: /c4}, 5: {vfio-user: /c5}, 6: {vfio-user: /c6}, 7: {vfio-user: /c7}, 8: {vfio-user: /c8}}\n"
+	)
+	for name, c := range map[string]struct {
+		file, old, instead string // of what the lab writes for the machine
+		says               string
+	}{
+		"no such part": {"slots: {1: {vfio-user: /cards, part: card9}}\n", "", "",
+			`slot 1 names "card9", which is no part of the machine`},
+		"every key":               {one, "", "", right},
+		"one more of a slot":      {one, "count: 127", "count: 128", wrong},
+		"as many as there may be": {most, "", "", right},
+		"one more of all":         {most, "count: 120", "count: 121", wrong},
+		"a slot above the last":   {most, "\n  8: ", "\n  9: ", wrong},
 	} {
 		run := runDir(t)
 		dir := filepath.Dir(run)
-		l, err := lab.Read(strings.NewReader("apiVersion: parliament/v0\nkind: Lab\ntrays: 1\nmachines: 1\n"+
-			"slots: {1: {vfio-user: /cards, part: "+part+"}}\n"), "", "", nil)
+		l, err := lab.Read(strings.NewReader("apiVersion: parliament/v0\nkind: Lab\ntrays: 1\nmachines: 1\n"+c.file), "", "", nil)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatal(name, err)
 		}
 		files, err := l.Kustomize()
 		if err != nil {
-			t.Fatal(err)
+			t.Fatal(name, err)
 		}
-		for _, name := range []string{"site.yaml", "vm-r1-tray-01.yaml"} {
-			if err := os.WriteFile(filepath.Join(dir, name), files["config/"+name], 0o600); err != nil {
+		const machine = "vm-r1-tray-01.yaml"
+		vm := string(files["config/"+machine])
+		if strings.Count(vm, c.old) != 1 && c.old != "" {
+			t.Fatalf("%s: %q is not in\n%s", name, c.old, vm)
+		}
+		for file, text := range map[string]string{"site.yaml": string(files["config/site.yaml"]),
+			machine: strings.Replace(vm, c.old, c.instead, 1)} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -233,8 +254,8 @@ func TestPartOfALabsSlot(t *testing.T) {
 		code := runMain(t, &stderr, "serve", filepath.Join(dir, "site.yaml"), "--tyto", tyto, "--roost", roost,
 			"--accounts", accountsBeside(run), "--dir", run)
 		if code != int(serve.NotUp) || !strings.Contains(stderr.String(), "r1-tray-01 did not start: ") ||
-			!strings.Contains(stderr.String(), says) {
-			t.Errorf("%s: exit %d; it said:\n%s", part, code, &stderr)
+			!strings.Contains(stderr.String(), c.says) {
+			t.Errorf("%s: exit %d; it said:\n%s", name, code, &stderr)
 		}
 	}
 }

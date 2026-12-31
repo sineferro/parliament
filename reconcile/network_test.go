@@ -12,8 +12,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sineferro/tyto/nodeapi/fake"
+
 	"github.com/sineferro/parliament/events"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/site"
 )
 

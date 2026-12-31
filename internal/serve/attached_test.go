@@ -22,15 +22,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
-	"github.com/sineferro/parliament/nodeapi"
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
 )
@@ -311,12 +311,19 @@ func TestAnAttachedNodeGoesOn(t *testing.T) {
 // A site whose node has not what every site needs does not start, and says which and why.
 func TestANodeThatIsTooOld(t *testing.T) {
 	t.Parallel()
-	n := serveNode(t, fake.Config{})
-	n.lacks = nodeapi.SnapshotTake
-	ctx, stop := context.WithCancel(t.Context())
-	err := Run(ctx, attaching(t, n), func(Ready) { t.Error("it is ready"); stop() })
-	if !errors.Is(err, nodeapi.ErrTooOld) || !strings.Contains(err.Error(), "a: ") || program.CodeOf(err) != NotUp {
-		t.Errorf("it ends with %v, code %d", err, program.CodeOf(err))
+	for _, lacks := range []string{"machine-links", "snapshot-take", "machine-identity", "restore-check"} {
+		t.Run(lacks, func(t *testing.T) {
+			t.Parallel()
+			n := serveNode(t, fake.Config{})
+			n.lacks = lacks
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			err := Run(ctx, attaching(t, n), func(Ready) { t.Error("it is ready"); stop() })
+			if !errors.Is(err, nodeapi.ErrTooOld) || !strings.Contains(err.Error(), "a: ") ||
+				!strings.HasSuffix(err.Error(), ": it has no "+lacks) || exitcode.Of(err) != NotUp {
+				t.Errorf("it ends with %v, code %d", err, exitcode.Of(err))
+			}
+		})
 	}
 }
 

@@ -7,8 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/sineferro/tyto/nodeapi/nodetest"
+
 	"github.com/sineferro/parliament/internal/realnode"
-	"github.com/sineferro/parliament/nodeapi/nodetest"
 )
 
 const shelfSite = `apiVersion: parliament/v0

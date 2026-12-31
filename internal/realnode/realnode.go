@@ -60,6 +60,12 @@ func Program(path, text string) error {
 	return os.WriteFile(path, []byte(text), 0o700) //nolint:gosec // it is run
 }
 
+// The login of the BMC of a node of Serve.
+const (
+	User     = "admin"
+	Password = "0123456789abcdef"
+)
+
 const (
 	token = "token-of-a-real-node"
 	most  = 30 * time.Second // the most that a node may take to start, and to end
@@ -74,7 +80,7 @@ func Serve(t testing.TB, environ []string, platform ...string) (admin, redfish s
 	t.Helper()
 	binary, roost := Need(t)
 	accounts := filepath.Join(t.TempDir(), "accounts")
-	if err := os.WriteFile(accounts, []byte("admin:0123456789abcdef:Administrator\n"), 0o600); err != nil {
+	if err := os.WriteFile(accounts, []byte(User+":"+Password+":Administrator\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background()) // t.Context ends before the clean-up

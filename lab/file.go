@@ -14,7 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/sineferro/libhootl/cli/yamlfile"
+	"github.com/sineferro/libhootl/files/yamlfile"
 	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/internal/plain"
@@ -24,6 +24,7 @@ import (
 // ErrForm is a lab file that is not as one is written. The error says where, too.
 var ErrForm = errors.New("not as a lab file is written")
 
+// Those of slots are tyto's, and TestALabsSlotsAtTyto holds them to a real one.
 const (
 	maxBytes   = 1 << 20
 	maxSlots   = 8                 // of a machine, by tyto

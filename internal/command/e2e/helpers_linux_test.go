@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
 
@@ -122,7 +122,9 @@ func launchWith(t *testing.T, run, text string, more ...string) (o *operated, st
 	file := filepath.Join(filepath.Dir(run), "real.yaml")
 	os.WriteFile(file, []byte(text), 0o600)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-	args := []string{"serve", file, "--dir", run}
+	// At 127.0.0.1 another program could take the port of a node that ended, before the node is started again.
+	host, _, _ := strings.Cut(isolate.Loopback(), ":")
+	args := []string{"serve", file, "--dir", run, "--prefix", host + "/8", "--port", "0"}
 	cmd := exec.CommandContext(ctx, os.Args[0], append(args, more...)...)
 	cmd.Env = append(os.Environ(), asMain+"=1")
 	cmd.Stderr = t.Output()
@@ -187,7 +189,7 @@ func runHeld(t *testing.T, args ...string) (stderr string) {
 		switch code := runMain(t, &b, append([]string{"run"}, args...)...); {
 		case code == 0:
 			return b.String()
-		case again && code == int(program.Findings) && tooBusy.Match(b.Bytes()):
+		case again && code == int(exitcode.Findings) && tooBusy.Match(b.Bytes()):
 			t.Log("every step held and a node was late, so it is run again")
 		default:
 			t.Errorf("it ended with %d and said:\n%s", code, &b)

@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/sineferro/roost/platform/statekey"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/nodeapi"
 )
 
 // The states of an Enclosure.

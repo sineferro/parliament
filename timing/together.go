@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sineferro/parliament/nodeapi"
+	"github.com/sineferro/tyto/nodeapi"
 )
 
 // Result is one act on one node. At is when the node did or refused it, or when it was given up, in site time that may be off

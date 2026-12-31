@@ -2,7 +2,8 @@
 
 What parliament reads comes from files, from nodes and BMCs that may be broken, and from clients. This page lists the limits it
 holds them to, and the limits on its own work. A value is named by its constant, `package.name`. One with a small letter is in the
-sources of that package. `gqlguard`, `operator` and `secret` are packages of [libhootl](https://github.com/sineferro/libhootl).
+sources of that package. `gqlguard`, `operator` and `secret` are packages of [libhootl](https://github.com/sineferro/libhootl),
+and `nodeapi` is one of [tyto](https://github.com/sineferro/tyto).
 
 ## The model
 
@@ -50,7 +51,7 @@ their limits. These files of the user's are read whole and have no limit: the ce
 |---|---|---|---|
 | An answer of a node | 16 MiB | `nodeapi.MaxAnswer` | It counts as no answer. A read that a driver asked for is `too-big` |
 | The serial numbers that a card was given and was not read to have yet | 1024 | `reconcile.maxGiven` | The oldest are forgotten, so the server may be told of the wrong one of a new card and a new number |
-| A request to a node that sets no limit of its own | 10 s | `nodeapi.defaultLimit` | No answer |
+| A request to a node that sets no limit of its own | That of tyto's client | [Its bounds][tyto: bounds] | No answer |
 | A request of the site's time to a node, and an act once it is due | 2 s | `timing.patience` | `missed` |
 | All that joins a node to the site's time, or checks its clock | 10 s | `timing.settling` | No answer |
 | A request by which the site reads a node or puts it right | 1.67 s | `reconcile.DefaultPace`, `reconcile.minTries` | No answer |
@@ -143,7 +144,7 @@ width, loss and delay, count as some 6 MB. The size of an answer is for one that
 | Nodes that are starting | `--parallel`, by default the number of processors | |
 | Nodes that are asked for a snapshot | 32 | `snapshot.atOnce` |
 | Acts that are being sent to one node | 8 | `timing.atOnce` |
-| Connections to one node that stay open for the next requests | 16 | `nodeapi.keptOpen` |
+| Connections to one node that stay open for the next requests | As many as tyto's client keeps | [Its bounds][tyto: bounds] |
 | Requests of a scenario | 256, and 8 for acts of one instant | `scenario.atOnce`, `scenario.atOneInstant` |
 
 These have no limit but the size of the site, which is up to 4096 nodes:
@@ -170,3 +171,5 @@ again.
 | From the instant of several acts until all are over | 30 s | `scenario.actTime` | The step fails |
 | Until the instant of several acts | 500 ms, and four times that whenever parliament does not take them in time | `scenario.sendAhead` | A later one is tried |
 | Two looks at something that is waited for | 250 ms | `scenario.pollEvery` | |
+
+[tyto: bounds]: https://github.com/sineferro/tyto/blob/v0.16.2/docs/bounds.md#the-operator-api

@@ -40,8 +40,8 @@ go test $PKGS                                # each changed package and those th
 go test -race $PKGS                          # where the change touches concurrency
 ```
 
-- `make check` is all that needs no node and no image, with every system that it is built for: before a merge.
-- `make real` runs the tests on real nodes: after a change of `nodeapi`, `fleet`, `timing`, `reconcile`, `snapshot` or
+- `make check` is all that CI runs but what needs real nodes or images, which it names at its end: before a merge.
+- `make real` runs the tests on real nodes: after a change of the tyto in `go.mod`, `fleet`, `timing`, `reconcile`, `snapshot` or
   `internal/serve`. `docs/development.md` says what it needs. A test that was skipped has shown nothing, so say so.
 - Fuzz only the targets whose code changed: `go test -run '^$' -fuzz '^FuzzX$' <pkg>`.
 - A flaky test is a bug. Fix it, and prove the fix with `-count=500` on that test alone (`-run`).

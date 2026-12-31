@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/site"
@@ -54,10 +54,10 @@ func TestLabWithNetworks(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "lab.yaml"), []byte(body), 0o600)
 	for _, c := range []struct {
 		networks, says string
-		want           program.Code
+		want           exitcode.Code
 	}{
 		{"{nvl: {nvlink: {}}}", "", 0},
-		{"{nvlink: {nvlink: {}}}", "networks.yaml: networks.nvlink: " + rack + "/rack.yaml has no such network", program.Usage},
+		{"{nvlink: {nvlink: {}}}", "networks.yaml: networks.nvlink: " + rack + "/rack.yaml has no such network", exitcode.Usage},
 	} {
 		text := "apiVersion: parliament/v0\nkind: Networks\nnetworks: " + c.networks + "\n"
 		os.WriteFile(filepath.Join(dir, "networks.yaml"), []byte(text), 0o600)
@@ -84,15 +84,15 @@ func TestLab(t *testing.T) {
 	}
 	for _, c := range []struct {
 		args string
-		want program.Code
+		want exitcode.Code
 		file string
 	}{
 		{"lab", 0, ""},
 		{"lab kustomize examples/lab/lab.yaml --out " + dir + "/k", 0, dir + "/k/kustomization.yaml"},
 		{"lab compose examples/lab/lab.yaml --out " + dir + "/c", 0, dir + "/c/compose.yaml"},
-		{"lab kustomize examples/lab/lab.yaml", program.Usage, ""},
-		{"lab kustomize " + broken + " --out " + dir + "/b", program.Usage, ""},
-		{"lab kustomize examples/lab/lab.yaml --out " + dir, program.Refused, ""},
+		{"lab kustomize examples/lab/lab.yaml", exitcode.Usage, ""},
+		{"lab kustomize " + broken + " --out " + dir + "/b", exitcode.Usage, ""},
+		{"lab kustomize examples/lab/lab.yaml --out " + dir, exitcode.Refused, ""},
 	} {
 		var stderr bytes.Buffer
 		if got := Run(context.Background(), strings.Fields(c.args), io.Discard, &stderr); got != c.want {

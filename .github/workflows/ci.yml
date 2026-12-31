@@ -1,0 +1,165 @@
+name: ci
+# All checks: on every pull request, on every push to main and by hand. Nothing is kept: release.yml builds its own.
+# The job "ci" at the end is the one that branch protection requires: it passes only if every other job did.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # A push to a pull request ends the run before it. A run of main is ended by none, as a release asks for that of its commit.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+# The name of a job begins with its group: lint runs no program of the project, unit has the Go tests, and functional runs what
+# is built.
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: parliament
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: parliament/go.mod
+          # A key is saved once, by the first job to end that has it, so each job has its own.
+          cache-dependency-path: |
+            */go.sum
+            parliament/.golangci.yml
+      - if: ${{ !cancelled() }}
+        run: make -C parliament lint
+      - name: the script that says where latest goes
+        if: ${{ !cancelled() }}
+        run: make -C parliament test-image-names
+      - if: ${{ !cancelled() }}
+        run: make -C parliament cross
+  unit:
+    name: unit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: parliament
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: parliament/go.mod
+          cache-dependency-path: |
+            */go.sum
+            parliament/Makefile
+      # Every test, so there is no make test. Those with real nodes are skipped here.
+      - if: ${{ !cancelled() }}
+        run: make -C parliament race COUNT=1
+  release:
+    name: functional / release (amd64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: parliament
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: parliament/go.mod
+          cache-dependency-path: |
+            */go.sum
+            parliament/images/Dockerfile
+      - if: ${{ !cancelled() }}
+        run: make -C parliament images
+      - if: ${{ !cancelled() }}
+        run: make -C parliament build
+      # Before the action, as GitHub ends the steps in the reverse order.
+      - &nothing-left
+        uses: ./parliament/.github/actions/nothing-left
+      # The tyto is the release that this commit is tested with, which the action fetches.
+      - &first
+        uses: ./parliament
+        id: first
+        with:
+          program: parliament/parliament
+      - &second
+        uses: ./parliament
+        id: second
+        with:
+          program: parliament/parliament
+          port: 10001
+          args: --name=second
+      - &both-answer
+        name: both answer, and an act changes the one alone
+        env:
+          FIRST: ${{ steps.first.outputs.inventory }}
+          FIRST_LOGIN: ${{ steps.first.outputs.username }}:${{ steps.first.outputs.password }}
+          FIRST_ACT: ${{ steps.first.outputs.act }}
+          SECOND_LOGIN: ${{ steps.second.outputs.username }}:${{ steps.second.outputs.password }}
+          SECOND_ACT: ${{ steps.second.outputs.act }}
+        run: |
+          tray=$(jq -r '.[] | select(.name == "tray-1") | .bmcs[0].redfish' "$FIRST")
+          curl -sSkf -u "$FIRST_LOGIN" "https://$tray/redfish/v1/Systems/1" | jq -e '.PowerState == "On"'
+          curl -sSkf -u "$SECOND_LOGIN" https://127.0.0.1:10001/redfish/v1/Chassis | jq -e '.Members | length > 0'
+          "$FIRST_ACT" facts/feed '{"feed":"whip-1","on":false}'
+          "$FIRST_ACT" facts/feed '{"feed":"whip-2","on":false}'
+          "$FIRST_ACT" status | jq -e '.facts.buses.busbar.up == false'
+          "$SECOND_ACT" status | jq -e '.facts.buses.busbar.up'
+  # The action is for this processor too. The real nodes do not depend on it, and are here to keep the job of amd64 short.
+  arm64:
+    name: functional / e2e, release (arm64)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: parliament
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sineferro/tyto
+          ref: v0.16.2 # the one in the images
+          path: tyto
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: parliament/go.mod
+          cache-dependency-path: |
+            */go.sum
+      - name: the programs of a release, with only allowlisted modules and the right version
+        if: ${{ !cancelled() }}
+        run: make -C parliament dist
+      - if: ${{ !cancelled() }}
+        run: go build -C tyto -o ../bin/tyto .
+      # Every test, with those on real nodes. The job unit has them all on fake nodes.
+      - if: ${{ !cancelled() }}
+        env: &tyto
+          PARLIAMENT_TYTO: ${{ github.workspace }}/bin/tyto
+          PARLIAMENT_ROOST: ${{ github.workspace }}/tyto/testing/roost
+        run: make -C parliament real
+      # By the names that docs/reference/contract.md has, and with the reason of each that is skipped.
+      - if: ${{ !cancelled() }}
+        env: *tyto
+        run: make -C parliament real-contract
+      - if: ${{ !cancelled() }}
+        env: *tyto
+        run: make -C parliament test-action
+      - *nothing-left
+      - *first
+      - *second
+      - *both-answer
+  ci:
+    needs: [lint, unit, release, arm64]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: parliament
+          persist-credentials: false
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: make -C parliament verdict

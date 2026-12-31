@@ -17,13 +17,13 @@ import (
 	"testing"
 
 	"github.com/sineferro/libhootl/api/endpoint"
-	"github.com/sineferro/libhootl/cli/program"
+	"github.com/sineferro/libhootl/cli/exitcode"
 	"github.com/sineferro/libhootl/files/reread"
 	"github.com/sineferro/libhootl/files/secret"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
+	"github.com/sineferro/tyto/nodeapi/fake"
 
-	"github.com/sineferro/parliament/nodeapi/fake"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -177,7 +177,7 @@ func TestReadTokensThatAreWrongAtTheStart(t *testing.T) {
 	replace(t, token, adminsOwn)
 	replace(t, cfg.ReadTokenFile, adminsOwn)
 	err := Run(t.Context(), cfg, func(Ready) { t.Error("it came up") })
-	if !errors.Is(err, secret.ErrTokens) || program.CodeOf(err) != program.Usage || strings.Contains(err.Error(), adminsOwn) {
+	if !errors.Is(err, secret.ErrTokens) || exitcode.Of(err) != exitcode.Usage || strings.Contains(err.Error(), adminsOwn) {
 		t.Errorf("it gave %v", err)
 	}
 }
