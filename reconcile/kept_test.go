@@ -447,3 +447,30 @@ func TestDoubtsGoOn(t *testing.T) {
 		})
 	})
 }
+
+// What is kept beside the keeper's own is written when that is asked for, and tried again where it fails, though no fact changed.
+func TestStoredWithoutAChange(t *testing.T) {
+	run(t, nil, func(r *rig) {
+		k := r.keeps()
+		r.passes(3)
+		was := k.count()
+		r.passes(3)
+		if k.count() != was {
+			t.Fatalf("a site at rest is written %d times", k.count()-was)
+		}
+		r.k.Store()
+		if k.count() != was+1 {
+			t.Errorf("asked for, it is written %d times", k.count()-was)
+		}
+		k.fail(errors.New("no space"))
+		r.k.Store()
+		if !r.k.State().Unkept {
+			t.Error("nothing says that it was not written")
+		}
+		k.fail(nil)
+		time.Sleep(3 * keepAgain)
+		if is := k.count(); r.k.State().Unkept || is < was+3 {
+			t.Errorf("it was not tried again: written %d times", is-was)
+		}
+	})
+}

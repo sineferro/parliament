@@ -5,7 +5,6 @@ package api
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -19,10 +18,13 @@ import (
 
 // hesitant is a network that has the switch leaf-1 alone, and takes longer over each act than a scenario leaves between two
 // looks.
-type hesitant struct{ networks }
+type hesitant struct {
+	networks
+	clock clock.Clock
+}
 
-func (hesitant) Do(_ context.Context, a reconcile.FaultAct, _ int) error {
-	time.Sleep(300 * time.Millisecond)
+func (h hesitant) Do(_ context.Context, a reconcile.FaultAct, _ int) error {
+	<-h.clock.After(300 * time.Millisecond)
 	if a.Of != "leaf-1" {
 		return &reconcile.FaultError{Reason: reconcile.NoSwitch}
 	}
@@ -40,13 +42,13 @@ func (r *rig) scenario(step string) error {
 		at[name] = scenario.Enclosure{}
 	}
 	return scenario.Run(r.ctx, s, scenario.Config{Address: strings.TrimPrefix(r.base, "http://"), Token: testToken,
-		Enclosures: at, HTTP: http.DefaultClient, Clock: clock.Real()})
+		Enclosures: at, HTTP: client, Clock: r.siteClock})
 }
 
 // A network says what it makes of an act only once it has tried it, and until then the step is not over.
 func TestScenarioSeesWhatANetworkRefuses(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, func(r *rig) { r.cfg.Keeper.Inside(hesitant{}) })
+	r := newRig(t, func(r *rig) { r.cfg.Keeper.Inside(hesitant{clock: r.siteClock}) })
 	err := r.scenario(`networks-fault: {network: lan, kind: switch-stop, of: "leaf-{1..2}", on: true}`)
 	var f *scenario.Failure
 	if !errors.As(err, &f) || f.Wanted != "networks-fault leaf-2 done" || f.Had != reconcile.NoSwitch {

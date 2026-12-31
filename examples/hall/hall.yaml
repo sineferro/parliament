@@ -1,0 +1,41 @@
+# A small hall that a roost lays out: a row of air-cooled servers and one of liquid-cooled ones stand back to back, with the aisle
+# between them closed, and a third row is in the open room. Some racks have a cooled rear door. roost/halls/hall.yaml says which
+# rack stands where, and the files in roost/racks what is in which unit, so this file has neither. Every value is invented.
+apiVersion: parliament/v0
+kind: Site
+places:
+  hall: {kind: hall, layout: hall}
+  "n{1..3}": {kind: rack, in: hall, at: "row-1/{1..3}"}   # air alone, and the third with a door
+  "t{1..2}": {kind: rack, in: hall, at: "row-2/{1..2}"}   # with a manifold that is fed from outside of the rack
+  pumps: {kind: cabinet, in: hall, at: row-2/3}
+  "d{1..2}": {kind: rack, in: hall, at: "row-3/{1..2}"}   # with a door
+  own: {kind: rack, in: hall, at: row-3/3}                # with a manifold that a unit in it feeds
+kinds:
+  node: {platform: node, powered: {host.power: "on"}, load: "q:chassis.power"}
+  tray: {platform: tray, powered: {host.power: "on"}, load: "q:chassis.power", flows: [flow]}
+  leaf: {platform: leaf, load: "q:chassis.power"}
+  cdu: {platform: cdu, load: "q:chassis.power", flows: [flow]}
+feeds:
+  power: {at: hall, capacity: 90000}
+loops:
+  trays: {at: hall, from: [cdu-1], serves: ["t{1..2}/main"]}
+  own-loop: {at: own, serves: [own/main]}                 # its rack says that cdu-own feeds it
+  doors: {at: hall, serves: [n3/door, "d{1..2}/door"]}    # chilled water, from outside of the site
+  facility: {at: hall, serves: [cdu-1, cdu-own]}
+plant:                                                     # what works out the power and the heat of all this
+  file: plant.yaml
+  racks: {node-rack: strips, door-rack: strips, tray-rack: pipes, own-rack: pipes}
+  doors: {door-rack: passive}
+  aisles: {hot-1: grilles}
+enclosures:
+  cdu-1: {kind: cdu, at: pumps/cdu, feeds: {from: [power]}}
+  cdu-own: {kind: cdu, at: own/cdu, feeds: {from: [power]}}
+  "own-tray-{1..2}": {kind: tray, at: "own/tray-{1..2}", feeds: {from: [power]}}
+  "leaf-{1..2}": {kind: leaf, at: "t{1..2}/leaf", feeds: {from: [power]}}
+repeat:
+  - for: {rack: ["n{1..3}", "d{1..2}"]}
+    enclosures:
+      "{rack}-node-{1..2}": {kind: node, at: "{rack}/node-{1..2}", feeds: {from: [power]}}
+  - for: {rack: ["t{1..2}"]}
+    enclosures:
+      "{rack}-tray-{1..4}": {kind: tray, at: "{rack}/tray-{1..4}", feeds: {from: [power]}}

@@ -3,7 +3,6 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -154,17 +153,8 @@ func (d *driver) call(method, path, body string, into any) int {
 	return code
 }
 
-// request is one to the API of a site that is at a socket. A snapshot for which a busy machine was late, which changes nothing,
-// is asked for once more.
+// request is one to the API of a site that is at a socket.
 func request(ctx context.Context, r Ready, method, path, body string) (code int, answer []byte, err error) {
-	code, answer, err = requestOnce(ctx, r, method, path, body)
-	if path == "snapshot" && code == http.StatusConflict && bytes.Contains(answer, []byte(`"late"`)) {
-		return requestOnce(ctx, r, method, path, body)
-	}
-	return code, answer, err
-}
-
-func requestOnce(ctx context.Context, r Ready, method, path, body string) (code int, answer []byte, err error) {
 	token, err := os.ReadFile(r.TokenFile)
 	if err != nil {
 		return 0, nil, err

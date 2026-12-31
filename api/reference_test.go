@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -361,7 +360,7 @@ func TestEveryCallWantsTheToken(t *testing.T) {
 	for _, c := range new(server).calls() {
 		req := r.request(r.ctx, c.Method, strings.NewReplacer("{name}", "a", "{id}", "1").Replace(c.Path), c.Example)
 		req.Header.Del("Authorization")
-		res, err := http.DefaultClient.Do(req)
+		res, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -441,7 +440,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		}
 	})
 	file := `{"file": "` + filepath.Join(t.TempDir(), "s") + `"}`
-	run := r.get("/v0/status")["run"].(string)
+	run, hall := r.get("/v0/status")["run"].(string), aHall(t)
 	tried := map[string][2]bool{}
 	for _, c := range []struct {
 		method, path, body string
@@ -454,6 +453,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"GET", "/v0/clock", ``, 200},
 		{"POST", "/v0/clock/scale", `{"scale": 2}`, 200}, {"POST", "/v0/clock/scale", `{"scale": "2"}`, 400},
 		{"GET", "/v0/controller/clocks", ``, 200},
+		{"GET", "/v0/alarms", ``, 200},
 		{"GET", "/v0/enclosures", ``, 200},
 		{"POST", "/v0/enclosures/start", `{"enclosure": "a"}`, 204}, {"POST", "/v0/enclosures/start",
 			`{"enclosure": "b"}`, 409},
@@ -494,7 +494,13 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"POST", "/v0/snapshot", file, 200}, {"POST", "/v0/snapshot", file, 409},
 		{"POST", "/v0/restore", file, 200}, {"POST", "/v0/restore", `{"file": "s"}`, 400},
 		{"GET", "/v0/changes", ``, 200},
+		{"GET", "/v0/plant", ``, 200},
+		{"POST", "/v0/plant/act", `{"do": "feed/off", "of": "power"}`, 204}, {"POST", "/v0/plant/act", `{}`, 400},
 	} {
+		r := r
+		if strings.HasPrefix(c.path, "/v0/plant") {
+			r = hall
+		}
 		if status, got := r.call(c.method, c.path, c.body); status != c.status {
 			t.Errorf("%s %s %s answered %d %v, want %d", c.method, c.path, c.body, status, got, c.status)
 		}

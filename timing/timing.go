@@ -584,11 +584,21 @@ func (t *Timing) signal() {
 
 // Until waits for an instant of site time, however the scale changes meanwhile, and for as long as the site stands before it.
 func (t *Timing) Until(ctx context.Context, at time.Time) error {
+	return t.UntilBy(ctx, func(float64) time.Time { return at })
+}
+
+// UntilBy is Until for an instant that goes by the scale. It is asked for anew as that changes, under a lock of Timing.
+func (t *Timing) UntilBy(ctx context.Context, at func(scale float64) time.Time) error {
 	return t.await(ctx, func() (bool, float64) {
-		if !t.course.site(t.now()).Before(at) {
+		at, now := at(t.scale()), t.now()
+		if !t.course.site(now).Before(at) {
 			return true, 0
 		}
-		return false, t.course.base(at)
+		wake := t.course.base(at)
+		if turn := t.course[len(t.course)-1].base; turn > now { // a node that hangs has SetScale say much later that it came
+			wake = min(wake, turn)
+		}
+		return false, wake
 	})
 }
 

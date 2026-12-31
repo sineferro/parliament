@@ -1,0 +1,13 @@
+# Where the parts are, in millimetres from the lower left front corner, and what passes them in which order. Every value is
+# invented.
+apiVersion: roost/v1
+kind: Layout
+from: invented
+size: [440, 176, 800]   # 4 units high
+parts:
+  "fan{1..2}": {at: [40, 20, 40], size: [120, 120, 50], step: [220, 0, 0]}
+  "gpu{1..4}": {at: [40, 20, 150], size: [150, 130, 150], step: [200, 0, 170], grid: [2, 1, 2]}
+  cpu1: {at: [100, 20, 520], size: [100, 90, 100]}
+  psu1: {at: [280, 20, 520], size: [70, 90, 240]}
+air:
+  main: {fans: ["fan{1..2}"], past: ["gpu{1..2}", "gpu{3..4}", [cpu1, psu1]]}

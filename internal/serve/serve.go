@@ -6,6 +6,7 @@ package serve
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +27,7 @@ import (
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
@@ -63,6 +65,7 @@ type Config struct {
 	GraphQL bool // the operator API answers questions in it
 
 	Networks *fabrics.Config // those that run inside, nil for none
+	Plant    *plant.Plan     // what works out the power and the heat of the site, nil for none
 	Version  string          // of the program, for whoever asks a network
 	Tyto     string          // the version of Fleet.Tyto, for the snapshots, "" where it is not known
 }
@@ -203,9 +206,18 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		if err := s.inside(ctx, kept.networks); err != nil {
 			return err
 		}
+		if err := s.heated(kept, last != nil); err != nil {
+			return err
+		}
 		startKeeping := func() {
 			if cfg.Keep {
-				s.keeper.Keep(func(k reconcile.Kept) error { return s.tellUnkept(kept.save(k)) })
+				s.keeper.Keep(func(k reconcile.Kept) error {
+					var plant json.RawMessage
+					if s.plant != nil {
+						plant = s.plant.Keep()
+					}
+					return s.tellUnkept(kept.save(k, plant))
+				})
 			}
 		}
 		became := func() {}
@@ -261,7 +273,7 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 				Keeper: s.keeper, Timing: s.timing, Log: s.log, Site: s.snapshots,
 				Plan: cfg.Fleet.Site, Records: f.Records, BMCClocks: s.clocks, Start: s.asked, Clock: cfg.Fleet.Clock,
 				Errors:   slog.NewLogLogger(cfg.Log.Handler(), slog.LevelError).Writer(),
-				Networks: s.shown, StartNetwork: s.startNetwork, Period: s.period,
+				Networks: s.shown, StartNetwork: s.startNetwork, Period: s.period, Plant: s.plant,
 				GraphQL: cfg.GraphQL}, at.Tokens()))
 		})
 		all, err := s.dial(slices.Collect(maps.Keys(s.turns))...)
@@ -281,6 +293,9 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		}
 		if s.networks != nil {
 			s.networks.Start()
+		}
+		if s.plant != nil {
+			wg.Go(func() { s.plant.Run(ctx) }) // now that the nodes were read, or it would take the hall to be empty
 		}
 		seen := s.log.Last()
 		wg.Go(func() { s.tell(ctx, seen) })
@@ -329,6 +344,7 @@ type running struct {
 	keeper    *reconcile.Keeper
 	snapshots *snapshot.Site
 	networks  *fabrics.Networks      // nil for none
+	plant     *plant.Plant           // nil for none
 	turns     map[string]*sync.Mutex // one end or restart of an enclosure's node at a time
 
 	attachedReaders *reread.Value[map[string]string] // the tokens of the attached nodes that may only read, by enclosure
@@ -389,6 +405,26 @@ func (s *running) inside(ctx context.Context, dir string) error {
 	}
 	s.keeper.Inside(s.networks)
 	s.snapshots.Networks = s.networks
+	return nil
+}
+
+// heated has the plant go on from what was kept where the site does, and else begin at rest.
+func (s *running) heated(k *kept, goesOn bool) (err error) {
+	if s.cfg.Plant == nil {
+		return nil
+	}
+	c := plant.Config{Plan: s.cfg.Plant, Keeper: s.keeper, Time: s.timing, Log: s.log, Logger: s.cfg.Log}
+	if goesOn {
+		if c.Kept = k.last.Plant; c.Kept == nil {
+			s.cfg.Log.Info("the plant begins at rest, as the last run kept nothing of one")
+		}
+	}
+	if s.plant, err = plant.New(c); errors.Is(err, plant.ErrKept) {
+		return k.refused(snapshot.ErrKeptVersion)
+	} else if err != nil {
+		return err
+	}
+	s.snapshots.Plant = s.plant
 	return nil
 }
 

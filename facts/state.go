@@ -108,7 +108,7 @@ func (m *Model) State() State {
 	}
 	draws := m.draws()
 	for name, f := range m.site.Feeds {
-		s.Feeds[name] = FeedState{On: !m.off[name], Supply: draws[name].supply(f.Capacity)}
+		s.Feeds[name] = FeedState{On: m.on(name), Supply: draws[name].supply(f.Capacity)}
 	}
 	for name, b := range m.site.Buses {
 		from := m.givers(b)

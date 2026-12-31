@@ -3,7 +3,8 @@
 A site file states what the enclosures of a site share: where they sit, what feeds them, what cools them and how they are cabled.
 It is one YAML document of at most 4 MiB. A key that is not listed here is refused, and so is one given twice.
 [site/testdata/two-trays.yaml](../../site/testdata/two-trays.yaml) is a whole one, and
-[racks.yaml](../../examples/two-racks/racks.yaml) one with [a rack that is repeated](#repeat). The format may still change.
+[racks.yaml](../../examples/two-racks/racks.yaml) one with [a rack that is repeated](#repeat).
+[hall.yaml](../../examples/hall/hall.yaml) is one whose halls and racks are described in the roost. The format may still change.
 
 | Key | Holds |
 |---|---|
@@ -18,6 +19,7 @@ It is one YAML document of at most 4 MiB. A key that is not listed here is refus
 | `enclosures` | The nodes, by name: at most 4096 |
 | `links` | A list of the cables: at most 131072 |
 | `networks` | What cables make one network, by name: [fabrics](../guides/fabric-report.md) are worked out from them |
+| `plant` | What works out the power and the heat of the site |
 | `repeat` | A list of parts that are there several times, as the racks of a row |
 
 ## Names
@@ -35,7 +37,7 @@ backwards.
 
 | Where | A range gives |
 |---|---|
-| A name in `places`, `feeds` and `enclosures` | One of them for each number. `at`, `in`, `part`, `attach`, `bmc`, `vm` and `group` beside it pair up with it by order |
+| A name in `places`, `feeds` and `enclosures` | One of them for each number. `at`, `in`, `part`, `attach`, `bmc`, `vm` and `group` beside it pair up with it by order, and a `layout` is the same for all |
 | `a`, `b` and `path` of a link | One link for each number, the three paired up by order |
 | A name in `ports` | One port for each number, all of one width where it has one |
 | A name in `network` of a kind | One port for each number. `rail`, `plane`, `number` and `device` beside it pair up with it by order |
@@ -46,7 +48,8 @@ Texts that pair up have ranges of one length. One without a range is the same fo
 ## Positions
 
 `at` is a place, as `r1`, or a place and a unit, as `r1/12`, counted from 1. Two enclosures cannot have the same unit. Any number
-can be at a place with no unit.
+can be at a place with no unit. In a place that [the roost lays out](#places-that-the-roost-lays-out) it is a slot in place of the
+unit, as `r1/node-2`.
 
 ## `clock`
 
@@ -61,6 +64,32 @@ can be at a place with no unit.
 |---|---|---|
 | `kind` | A label, as `rack` or `hall`. No label is special | Refused |
 | `in` | The place that it is in. Places are a tree of any depth | It is at the top |
+| `layout` | The hall, or the rack, of the roost that says [what is where in it](#places-that-the-roost-lays-out) | Nothing does |
+| `at` | Where it stands in the hall that it is `in`, as `row-1/3`: a row of that hall's layout, and a number in it. The hall has the rack that stands there, so there is no `layout` beside it | Not told |
+
+### Places that the roost lays out
+
+How a rack or a hall is built is the same for many, and a roost describes it: which machine is in which units, what hangs on which
+manifold, which racks stand in which row, and what is contained. [Its guide][roost: layouts] says how. The site says only which of
+its enclosures is in which place, by one rule for all levels: `at` names a spot in the layout of the place that something is in.
+
+```yaml
+places:
+  hall: {kind: hall, layout: hall}                        # halls/hall.yaml of the roost
+  "t{1..2}": {kind: rack, in: hall, at: "row-2/{1..2}"}   # the racks that this hall has there
+  lone: {kind: rack, layout: tray-rack}                   # racks/tray-rack.yaml, in no such hall
+enclosures:
+  "t1-tray-{1..4}": {kind: tray, at: "t1/tray-{1..4}"}    # slots of that rack
+```
+
+- A place with a `layout`, or with an `at`, has slots and no units: `t1/tray-2`, and never `t1/5`. The unit is the roost's to say.
+  The inventory, the status and the API give both. Any other place has units, and needs no roost.
+- `check` without `--roost` reads such a file too, and says the slot alone, unless a loop serves a [manifold](#loops).
+- With `--roost` these are refused: a hall or a rack that the roost lacks, a spot or a slot that is not in the layout, and an
+  enclosure whose `platform` is not that of its slot.
+- A spot or a slot that nothing takes is empty. Two in one are refused.
+
+[roost: layouts]: https://github.com/sineferro/roost/blob/main/docs/guides/layouts.md
 
 ## `kinds`
 
@@ -176,7 +205,18 @@ A bus cannot feed an enclosure that it is fed by, directly or through others.
 | Key | Holds | Without it |
 |---|---|---|
 | `at` | Its position | Refused |
-| `serves` | A list of the enclosures on it. They learn of the state of the loop as their kinds' `flows` say | It serves none |
+| `serves` | A list of the enclosures on it, which learn of the state of the loop as their kinds' `flows` say, and of parts of racks: a manifold, as `t1/main`, for all enclosures on it, and the cooled rear door, as `d1/door` | It serves none |
+| `from` | A list of the enclosures that send the coolant round, as CDUs | It comes from outside the site, or from a unit in the rack of its manifold |
+| `need` | How many of them it takes | 1 |
+
+- **A manifold** is in the layout of a rack, so a file with one is read with `--roost` alone. An empty slot on it is passed over.
+  Where the layout says that a unit in the same rack feeds it, the loop has that as its `from`, and the file gives none.
+- **A door** is told by the layout too. Its loop cools the air that passes it, so no enclosure is on the loop by that.
+- A manifold or a door is on one loop. An enclosure may be on several, as a CDU that is served by the water of the building.
+- A loop cannot serve an enclosure that feeds it, directly or through others.
+- **`from` and `need` change nothing by themselves.** What a loop loses with a CDU is not worked out: its state is what
+  [acts](../guides/operator.md) say. The [stand-ins](../stand-ins.md) have a word for it. In a site with a
+  [plant](../guides/power-and-heat.md) the pumps are in what `from` names, and stand while that is out or has no AC.
 
 ## `enclosures`
 
@@ -339,6 +379,45 @@ NVLink are a network each. A cable is of the network that its two ports are of. 
 
 `shape`, `blocking`, `throughput` and `rails` are an ideal, and a network that is off it is no error: a site of it is checked,
 served and run like any other.
+
+## `plant`
+
+What works out the power and the heat of the site. Without it neither is.
+
+    plant:
+      file: plant.yaml
+      racks: {node-rack: strips, door-rack: strips}
+      doors: {door-rack: passive}
+      aisles: {hot-1: grilles}
+
+| Key | Holds | Without it |
+|---|---|---|
+| `file` | The plant file of [updraft](https://github.com/sineferro/updraft): the numbers of rooms, air handlers, loops and breakers, and its kinds. A relative path is of the site file's directory | Refused |
+| `racks` | For a rack, by its name in the roost, the kind that says how tight it is | updraft fills its numbers in, and marks them as invented |
+| `doors` | For the same, the kind of its cooled door | Refused where a rack of the site has one |
+| `aisles` | For a contained aisle, by its name in the hall, the kind of what closes it off | It has no gaps, tiles or grilles |
+
+Nothing is said twice. The site and the halls of its roost say what stands where, which side it breathes from, what feeds it,
+and what each loop serves, so a plant file with racks, devices or aisles is refused. Its names are those of the site:
+
+- **A room** has the name of a hall that has a layout. A rack in it says by `at` where it stands, or what is in
+  the rack is refused.
+- **A loop** has the name of the site's. Where that has a `from`, its pumps hang on the feeds of those enclosures, and the plant
+  file names none for them. A loop that serves nothing but what feeds other loops, as the water of the building, may be left out:
+  updraft has that water as numbers of each loop. While such a loop is lost, no water comes to those behind it. It is in the plant
+  file where chillers cool it, and the loops behind it name it there. Of an enclosure on several loops [the first circuit hangs on
+  the first by name](../guides/power-and-heat.md), and so on.
+- **A feed** has the name of the site's, or is before one of these. One that the plant file leaves out has no breaker. One may
+  be on an outlet of a PDU, whose name [is no feed of the
+  site](../guides/power-and-heat.md#pdus-transfer-switches-and-generators). Neither a feed nor a PDU has the name of an
+  enclosure. A bus of the site is none: what is drawn from it is drawn again by the enclosures that feed it.
+- **What a program caps** in `of` is a rack by its place, an enclosure in a rack as `PLACE/NAME`, and any other by its name. One
+  whose platform has `physics` needs a signal that [takes the cap](../guides/power-and-heat.md#caps), or it is refused.
+- **A kind of device** has the name of a kind of the site whose platform has no `physics`, and has parts of its own, by which
+  updraft works out those enclosures. A kind that is neither is refused, as is one that is both.
+
+Each row has a space in front and one behind. Where no contained aisle is there, that is an open one of the row's own, as
+`row-3-front`, and [1.2 m deep](../stand-ins.md#power-and-heat). The [guide](../guides/power-and-heat.md) has the rest.
 
 ## `repeat`
 

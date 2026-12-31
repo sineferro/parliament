@@ -19,7 +19,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/sineferro/libhootl/encoding/numbered"
 	"github.com/sineferro/libhootl/files/yamlfile"
+	"github.com/sineferro/roost/format/naming"
 	"github.com/sineferro/roost/platform/statekey"
 )
 
@@ -36,8 +38,9 @@ const maxNames = 1 << 20
 
 // Why a file is refused. The error says where, too, and what is wrong there.
 var (
-	ErrForm  = errors.New("not as a site file is written")
-	ErrRoost = errors.New("only the roost of the platform has what is left out")
+	ErrForm   = errors.New("not as a site file is written")
+	ErrRoost  = errors.New("only the roost of the platform has what is left out")
+	ErrLayout = errors.New("not as the roost has it laid out")
 )
 
 const (
@@ -59,6 +62,7 @@ type file struct {
 	Kinds      map[string]fileKind    `yaml:"kinds"`
 	Networks   map[string]fileNetwork `yaml:"networks"`
 	Repeat     []fileRepeat           `yaml:"repeat"`
+	Plant      *filePlant             `yaml:"plant"`
 	fileParts  `yaml:",inline"`
 }
 
@@ -78,8 +82,10 @@ type fileClock struct {
 }
 
 type filePlace struct {
-	Kind string `yaml:"kind"`
-	In   string `yaml:"in"`
+	Kind   string `yaml:"kind"`
+	In     string `yaml:"in"`
+	Layout string `yaml:"layout"`
+	At     string `yaml:"at"`
 }
 
 type fileKind struct {
@@ -275,6 +281,8 @@ type fileBus struct {
 
 type fileLoop struct {
 	At     string   `yaml:"at"`
+	From   []string `yaml:"from"`
+	Need   *int     `yaml:"need"`
 	Serves []string `yaml:"serves"`
 }
 
@@ -313,9 +321,10 @@ type fileLink struct {
 // is ErrRoost; any other error is r's.
 func Read(r io.Reader) (*Site, error) { return ReadWith(r, nil) }
 
-// ReadWith is Read for a file that may leave what a platform says to its roost. platforms gets the site with its kinds and
-// enclosures: buses have no sources yet, and there are no loops and links. It puts what
-// is left out into the kinds, where a port has a width of 0 until then, and refuses what a platform cannot have.
+// ReadWith is Read for a file that may leave what a platform says to its roost. platforms gets the site with its places, kinds
+// and enclosures: buses have no sources yet, and there are no loops and links. It puts what is left out into the kinds, where a
+// port has a width of 0 until then, and refuses what a platform cannot have. It gives the site its Halls and Racks too, but for
+// a place at a spot that its hall does not have, which is refused here.
 func ReadWith(r io.Reader, platforms func(*Site) error) (*Site, error) {
 	var f file
 	if err := yamlfile.Read(r, maxBytes, yamlfile.Head{Version: apiVersion, Kind: siteKind}, ErrForm, &f); err != nil {
@@ -354,13 +363,13 @@ func (f *file) site(platforms func(*Site) error) (*Site, error) {
 		},
 		from:     from,
 		sections: map[string]string{},
-		powered:  map[string]string{},
+		wheres:   map[string]string{},
 		left:     maxNames,
 	}
 	// Buses and enclosures name each other, so the buses' sources are read last.
 	complete := func(*file) error { return b.complete(platforms) }
-	steps := []func(*file) error{b.places, b.networks, b.kinds, b.feeds, b.buses, b.enclosures, complete, b.feedsOf, b.busSources,
-		b.loops, b.links}
+	steps := []func(*file) error{b.places, b.networks, b.kinds, b.feeds, b.buses, b.enclosures, complete, b.spots, b.feedsOf,
+		b.busSources, b.loops, b.links, b.plant}
 	for _, step := range steps {
 		if err := step(f); err != nil {
 			return nil, err
@@ -373,7 +382,7 @@ type builder struct {
 	Site
 	from     map[string]string // where in the file each part of a repeat is, by where it would be written out
 	sections map[string]string // the section that has each name
-	powered  map[string]string // where in the file each enclosure and bus is
+	wheres   map[string]string // where in the file each part with a name is
 	left     int               // of maxNames
 }
 
@@ -389,35 +398,47 @@ func (b *builder) names(where string, n int) error {
 func (b *builder) where(at string) string { return cmp.Or(b.from[at], at) }
 
 func (b *builder) places(f *file) error {
-	in, wheres := map[string][]string{}, map[string]string{}
+	in := map[string][]string{}
 	for key, row := range sorted(f.Places) {
 		where := b.where("places." + key)
-		cols, err := b.align(where, key, row.In)
+		texts := []string{key, row.In}
+		if row.At != "" {
+			texts = append(texts, row.At)
+		}
+		cols, err := b.align(where, texts...)
 		if err != nil {
 			return err
 		}
 		if err := checkName(where+".kind", row.Kind); err != nil {
 			return err
 		}
+		if row.Layout != "" && !naming.Valid(row.Layout) {
+			return broken(where+".layout", ErrForm, "%q is no name of a layout", row.Layout)
+		}
 		for i, name := range cols[0] {
 			if err := b.take(where, name, "places"); err != nil {
 				return err
 			}
-			b.Places[name] = Place{Kind: row.Kind, In: cols[1][i]}
-			if parent := cols[1][i]; parent != "" {
-				in[name], wheres[name] = []string{parent}, where+".in"
+			p := Place{Kind: row.Kind, In: cols[1][i], Layout: row.Layout}
+			if row.At != "" {
+				if p.Row, p.Number, err = stand(where, cols[2][i]); err != nil {
+					return err
+				}
+			}
+			if b.Places[name] = p; p.In != "" {
+				in[name] = []string{p.In}
 			}
 		}
 	}
 	for name, parents := range sorted(in) {
-		if err := b.known(wheres[name], parents[0], "places"); err != nil {
+		if err := b.known(b.wheres[name]+".in", parents[0], "places"); err != nil {
 			return err
 		}
 	}
 	if c := circle(in); c != nil {
-		return broken(wheres[c[0]], ErrForm, "a circle: %s", strings.Join(c, " in "))
+		return broken(b.wheres[c[0]]+".in", ErrForm, "a circle: %s", strings.Join(c, " in "))
 	}
-	return nil
+	return b.laidOut()
 }
 
 func (b *builder) kinds(f *file) error {
@@ -581,7 +602,7 @@ func (b *builder) buses(f *file) error {
 		if err := b.take(where, name, "buses"); err != nil {
 			return err
 		}
-		b.Buses[name], b.powered[name] = Bus{At: at, Capacity: row.Capacity}, where
+		b.Buses[name] = Bus{At: at, Capacity: row.Capacity}
 	}
 	return nil
 }
@@ -646,7 +667,7 @@ func (b *builder) enclosures(f *file) error {
 			if other, ok := units[at]; ok {
 				return broken(where+".at", ErrForm, "%s has %s", other, cols[1][i])
 			}
-			if at.Unit != 0 {
+			if at.Unit != 0 || at.Slot != "" {
 				units[at] = name
 			}
 			attach := cols[2][i]
@@ -681,7 +702,6 @@ func (b *builder) enclosures(f *file) error {
 				}
 				settings[file] = name
 			}
-			b.powered[name] = where
 			b.Enclosures[name] = Enclosure{Kind: row.Kind, In: cols[7][i], Part: cols[8][i], At: at, From: slices.Clone(from),
 				Need: need, By: maps.Clone(by), Attach: attach, BMC: bmc, VM: vm, Level: told(row.Level), Group: cols[4][i]}
 		}
@@ -726,7 +746,7 @@ func (b *builder) sources(where string, row fileSource) (from []string, by map[s
 func (b *builder) feedsOf(*file) error {
 	for name, e := range sorted(b.Enclosures) {
 		kind := b.Kinds[e.Kind]
-		has, where := kind.External(), b.powered[name]+".feeds.from"
+		has, where := kind.External(), b.wheres[name]+".feeds.from"
 		if e.By == nil && len(has) > 1 && len(e.From) > 1 {
 			as := make([]string, len(has))
 			for i, feed := range has {
@@ -812,26 +832,7 @@ func (b *builder) busSources(f *file) error {
 		b.Buses[name], sources[name] = bus, from
 	}
 	if c := circle(sources); c != nil {
-		return broken(b.powered[c[0]], ErrForm, "a circle: %s", strings.Join(c, " from "))
-	}
-	return nil
-}
-
-func (b *builder) loops(f *file) error {
-	for name, row := range sorted(f.Loops) {
-		where := b.where("loops." + name)
-		at, err := b.position(where, row.At)
-		if err != nil {
-			return err
-		}
-		if err := b.take(where, name, "loops"); err != nil {
-			return err
-		}
-		serves, err := b.list(where+".serves", row.Serves, b.oneOf("enclosures"))
-		if err != nil {
-			return err
-		}
-		b.Loops[name] = Loop{At: at, Serves: serves}
+		return broken(b.wheres[c[0]], ErrForm, "a circle: %s", strings.Join(c, " from "))
 	}
 	return nil
 }
@@ -894,18 +895,25 @@ func (b *builder) end(where, text string) (End, error) {
 
 func (b *builder) position(where, text string) (Position, error) {
 	where += ".at"
-	place, unit, ok := strings.Cut(text, "/")
+	place, spot, ok := strings.Cut(text, "/")
 	if err := b.known(where, place, "places"); err != nil {
 		return Position{}, err
 	}
 	if !ok {
 		return Position{Place: place}, nil
 	}
-	n, ok := number(unit)
-	if !ok || n == 0 {
-		return Position{}, broken(where, ErrForm, "%q is not a unit", unit)
+	n, isNumber := number(spot)
+	switch {
+	case !b.Places[place].laidOut():
+		if !isNumber || n == 0 {
+			return Position{}, broken(where, ErrForm, "%q is not a unit, and %s has no layout with slots", spot, place)
+		}
+		return Position{Place: place, Unit: n}, nil
+	case !naming.Valid(spot) || spot[0] >= '0' && spot[0] <= '9':
+		return Position{}, broken(where, ErrForm, "%q is no name of a slot, and %s has a layout with units of its own", spot,
+			place)
 	}
-	return Position{Place: place, Unit: n}, nil
+	return Position{Place: place, Slot: spot}, nil
 }
 
 // take gives a name to a section. One name is never two things, as acts and events give a name alone.
@@ -916,7 +924,7 @@ func (b *builder) take(where, name, section string) error {
 	if has, ok := b.sections[name]; ok {
 		return broken(where, ErrForm, "%q is in %s already", name, has)
 	}
-	b.sections[name] = section
+	b.sections[name], b.wheres[name] = section, where
 	return nil
 }
 
@@ -1035,7 +1043,7 @@ func (b *builder) align(where string, texts ...string) ([][]string, error) {
 func alignTexts(where string, texts ...string) ([][]string, error) {
 	cols, n := make([][]string, len(texts)), 0
 	for i, text := range texts {
-		if !strings.ContainsAny(text, "{}") {
+		if !numbered.Ranged(text) {
 			continue
 		}
 		col, err := Expand(text, MaxLinks)
@@ -1061,28 +1069,12 @@ func alignTexts(where string, texts ...string) ([][]string, error) {
 
 // Expand is the names that a text with one range stands for, in its order and at most most of them.
 func Expand(text string, most int) ([]string, error) {
-	before, rest, _ := strings.Cut(text, "{")
-	body, after, ok := strings.Cut(rest, "}")
-	if !ok || strings.ContainsAny(before+body+after, "{}") {
-		return nil, fmt.Errorf("%q does not hold one range", text)
+	names, err := numbered.Expand(text, most)
+	if errors.Is(err, numbered.ErrMany) {
+		return nil, fmt.Errorf("%q is more than %d", text, most)
 	}
-	var names []string
-	for part := range strings.SplitSeq(body, ",") {
-		first, last, ok := strings.Cut(part, "..")
-		if !ok {
-			last = first
-		}
-		lo, okLo := number(first)
-		hi, okHi := number(last)
-		if !okLo || !okHi || lo > hi {
-			return nil, fmt.Errorf("%q in %q is neither a number nor a range as 1..18", part, text)
-		}
-		if hi-lo >= most-len(names) {
-			return nil, fmt.Errorf("%q is more than %d", text, most)
-		}
-		for n := lo; n <= hi; n++ {
-			names = append(names, before+strconv.Itoa(n)+after)
-		}
+	if err != nil {
+		return nil, fmt.Errorf("%q %w", text, err)
 	}
 	return names, nil
 }

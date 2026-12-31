@@ -1,0 +1,50 @@
+# The BMC of a cdu, as Redfish shows it while the host is on. Every value is invented.
+apiVersion: roost/v1
+kind: Machine
+family: dmtf
+platform: cdu
+styles:
+  bmc:
+    etag: {digits: 20, quoted: true}
+    contentType: application/json
+    headers:
+      - [Content-Type, "${type}"]
+      - [Content-Length, "${length}"]
+      - [ETag, "${etag}"]
+      - [Allow, "${allow}"]
+      - [Date, "${date}"]
+resources:
+  - path: /redfish/v1
+    style: bmc
+    allow: GET
+    build: ServiceRoot
+    version: v1_22_0
+    body:
+      Id: RootService
+      Name: Root Service
+      Systems: {"@odata.id": /redfish/v1/Systems}
+      Links: {Sessions: {"@odata.id": /redfish/v1/SessionService/Sessions}}
+  - path: /redfish/v1/SessionService/Sessions
+    style: bmc
+    allow: GET, POST
+    collection: {type: SessionCollection, name: Sessions}
+  - path: /redfish/v1/Systems
+    style: bmc
+    allow: GET
+    collection: {type: ComputerSystemCollection, name: Systems, members: [/redfish/v1/Systems/1]}
+  - path: /redfish/v1/Systems/1
+    style: bmc
+    allow: GET
+    build: ComputerSystem
+    version: v1_29_0
+    body:
+      Name: System
+      Manufacturer: Example Maker
+      Model: Example CDU
+      SerialNumber: EXAMPLE-CDU-0001
+      PowerState: "On"
+      Status: {State: Enabled, Health: OK}
+      Actions:
+        "#ComputerSystem.Reset":
+          target: /redfish/v1/Systems/1/Actions/ComputerSystem.Reset
+          ResetType@Redfish.AllowableValues: ["On", ForceOff]

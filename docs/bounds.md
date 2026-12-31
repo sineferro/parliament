@@ -23,6 +23,7 @@ its line here. Times are of the real clock, whatever the scale of the site, but 
 | The level of a switch, the rails, the planes and the number of a port in a network | 16, 64, 8 and 254 | `site.maxLevel`, `site.maxRails`, `site.MaxPlanes`, `site.maxNumber` | |
 | A scenario | 1 MiB, 1000 steps, ranges of 4096 | `scenario.MaxBytes`, `scenario.MaxSteps`, `scenario.MaxRange` | |
 | A file of networks | 1 MiB | `fabrics.maxFile` | |
+| A plant file | 4 MiB | that of updraft's `plant` | |
 | A lab file | 1 MiB | `lab.maxBytes` | |
 | The machines of a lab, the ports of each and its slots | 999, 10 and 8 | `lab.maxMachines`, `lab.maxPorts`, `lab.maxSlots` | |
 | The virtual functions of a slot, and all functions of a machine that has any | 127 and 128 | `lab.maxVirtual`, `lab.maxOfAll` | |
@@ -57,6 +58,7 @@ their limits. These files of the user's are read whole and have no limit: the ce
 | A request by which the site reads a node or puts it right | 1.67 s | `reconcile.DefaultPace`, `reconcile.minTries` | No answer |
 | A request for a snapshot or a restore | 5 s | `snapshot.patience` | `no-answer` |
 | How long a node has for its part of a restore before its clock is moved on by a minute | 1 s, and 4 s after that | `snapshot.nudgeWait`, `snapshot.patience` | It is moved again |
+| How often the nodes take a snapshot for none to be late, and how much earlier they are told of the second, which doubles with each after that | 4, and 250 ms | `snapshot.takes`, `snapshot.moreLead` | `no-snapshot`, with `late` |
 | How often a node is given its part of one restore | 3 | `snapshot.gives` | `moved` |
 | The links that one request sets | 256, and 16 KiB | `nodeapi.MaxLinks`, `nodeapi.MaxLinksBody` | More requests |
 | The changes of a node that are read without a pause | 4 pages of at most 4096 | `reconcile.mostPages`, `nodeapi.MaxChanges` | A `gap`: its machine is read whole, at each read until its changes come to an end |
@@ -126,6 +128,15 @@ width, loss and delay, count as some 6 MB. The size of an answer is for one that
 | The scales that a site had, and the readings of a node's clock | 1024 | `timing.maxHistory` | The oldest go |
 | The instants for which a node was last given acts | 100 | `timing.keptAsked` | The oldest go |
 
+## The plant
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| A step of the plant, in site time | 1 s, or 100 ms of the real clock if that is more | `plant.stepTime` | |
+| How late a step may come | 3 steps | `plant.lateSteps` | `plant-late`, until it is no longer so |
+| What one step makes up for | 60 steps | `plant.mostSteps` | The rest is left out |
+| The watts and the l/min that a machine says | 1 GW, and 60 000 at 1 kPa | `plant.mostWatts`, `plant.mostFlow` | It counts as this much |
+
 ## Networks inside
 
 | What | Limit | Constant | Past it |
@@ -172,4 +183,4 @@ again.
 | Until the instant of several acts | 500 ms, and four times that whenever parliament does not take them in time | `scenario.sendAhead` | A later one is tried |
 | Two looks at something that is waited for | 250 ms | `scenario.pollEvery` | |
 
-[tyto: bounds]: https://github.com/sineferro/tyto/blob/v0.16.2/docs/bounds.md#the-operator-api
+[tyto: bounds]: https://github.com/sineferro/tyto/blob/v0.17.0/docs/bounds.md#the-operator-api

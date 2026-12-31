@@ -1,0 +1,13 @@
+# Liquid-cooled servers on a manifold that is fed from outside of the rack. Every value is invented.
+apiVersion: roost/v1
+kind: Rack
+from: invented
+size: [600, 1200, 1100]
+units: 24
+foot: 90                # from the floor to unit 1
+inset: 100              # from the rack's front to that of a machine
+slots:
+  "tray-{1..4}": {platform: tray, unit: 4}
+  leaf: {platform: leaf, unit: 24, faces: rear}
+manifolds:
+  main: {serves: ["tray-{1..4}"]}

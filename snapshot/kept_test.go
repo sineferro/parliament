@@ -5,6 +5,7 @@ package snapshot
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,12 +23,14 @@ import (
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/site"
 )
 
 func aKept() reconcile.Kept {
 	half := 0.5
 	return reconcile.Kept{
-		Facts: facts.Saved{Acts: []facts.Act{cable(true), {Link: &facts.LinkAct{Link: "a/nv0", Loss: &half}}},
+		Facts: facts.Saved{Asked: map[string]int{"feed/whip": 1},
+			Acts:  []facts.Act{cable(true), {Link: &facts.LinkAct{Link: "a/nv0", Loss: &half}}},
 			Plugs: []facts.Plug{{Link: "a/nv0", In: "b/nv1", Moves: 1}}, Gone: map[string]facts.Reading{"s": {}, "t": nil}},
 		Waiting: []reconcile.Waiting{{ID: 3, At: time.Date(2030, 1, 1, 0, 0, 0, 5, time.UTC), Act: bus(true)}},
 		Runs:    map[string]string{"a": "seed", "away": "seed"}, NewRuns: []string{"a", "away"},
@@ -97,13 +100,64 @@ func TestKeptFile(t *testing.T) {
 			if !errors.Is(err, c.err) {
 				t.Fatalf("it gives %v, want %v", err, c.err)
 			}
-			if c.of == other && err == nil && (len(k.Facts.Gone) > 0 || len(k.Runs) != 1 || k.Runs["a"] != "seed" ||
+			if c.of == other && err == nil && (len(k.Facts.Gone)+len(k.Facts.Asked) > 0 || len(k.Runs) != 1 ||
+				k.Runs["a"] != "seed" ||
 				!slices.Equal(k.NewRuns, []string{"a"}) || len(k.Failed) != 1 || k.Failed["a"] == nil || len(k.Counted) != 1 ||
 				k.Counted["a"] == nil ||
 				!reflect.DeepEqual(k.Doubts, c.kept.Doubts)) {
 				t.Errorf("of the other site it gives %+v", k)
 			}
 		})
+	}
+}
+
+// What only followed from the plant keeps no changed site from going on, and goes on where the site still has it. A site without
+// a plant has nothing that would ever undo it.
+func TestWhatFollowedFromThePlant(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kept")
+	k := aKept()
+	k.Facts.Plugs, k.Waiting, k.Facts.Outdated = nil, nil, []string{"a", "away"}
+	dark := func(name string) facts.Act { return facts.Act{Feed: &facts.FeedAct{Feed: name}, Plant: true} }
+	lost := facts.Act{Loop: &facts.LoopAct{Loop: "cool", State: facts.LoopLost}, Plant: true}
+	k.Facts.Acts = []facts.Act{dark("whip"), dark("gone"), lost}
+	other := ours
+	other.Site = "z"
+	planted, plant := demo(), json.RawMessage(`{"a":1}`)
+	planted.Plant = &site.Plant{}
+	for _, c := range []struct {
+		name string
+		s    *site.Site
+		want []facts.Act
+	}{{"with a plant", planted, []facts.Act{dark("whip"), lost}}, {"without", demo(), nil}} {
+		if err := WriteKept(path, Kept{Of: ours, Plant: plant, Kept: k}); err != nil {
+			t.Fatal(err)
+		}
+		read, err := ReadKept(path)
+		if err != nil || string(read.Plant) != string(plant) {
+			t.Fatalf("it reads as %s, %v", read.Plant, err)
+		}
+		is, err := read.For(other, c.s)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := is.Facts.Acts; len(got) != len(c.want) || len(got) > 0 && !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s it goes on with %+v", c.name, got)
+		}
+		if _, err := facts.New(c.s).Restore(is.Facts, nil); err != nil {
+			t.Errorf("%s the site does not take it: %v", c.name, err)
+		}
+	}
+	k.Facts.Acts = []facts.Act{lost}
+	if err := WriteKept(path, Kept{Of: ours, Kept: k}); err != nil {
+		t.Fatal(err)
+	}
+	read, err := ReadKept(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read.Facts.Outdated = nil
+	if is, err := read.For(ours, demo()); err != nil || len(is.Facts.Acts) > 0 {
+		t.Errorf("the same site whose plant is gone goes on with %+v, %v", is, err)
 	}
 }
 

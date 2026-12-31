@@ -11,8 +11,8 @@ import (
 	"github.com/sineferro/parliament/events"
 )
 
-// aside is what a node should hold that is no shared fact, and so has no instant: its share, and the cards that sit in it. It is
-// told by the node's own goroutine as readings come.
+// aside is what a node should hold that is no shared fact, and so has no instant: its share, what the site's plant
+// gives it, and the cards that sit in it. It is told by the node's own goroutine as readings come.
 type aside struct {
 	order
 	held bool // the node holds it, or what is near enough
@@ -24,12 +24,15 @@ func (k *Keeper) asides(n *node) []aside {
 	if t, held := k.shareTarget(n); t.key != "" {
 		all = append(all, aside{t, held})
 	}
+	for _, in := range k.inputs[n.enclosure] {
+		all = append(all, n.inputAside(in, inputDigits))
+	}
 	return all
 }
 
 // stands says whether an order is still what its key should hold. How a node took an aside stands for the next.
 func (k *Keeper) stands(enclosure string, o order) bool {
-	return k.wants[enclosure][o.key] == o.target || o.key == k.shareKey(enclosure) ||
+	return k.wants[enclosure][o.key] == o.target || k.takesInput(enclosure, o.key) ||
 		slices.ContainsFunc(k.cards[enclosure], func(c occupant) bool {
 			part, _, _ := statekey.Key(o.key).Identity()
 			return c.part == part

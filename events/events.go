@@ -65,6 +65,11 @@ const (
 	NetworkTrouble = "network-trouble"
 	NetworkFault   = "network-fault"
 	NetworkRefused = "network-refused"
+
+	Plant       = "plant"
+	PlantAct    = "plant-act"
+	PlantLate   = "plant-late"
+	PlantStands = "plant-stands"
 )
 
 // Kinds is every kind of an Event, and what it says to a reader of the operator API.
@@ -102,5 +107,12 @@ var Kinds = map[string]string{
 		"network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.",
 	NetworkRefused: "A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that " +
 		"of `network-fault`, and the value why.",
-	Accepted: "An operator took the site as it is. The value is the doubts that this ended.",
+	Plant: "Something happened in the site's plant, as updraft works it out. The key says what, as `breaker/opened`, and the " +
+		"value what it is of.",
+	PlantAct: "Somebody did something to the plant. The key is what, as `airHandler/off`, and the value what it was done to " +
+		"and the number that it took.",
+	PlantLate: "The plant is worked out late, so its machines are told late of what comes to them. The value is how much time " +
+		"had passed since its last step, or `off` once it is on time again.",
+	PlantStands: "The plant could not be worked out, and stands still until it can. `error` has why for people.",
+	Accepted:    "An operator took the site as it is. The value is the doubts that this ended.",
 }

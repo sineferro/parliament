@@ -214,7 +214,25 @@ func TestReadersOfRealNodes(t *testing.T) {
 	if len(may) == 0 || !slices.Contains(not, "schedule") {
 		t.Fatalf("a reader may read %q, and not %q", may, not)
 	}
-	for _, path := range []string{"openapi.json", "status", "site", "clock", "controller/clocks", "enclosures", "changes"} {
+	// Alarms by what may be told, and by a password. A node of its own token tells them too.
+	for name, when := range map[string]string{"on": `{"key": "host.power", "is": "on"}`,
+		"by-a-password": `{"key": "host.staged.AdminPassword", "is": "\"` + password + `\""}`} {
+		var got outcomes
+		o.call("POST", "/v0/operator/alarms-set", `{"enclosures": ["s-1", "x-1"], "body": {"name": "`+name+`", "when": `+when+
+			`, "health": {"of": "host", "is": "warning"}}}`, &got)
+		if !got.Enclosures["s-1"].Done || !got.Enclosures["x-1"].Done {
+			t.Fatalf("alarms-set of %s gives %+v", name, got)
+		}
+	}
+	for token, tells := range map[string]bool{o.token: true, reader: false} {
+		code, got := o.told(token, "GET", "/v0/alarms", "")
+		if code != 200 || !strings.Contains(got, `"unread":[]`) || strings.Count(got, `"name":"on"`) != 2 ||
+			strings.Contains(got, password) != tells {
+			t.Errorf("the alarms are %d %s, and with the password should be %v", code, got, tells)
+		}
+	}
+	for _, path := range []string{"openapi.json", "status", "site", "clock", "controller/clocks", "alarms", "enclosures",
+		"changes"} {
 		quiet("GET", "/v0/"+path, "", 200)
 	}
 	quiet("GET", "/v0/schedule", "", 403)
@@ -298,8 +316,9 @@ func TestReadersOfRealNodes(t *testing.T) {
 	o.call("POST", "/v0/operator/machine-reset-button", `{"enclosures": ["s-1"], "body": {"computer": "host"}}`, nil)
 	o.until(event{Kind: "change", Enclosure: "s-1", Key: "host.staged.AdminPassword", Source: source{1}}) // it is a setting then
 	asTheNodes()
-	if len(withheld) != 3 {
-		t.Errorf("the nodes withheld something of %d classes of keys, want a setting, a staged one and an image", len(withheld))
+	if len(withheld) != 5 {
+		t.Errorf("the nodes withheld something of %d classes of keys, want a setting, a staged one, an image and two of alarms",
+			len(withheld))
 	}
 
 	beside("readers", other+"\n")

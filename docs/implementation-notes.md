@@ -51,6 +51,9 @@ the older of the two would win. `queue` has those that wait, and each change of 
 **Trap.** Whoever waits for the gate has to let go when its context ends, or a client that went away holds back all others.
 `Keeper.await` does.
 
+**The plant** goes by the site's time and may wait for no node, so `Keeper.ActIf` changes the facts at once and leaves the telling
+to `Run`. While the gate is shut or an act is due it is refused, and the plant's next step has the same again.
+
 ## Links in one request
 
 **Guarantee.** All links of a node that one act changes go in one request, and change at one instant. A node takes the request
@@ -84,10 +87,20 @@ saves before it tells a node of an act, and before the act is answered.
 **Trap.** Saving after the nodes were told is faster, and loses an act that a node has done. So the time that a save takes is in
 the lead, twice, as one may be under way already. The first save that is much slower than those before it still makes an act late.
 
+**The plant** is beside the facts in the same file, so both are of one save. It changes with each step, and is written with an
+act on it, with an event of its own, and with whatever else is saved. Its state goes by the places of things in lists that updraft
+makes, so the names of these are with it. `TestTheNamesOfAState` holds their order to updraft's.
+
 ## Snapshots and restores
 
 **Guarantee.** The snapshots of all nodes, and of the networks inside, are of one instant, and between the acts that were asked
 for before and after it.
+
+**How.** Each node has the act in its schedule before the instant, and one that did it more than `timing.grace` after that was
+`late`. Its part is then of another instant, so all of them are thrown away and taken anew, up to `snapshot.takes` times.
+
+**Trap.** More of the same lead helps a machine that was busy for a moment, and never a node that takes longer to reach than the
+lead of an act allows. So each further snapshot is told of earlier. An act does not get that: it would hold up all others.
 
 **Trap.** A restore stands the site still. A node restores once the requests that it has under way are over, and one that it
 answers after a delay is never over while its clock stands. So the clock of a node that does not get on is moved by a minute,

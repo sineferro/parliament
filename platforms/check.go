@@ -12,6 +12,8 @@ import (
 
 	"github.com/sineferro/roost/platform"
 	"github.com/sineferro/roost/platform/answerer"
+	"github.com/sineferro/roost/platform/physics"
+	"github.com/sineferro/roost/platform/signal"
 	"github.com/sineferro/roost/platform/statekey"
 
 	"github.com/sineferro/parliament/site"
@@ -62,6 +64,57 @@ func (c *check) kind(k *site.Kind) {
 	}
 	c.components("leaks", k.Leaks)
 	c.components("flows", k.Flows)
+}
+
+// capOf is how a machine takes a cap: by the one input that is the cap of parts which tell their watts, as it is, by a signal of
+// its value, or as one of those that a part draws the least of. A cap that a sum or a limit alone gives may let more through.
+func capOf(hw *platform.Hardware, is *physics.Device) *site.Cap {
+	if is == nil {
+		return nil
+	}
+	defs := map[string]string{}
+	for id, s := range hw.Signals {
+		defs[id] = s.From
+	}
+	g, err := signal.Parse(defs)
+	if err != nil {
+		return nil // no platform that was read has such signals
+	}
+	signals := map[string]*signal.Expr{}
+	for _, s := range g.Signals {
+		signals[s.ID] = s.Expr
+	}
+	var by site.Cap
+	for _, p := range is.Parts {
+		for _, input := range holding(hw, signals, &signal.Expr{Ref: p.Cap}) {
+			if by.Signal != "" && by.Signal != input || p.Tells[physics.Power] == "" {
+				return nil
+			}
+			by.Signal, by.Parts = input, append(by.Parts, statekey.Quantity(p.Tells[physics.Power]).String())
+		}
+	}
+	if by.Signal == "" {
+		return nil
+	}
+	return &by
+}
+
+// holding is the inputs that e is never more than, each once.
+func holding(hw *platform.Hardware, signals map[string]*signal.Expr, e *signal.Expr) []string {
+	switch {
+	case e == nil || e.Fn != "" && e.Fn != signal.Least:
+		return nil
+	case e.Fn == "" && hw.Signals[e.Ref].Input:
+		return []string{e.Ref}
+	case e.Fn == "":
+		return holding(hw, signals, signals[e.Ref])
+	}
+	var inputs []string
+	for _, a := range e.Args {
+		inputs = append(inputs, holding(hw, signals, a)...)
+	}
+	slices.Sort(inputs)
+	return slices.Compact(inputs)
 }
 
 // bmcOf is the component that is the BMC, "" where the hardware has none as a part. The rule is tyto's: that of its name, else

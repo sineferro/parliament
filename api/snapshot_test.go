@@ -4,7 +4,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -92,13 +91,9 @@ func TestSnapshotAndRestore(t *testing.T) {
 	}
 }
 
-// taken is a snapshot of the site, asked for once more where a busy machine was late.
 func (r *rig) taken() *snapshot.Snapshot {
 	r.Helper()
 	snap, err := r.cfg.Site.Take(r.ctx)
-	if of, is := errors.AsType[*snapshot.Error](err); is && of.Reason == snapshot.NoSnapshot {
-		snap, err = r.cfg.Site.Take(r.ctx)
-	}
 	if err != nil {
 		r.Fatal(err)
 	}

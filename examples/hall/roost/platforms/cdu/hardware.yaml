@@ -1,0 +1,26 @@
+# A unit that sends coolant round and gives its heat to the water of the building. Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: example-cdu
+computers:
+  host: {}
+components:
+  pump1: {kind: pump}
+  pump2: {kind: pump}
+  exchanger: {kind: exchanger}
+  flow: {kind: flow-sensor}
+  chassis: {kind: chassis}
+power:
+  sources: {feed: {external: true}}
+  graph: {feed: [pump1, pump2]}
+signals:
+  chassis.power: {from: "on(host.power, 600, 40)"}
+wiring:
+  bmc: {sensors: ["chassis.*"], power: host, boot: 10s}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: power-on, standby: propagate, host-reset: propagate, dc-cycle: propagate,
+      ac-cycle: propagate}
+hosts:
+  host: {complete: OSRunning}

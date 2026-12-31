@@ -15,6 +15,8 @@ type Saved struct {
 	Plugs []Plug `json:"plugs,omitempty"`
 	// Outdated is the enclosures of which nothing was read since their AC fell.
 	Outdated []string `json:"outdated,omitempty"`
+	// Asked is how often somebody said how a feed or a loop is to be, by its key.
+	Asked map[string]int `json:"asked,omitempty"`
 }
 
 // Plug is the port that the plug of a link's B end is in or on its way to, and the moves of it that have not ended.
@@ -28,9 +30,9 @@ type Plug struct {
 func (m *Model) Save() Saved {
 	s := Saved{Acts: []Act{}, Gone: map[string]Reading{}}
 	add := func(a Act) { s.Acts = append(s.Acts, a) }
-	for _, name := range sorted(m.off) {
-		if m.off[name] {
-			add(Act{Feed: &FeedAct{Feed: name}})
+	for _, name := range sorted(m.site.Feeds) {
+		if !m.on(name) {
+			add(Act{Feed: &FeedAct{Feed: name}, Plant: !m.off[name]})
 		}
 	}
 	for _, name := range sorted(m.broken) {
@@ -38,11 +40,12 @@ func (m *Model) Save() Saved {
 			add(Act{Bus: &BusAct{Bus: name, Broken: true}})
 		}
 	}
-	for _, name := range sorted(m.loops) {
-		if m.loop(name) != LoopOK {
-			add(Act{Loop: &LoopAct{Loop: name, State: m.loop(name)}})
+	for _, name := range sorted(m.site.Loops) {
+		if state := m.loop(name); state != LoopOK {
+			add(Act{Loop: &LoopAct{Loop: name, State: state}, Plant: m.wanted(name) == LoopOK})
 		}
 	}
+	s.Asked = maps.Clone(m.asked)
 	for _, name := range sorted(m.paths) {
 		if m.paths[name] {
 			add(Act{Path: &PathAct{Path: name, Out: true}})
@@ -109,6 +112,8 @@ func (m *Model) Restore(s Saved, readings map[string]Reading) ([]Change, error) 
 			next.outdated[name] = true
 		}
 	}
+	next.asked = map[string]int{}
+	maps.Copy(next.asked, s.Asked)
 	next.facts, next.lies, next.touched = m.facts, m.lies, m.touched
 	next.ac = nil // what is off in s was so when it was saved, and does not fall now
 	changes := next.settle()

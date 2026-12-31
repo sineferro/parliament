@@ -15,6 +15,19 @@ to be come from one library, so a network's file gets the same report from `flig
 **Parliament and flightpath by itself have one operator API.** Both hold cables, power and faults and let somebody drive them.
 With the same names, bodies and words a driver works with both. [The contract](reference/contract.md) has where they differ.
 
+**Where a machine is in its rack is the roost's to say, and which machine it is the site's.** Racks of one build are many, and
+the roost has one description of them. So a site file names a slot, and not a unit that it would repeat: a number written in two
+places is wrong in one of them some day. The price is that such a file needs its roost to say the unit. A site whose racks nobody
+has described writes units, and needs none. By the same line the manifold in a rack, and a unit there that feeds it, are the
+roost's, and what goes between racks is the site's.
+
+**A loop that loses what feeds it stays as it was, unless the site has a plant.** How long coolant goes on, and what gets warm
+first, is physics, and parliament has none. The site says what hangs on what, so that a program that knows can work it out. With
+a plant file that is updraft, which parliament steps as it steps flightpath. Without one a driver says what is lost.
+
+**A machine without physics needs numbers in the plant file.** A guess at its watts would look like a reading, and leaving it out
+would make a feed that carries too little. So the kind has numbers, or the site is refused.
+
 **Which source is on which feed of a machine is written, never guessed.** A list of two sources says how many of them it takes,
 and not which power supply is on which. For a machine with several feeds such a list is refused with the map to write, as either
 guess would make a wrong machine that looks right. One source is no guess: it feeds all of them.

@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package serve
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sineferro/libhootl/testing/await"
+	"github.com/sineferro/libhootl/testing/isolate"
+	"github.com/sineferro/roost/platform/physics"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
+
+	"github.com/sineferro/parliament/plant"
+	"github.com/sineferro/parliament/platforms"
+	"github.com/sineferro/parliament/site"
+)
+
+// heatedHall is the hall with nodes, whose trays say what they do. The channel has a word for each time that the plant tells the
+// first tray something.
+func heatedHall(t *testing.T) (Config, <-chan string) {
+	t.Helper()
+	const hall = "../../examples/hall/"
+	f, err := os.Open(hall + "hall.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	s, err := site.ReadWith(f, platforms.Of(hall+"roost"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := attaching(t, serveNode(t, fake.Config{}))
+	text, err := os.ReadFile(hall + "plant.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Plant.File = filepath.Join(isolate.SocketDir(t), "plant.yaml")
+	text = bytes.Replace(text, []byte("\n    tray:"), []byte("\n    other:"), 1)
+	if err := os.WriteFile(s.Plant.File, text, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := s.Kinds["tray"]
+	k.Physics = &physics.Device{Feeds: []physics.Feed{{}}, Tells: map[string]string{physics.Exhaust: "out"},
+		Coolant: []physics.Coolant{{Inlet: "cold", Flow: "cold.flow",
+			Stream: physics.Stream{Tells: map[string]string{physics.Heat: "heat", physics.Passes: "passes"}}}}}
+	s.Kinds["tray"] = k
+	told := make(chan string, 1000)
+	tokens := map[string]string{}
+	var lines strings.Builder
+	for name, e := range s.Enclosures {
+		n := serveNode(t, fake.Config{Inputs: []string{"cold", "cold.flow"}})
+		if e.Attach = n.address; e.Kind == "tray" {
+			for key, v := range map[string]string{"q:chassis.power": "5000", "q:out": "500", "q:heat": "4500",
+				"q:passes": "0.6"} {
+				n.Set(key, nodeapi.Value{Text: v})
+			}
+		}
+		if name == "t1-tray-1" {
+			n.asked = func(path string) {
+				if path == "machine/inputs" {
+					told <- path
+				}
+			}
+		}
+		s.Enclosures[name], tokens[name] = e, "a-token-of-the-node"
+		lines.WriteString(name + ": a-token-of-the-node\n")
+	}
+	if err := os.WriteFile(cfg.AttachTokens, []byte(lines.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Scale = oursScale
+	cfg.Fleet.Site, cfg.Fleet.Tokens = s, tokens
+	if cfg.Plant, err = plant.Read(s); err != nil {
+		t.Fatal(err)
+	}
+	return cfg, told
+}
+
+// What a tray says goes into the plant, and what comes to it goes back. The pumps of its loop stop in the plant, and the site has
+// that loop lost.
+func TestASiteWithAPlant(t *testing.T) {
+	t.Parallel()
+	cfg, told := heatedHall(t)
+	d := drive(t, cfg)
+	defer d.stop()
+	await.Within(t, told, "what the plant tells the tray") // the temperature and the flow of its coolant at once
+	var is plant.Status
+	if code := d.call("GET", "plant", "", &is); code != http.StatusOK || is.Plant.Devices["t1-tray-1"].Watts != 5000 {
+		t.Errorf("answered %d, and the tray has %+v in the plant", code, is.Plant.Devices["t1-tray-1"])
+	}
+	if code := d.call("POST", "plant/act", `{"do": "pumps/run", "of": "trays", "to": 0}`, nil); code != http.StatusNoContent {
+		t.Fatalf("the act is answered %d", code)
+	}
+	for seq := uint64(0); ; {
+		var page struct {
+			Next    uint64
+			Changes []struct{ Kind, Key, Value string }
+		}
+		if code := d.call("GET", "changes?wait=5s&after="+jsonOf(seq), "", &page); code != http.StatusOK {
+			t.Fatalf("the changes are answered %d", code)
+		}
+		for _, e := range page.Changes {
+			if e.Kind == "fact" && strings.Contains(e.Key, "trays") {
+				if e.Value != "lost" {
+					t.Errorf("the loop is %s", e.Value)
+				}
+				file := filepath.Join(cfg.Fleet.Dir, "s")
+				if code := d.call("POST", "snapshot", `{"file": `+jsonOf(file)+`}`, nil); code != http.StatusOK {
+					t.Fatalf("a snapshot is answered %d", code)
+				}
+				if b, err := os.ReadFile(file); err != nil || !strings.Contains(string(b), `"airHandlers"`) {
+					t.Errorf("the snapshot has nothing of the plant: %v", err)
+				}
+				return
+			}
+		}
+		seq = page.Next
+	}
+}
+
+func jsonOf(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// What was switched off in the plant is so in the next run of the directory, whether the last one ended in order or not. A new
+// beginning has it on.
+func TestAPlantThatGoesOn(t *testing.T) {
+	t.Parallel()
+	cfg, _ := heatedHall(t)
+	cfg.Keep = true
+	file := filepath.Join(cfg.Fleet.Dir, "kept")
+	flow := func(d *driver) float64 {
+		t.Helper()
+		var is plant.Status
+		if code := d.call("GET", "plant", "", &is); code != http.StatusOK {
+			t.Fatalf("answered %d", code)
+		}
+		return is.Plant.Rooms["hall"].AirHandlers["unit-1"].Flow
+	}
+	d := drive(t, cfg)
+	if code := d.call("POST", "plant/act", `{"do": "airHandler/off", "of": "hall/unit-1"}`, nil); code != http.StatusNoContent {
+		t.Fatalf("the act is answered %d", code)
+	}
+	killed, err := os.ReadFile(file) // as a kill would leave it once the act is answered
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.stop()
+	d = drive(t, cfg)
+	if got := flow(d); got != 0 {
+		t.Errorf("the next run has the air handler blow %v m3/s", got)
+	}
+	d.stop()
+	if err := os.WriteFile(file, killed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d = drive(t, cfg)
+	if got := flow(d); got != 0 {
+		t.Errorf("after a kill the air handler blows %v m3/s", got)
+	}
+	d.stop()
+	cfg.Fresh = true
+	d = drive(t, cfg)
+	defer d.stop()
+	if got := flow(d); got == 0 {
+		t.Error("a new beginning has the air handler off")
+	}
+}

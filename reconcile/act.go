@@ -137,6 +137,9 @@ func (k *Keeper) change(at time.Time, acts ...Waiting) (time.Time, sent) {
 		if moved := k.model.Moves(w.Act); moved != nil {
 			k.wait(Waiting{At: at.Add(moveTime), Act: facts.Act{Plugged: &facts.PluggedAct{Links: moved}}})
 		}
+		if (w.Act.Feed != nil || w.Act.Loop != nil) && !w.Act.Plant {
+			k.turn++
+		}
 		changes, _ := k.model.Apply(w.Act) // Act has seen to its errors
 		k.settle(changes, instant{at: at}, w.ID)
 	}
@@ -210,7 +213,7 @@ func (k *Keeper) together(ctx context.Context, at time.Time, all sent, by []Wait
 			// None of them was done, and which it is for shows as the next read tells them.
 			if !isOut(r.Err) {
 				k.log.Append(events.Event{At: r.At, Within: duration.Of(r.Within), Kind: events.Refused,
-					Enclosure: r.Enclosure, Key: nodeapi.MachineLinks})
+					Enclosure: r.Enclosure, Key: group[0].act.Name})
 			}
 			continue
 		}

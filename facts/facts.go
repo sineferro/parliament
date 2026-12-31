@@ -63,7 +63,22 @@ type Act struct {
 	Plugged   *PluggedAct   `json:"plugged,omitempty" doc:"The end of a move of plugs, which cannot be taken back."`
 	Leak      *LeakAct      `json:"leak,omitempty" doc:"A leak begins, changes or ends."`
 	Enclosure *EnclosureAct `json:"enclosure,omitempty" doc:"An enclosure is pulled out or put back."`
+
+	Plant bool `json:"plant,omitempty" doc:"Whether nobody asked for it, and the site's plant has a feed or a loop so."`
 }
+
+// Words is what somebody said how each feed and loop is to be.
+type Words struct{ Feeds, Loops map[string]Word }
+
+// Word is one of them: how often somebody said it, and whether they have it on and only the plant has it without power.
+type Word struct {
+	Asked   int
+	ByPlant bool
+}
+
+// Powerless says of an act that switches on a feed or a loop whether that would have no power all the same, as the plant of a
+// site has it: what comes before it is dark. It is asked as the act is done, whatever locks are held by then. Nil is for never.
+type Powerless func(Act) bool
 
 // FeedAct switches a feed.
 type FeedAct struct {

@@ -50,18 +50,22 @@ const (
 
 var epoch = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// rig is a served site of the enclosures a and b, whose nodes are in memory and whose keeper runs on the wall's clock. Only the
-// API's own limits go by clock.
+// client is not http.DefaultClient, as an httptest.Server that closes breaks the connections of that under all who use it.
+var client = &http.Client{Transport: &http.Transport{}}
+
+// rig is a served site of the enclosures a and b, whose nodes are in memory. They, the keeper and the site's time go by
+// siteClock, which runs by itself. Only the API's own limits go by clock.
 type rig struct {
 	*testing.T
-	ctx     context.Context
-	clock   *clock.Driven
-	cfg     Config
-	tokens  operator.Tokens
-	nodes   map[string]*fake.Node
-	records []fleet.Record
-	base    string
-	stop    func() // ends the site, and returns when Serve did
+	ctx       context.Context
+	clock     *clock.Driven
+	siteClock *clock.Driven
+	cfg       Config
+	tokens    operator.Tokens
+	nodes     map[string]*fake.Node
+	records   []fleet.Record
+	base      string
+	stop      func() // ends the site, and returns when Serve did
 }
 
 // ports has nv0 with a cable, and two without.
@@ -85,11 +89,32 @@ func twoTrays() *site.Site {
 	}
 }
 
+// running is a clock that goes on by itself, no faster than the wall's. A machine that is so busy that all here stands still for
+// a while stops it too, so nothing is late for that, as it is by the wall's.
+func running(t *testing.T) *clock.Driven {
+	const step = 2 * time.Millisecond // far less than the lead of an act
+	c := clock.NewDriven(epoch)
+	over, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-over:
+				return
+			case <-time.After(step):
+				c.Advance(step)
+			}
+		}
+	}()
+	t.Cleanup(func() { close(over); <-stopped })
+	return c
+}
+
 // newRigOf is newRig of a site that has the enclosures of twoTrays.
 func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
-	r := &rig{T: t, clock: clock.NewDriven(epoch), nodes: map[string]*fake.Node{}}
+	r := &rig{T: t, clock: clock.NewDriven(epoch), siteClock: running(t), nodes: map[string]*fake.Node{}}
 	for name := range s.Enclosures {
-		r.nodes[name] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports})
+		r.nodes[name] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports})
 	}
 	r.records = []fleet.Record{
 		{Name: "a", Place: "r1", Unit: 3, Incarnation: 2,
@@ -98,8 +123,8 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 		{Name: "b", Place: "r1", BMCs: []fleet.BMC{}, Attached: true, Unknown: []string{"bmcs"}},
 	}
 	log := events.New(20_000)
-	tm := timing.New(clock.Real(), epoch, 1, func(e events.Event) { log.Append(e) })
-	k := reconcile.New(s, facts.New(s), tm, log, clock.Real(), reconcile.Pace{Every: 5 * time.Millisecond, Limit: time.Second})
+	tm := timing.New(r.siteClock, epoch, 1, func(e events.Event) { log.Append(e) })
+	k := reconcile.New(s, facts.New(s), tm, log, r.siteClock, reconcile.Pace{Every: 5 * time.Millisecond, Limit: time.Second})
 	r.tokens.Admin = func() string { return testToken }
 	r.cfg = Config{Name: "demo", Keeper: k, Timing: tm, Log: log, Clock: r.clock, Errors: io.Discard,
 		Plan: s, GraphQL: true,
@@ -110,7 +135,7 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 		Start:    func(context.Context, string) error { return errors.New("nobody asked for this") },
 		Networks: func() map[string]fabrics.Status { return map[string]fabrics.Status{} }}
 	r.cfg.Site = snapshot.New(snapshot.Config{Of: snapshot.Of{Name: "demo"}, Plan: s, Keeper: k, Timing: tm, Log: log,
-		Clock: clock.Real(), End: func(_ []string, restore func() bool) { restore() }})
+		Clock: r.siteClock, End: func(_ []string, restore func() bool) { restore() }})
 	for _, f := range change {
 		f(r)
 	}
@@ -165,7 +190,7 @@ func (r *rig) request(ctx context.Context, method, path, body string) *http.Requ
 // call makes a request and gives the answer's status and JSON, nil for no body.
 func (r *rig) call(method, path, body string) (int, any) {
 	r.Helper()
-	res, err := http.DefaultClient.Do(r.request(r.ctx, method, path, body))
+	res, err := client.Do(r.request(r.ctx, method, path, body))
 	if err != nil {
 		r.Fatal(err)
 	}
@@ -377,7 +402,7 @@ func TestRestoreOutlivesItsClient(t *testing.T) {
 		gone := make(chan struct{})
 		go func() {
 			defer close(gone)
-			if res, err := http.DefaultClient.Do(r.request(ctx, "POST", path, `{"file": "`+name+`"}`)); err == nil {
+			if res, err := client.Do(r.request(ctx, "POST", path, `{"file": "`+name+`"}`)); err == nil {
 				res.Body.Close()
 			}
 		}()
@@ -392,14 +417,12 @@ func TestRestoreOutlivesItsClient(t *testing.T) {
 	}
 	leaves("/v0/restore", file)
 	r.until("the restore", func(e events.Event) bool { return e.Kind == events.Restored })
-	for range 3 { // as a busy machine may be late for one, which is refused
-		leaves("/v0/snapshot", file+"2")
-		for end := time.Now().Add(failsafe / 5); time.Now().Before(end); { // the file is written once the turn is over
-			if _, err := r.cfg.Site.Read(file + "2"); err == nil {
-				return
-			}
-			runtime.Gosched()
+	leaves("/v0/snapshot", file+"2")
+	for r.ctx.Err() == nil { // the file is written once the turn is over
+		if _, err := r.cfg.Site.Read(file + "2"); err == nil {
+			return
 		}
+		runtime.Gosched()
 	}
 	t.Error("the snapshot was not written")
 }
@@ -430,7 +453,7 @@ func TestActOutlivesItsClient(t *testing.T) {
 func TestRefusals(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, func(r *rig) {
-		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Guest: true})
+		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports, Guest: true})
 		r.cfg.Start = func(context.Context, string) error {
 			return fleet.ErrNotExited
 		}
@@ -653,7 +676,7 @@ func (r *rig) waiting(ctx context.Context) <-chan map[string]any {
 	answers := make(chan map[string]any, 1)
 	go func() {
 		defer close(answers)
-		res, err := http.DefaultClient.Do(r.request(ctx, "GET", "/v0/changes?wait=59500ms&after="+jsonText(last), ""))
+		res, err := client.Do(r.request(ctx, "GET", "/v0/changes?wait=59500ms&after="+jsonText(last), ""))
 		if err != nil {
 			return
 		}
@@ -759,7 +782,7 @@ func TestValid(t *testing.T) {
 	t.Run("differs", func(t *testing.T) {
 		r := newRig(t, func(r *rig) {
 			// It has no feed, so it refuses the act that takes its AC.
-			r.nodes["a"] = fake.New(clock.Real(), fake.Config{Links: ports})
+			r.nodes["a"] = fake.New(r.siteClock, fake.Config{Links: ports})
 		})
 		// Only the keeper's next read of the node shows it, and nothing tells of that.
 		until := func(on, want bool) {

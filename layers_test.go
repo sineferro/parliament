@@ -13,6 +13,7 @@ const (
 	flightpath = "github.com/sineferro/flightpath"
 	roost      = "github.com/sineferro/roost"
 	tyto       = "github.com/sineferro/tyto"
+	updraft    = "github.com/sineferro/updraft"
 )
 
 // layers has what each package may import of this module, from the lowest up, of libhootl, flightpath, roost and tyto, and of
@@ -21,14 +22,16 @@ const (
 // there is only what speaks of a node from outside, and nothing of what a node is made of. The one source of time is libhootl's
 // clock.
 var layers = map[string][]string{
-	"site": {libhootl + "/files/yamlfile", roost + "/platform/statekey", flightpath + "/topology/cabling"},
-	"platforms": {"site", roost + "/format/roostdir", roost + "/platform", roost + "/platform/answerer",
+	"site": {libhootl + "/encoding/numbered", libhootl + "/files/yamlfile", roost + "/format/layoutfile",
+		roost + "/format/naming", roost + "/platform/physics", roost + "/platform/statekey", flightpath + "/topology/cabling"},
+	"platforms": {"site", roost + "/format/layoutfile", roost + "/format/roostdir", roost + "/platform",
+		roost + "/platform/answerer", roost + "/platform/physics", roost + "/platform/signal",
 		roost + "/platform/statekey", roost + "/yamlfile"},
 	"internal/each":  {},
 	"internal/plain": {},
 	"events":         {libhootl + "/api/eventlog", libhootl + "/api/validity", libhootl + "/clock/duration"},
 	"facts":          {libhootl + "/clock/duration", "site"},
-	"graph":          {"facts", "fleet", "site", libhootl + "/api/gqlguard"},
+	"graph":          {"facts", "fleet", "plant", "site", libhootl + "/api/gqlguard", updraft + "/plant"},
 	"lab":            {"internal/plain", "site", libhootl + "/files/yamlfile", roost + "/platform/statekey"},
 	"fleet": {libhootl + "/clock", libhootl + "/files/dirlock", libhootl + "/process/group", tyto + "/inventory", "site",
 		"os/exec"},
@@ -41,29 +44,32 @@ var layers = map[string][]string{
 		flightpath + "/fabric", flightpath + "/network", flightpath + "/network/ether", flightpath + "/network/ib",
 		flightpath + "/network/nvlink", flightpath + "/nmxc/gpuid", flightpath + "/topology/cabling",
 		libhootl + "/clock", libhootl + "/files/yamlfile"},
+	"plant": {"events", "facts", "reconcile", "site", roost + "/format/layoutfile", roost + "/platform/physics",
+		roost + "/platform/statekey", updraft + "/edge", updraft + "/plant",
+		updraft + "/plant/plantfile"},
 	"scenario": {libhootl + "/clock/duration", "events", "facts", "internal/each", tyto + "/nodeapi", "site",
 		"net/http", libhootl + "/files/yamlfile", libhootl + "/clock", libhootl + "/files/bounded"},
-	"api": {libhootl + "/clock/duration", libhootl + "/api/eventlog", "events", "fabrics", "facts", "fleet", "graph",
-		tyto + "/nodeapi", "reconcile", "site", "snapshot", "timing", "net/http",
+	"api": {libhootl + "/clock/duration", libhootl + "/api/eventlog", "events", "fabrics", "facts", "fleet", "graph", "plant",
+		tyto + "/nodeapi", tyto + "/nodeapi/bodies", "reconcile", "site", "snapshot", "timing", "net/http",
 		"github.com/danielgtaylor/huma/v2", libhootl + "/clock",
-		libhootl + "/api/gqlguard", libhootl + "/api/operator", libhootl + "/files/bounded"},
+		libhootl + "/api/gqlguard", libhootl + "/api/operator", libhootl + "/files/bounded", updraft + "/plant"},
 	"network": {"facts", "internal/plain", "site", flightpath + "/topology/cabling", flightpath + "/topology/report",
 		flightpath + "/topology/routes", flightpath + "/topology/words"},
-	"internal/serve": {"api", "events", "fabrics", "facts", "fleet", tyto + "/nodeapi", "reconcile", "site", "snapshot", "timing",
-		libhootl + "/api/endpoint", libhootl + "/cli/exitcode", libhootl + "/files/reread",
+	"internal/serve": {"api", "events", "fabrics", "facts", "fleet", "plant", tyto + "/nodeapi", "reconcile", "site", "snapshot",
+		"timing", libhootl + "/api/endpoint", libhootl + "/cli/exitcode", libhootl + "/files/reread",
 		libhootl + "/files/secret"},
 	"internal/loopback": {},          // for tests
 	"internal/realnode": {"os/exec"}, // for tests
-	"internal/command": {libhootl + "/clock", "fabrics", "facts", "fleet", "internal/serve", "lab", "network", "platforms",
-		"scenario", "site", "net/http", "github.com/spf13/cobra", libhootl + "/cli/exitcode", libhootl + "/cli/program",
-		libhootl + "/files/yamlfile"},
+	"internal/command": {libhootl + "/clock", "fabrics", "facts", "fleet", "internal/serve", "lab", "network", "plant",
+		"platforms", "scenario", "site", "net/http", "github.com/spf13/cobra", libhootl + "/cli/exitcode",
+		libhootl + "/cli/program", libhootl + "/files/yamlfile"},
 	"internal/command/e2e": {},
 	".":                    {"internal/command"},
 }
 
 func TestLayers(t *testing.T) {
 	repocheck.Open(t, ".").Layers(t, repocheck.Layers{May: layers,
-		Guarded: []string{libhootl, flightpath, roost, tyto, "github.com/danielgtaylor/huma/v2",
+		Guarded: []string{libhootl, flightpath, roost, tyto, updraft, "github.com/danielgtaylor/huma/v2",
 			"github.com/graph-gophers/graphql-go", "github.com/spf13/cobra", "net/http", "os/exec"},
 		ForTests: []string{"internal/loopback", "internal/realnode", tyto + "/nodeapi/fake", tyto + "/nodeapi/nodetest"}})
 }

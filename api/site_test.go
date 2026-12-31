@@ -32,7 +32,7 @@ import (
 // everything has something of all that the call gives, and of all that it must not.
 const everything = `apiVersion: parliament/v0
 kind: Site
-places: {hall: {kind: hall}, r1: {kind: rack, in: hall}}
+places: {hall: {kind: hall}, r1: {kind: rack, in: hall}, pod: {kind: hall, layout: pod}, r2: {kind: rack, in: pod, at: row-1/3}}
 networks:
   ib: {technology: NDR, shape: fat-tree, blocking: "4:2", throughput: "1/2", rails: 2, deviationAcceptedBy: a pillar,
     tolerance: {blocking: "3:1", throughput: "1/3", cables: 4}}
@@ -50,7 +50,7 @@ kinds:
   twin: {platform: twin}
 feeds: {whip: {at: r1/40, capacity: 6000.5}, spare: {at: hall}}
 buses: {bar: {at: r1, from: ["shelf-{1..2}"], need: 2, capacity: 5000}}
-loops: {cool: {at: hall, serves: [h-1]}, unused: {at: r1}}
+loops: {cool: {at: hall, serves: [h-1]}, unused: {at: r1}, round: {at: r2/cdu, from: [pump], need: 1, serves: [r2/door]}}
 enclosures:
   "shelf-{1..2}": {kind: shelf, at: "r1/{1..2}", feeds: {from: [whip]}}
   h-1: {kind: host, at: r1/3, feeds: {from: [bar, whip], need: 2}, group: g1, attach: "operator.example:9001",
@@ -58,6 +58,7 @@ enclosures:
   h-2: {kind: host, at: hall, vm: settings-of-a-vm.yaml}
   card: {kind: inner, in: h-1}
   sw: {kind: switch, at: r1/4, level: 1}
+  pump: {kind: inner, at: r2/cdu}
   tw: {kind: twin, at: r1/5, feeds: {from: {feed-a: whip, feed-b: bar}}}
 links:
   - {a: h-1/hca0, b: sw/p1, path: loom, width: 2}
@@ -106,15 +107,24 @@ func written(t *testing.T, answer map[string]any) string {
 			if unit := child(part, "unit"); unit != nil {
 				row["at"] = fmt.Sprintf("%v/%v", place, unit)
 			}
+			if slot := child(part, "slot"); slot != nil {
+				row["at"] = fmt.Sprintf("%v/%v", place, slot)
+			}
 		}
 		return row
 	}
 	b, err := json.Marshal(map[string]any{
 		"apiVersion": "parliament/v0", "kind": "Site", "links": answer["links"],
-		"places": parts("places", func(p any) map[string]any { return some(p, "kind", "in") }),
-		"feeds":  parts("feeds", func(f any) map[string]any { return at(f, "capacity") }),
-		"buses":  parts("buses", func(b any) map[string]any { return at(b, "from", "need", "capacity") }),
-		"loops":  parts("loops", func(l any) map[string]any { return at(l, "serves") }),
+		"places": parts("places", func(p any) map[string]any {
+			row := some(p, "kind", "in", "layout")
+			if in := child(p, "row"); in != nil {
+				row["at"] = fmt.Sprintf("%v/%v", in, child(p, "number"))
+			}
+			return row
+		}),
+		"feeds": parts("feeds", func(f any) map[string]any { return at(f, "capacity") }),
+		"buses": parts("buses", func(b any) map[string]any { return at(b, "from", "need", "capacity") }),
+		"loops": parts("loops", func(l any) map[string]any { return loopOfFile(at(l, "serves", "from", "need"), l) }),
 		"enclosures": parts("enclosures", func(e any) map[string]any {
 			row := at(e, "kind", "in", "feeds", "level", "group")
 			if by := child(e, "feeds", "by"); by != nil {
@@ -143,9 +153,35 @@ func written(t *testing.T, answer map[string]any) string {
 	return string(b)
 }
 
+// loopOfFile has the parts of racks that a loop serves in place of what is at them.
+func loopOfFile(row map[string]any, l any) map[string]any {
+	parts, _ := child(l, "manifolds").([]any)
+	if serves, is := row["serves"].([]any); is && len(parts) > 0 {
+		row["serves"] = slices.DeleteFunc(slices.Clone(serves), func(name any) bool {
+			return slices.ContainsFunc(parts, func(part any) bool {
+				rack, _, _ := strings.Cut(part.(string), "/")
+				return strings.HasPrefix(name.(string), rack+"-tray-") // as the example names them
+			})
+		})
+		if parts[0] == "own/main" { // whose rack says what feeds it
+			delete(row, "from")
+			delete(row, "need")
+		}
+	}
+	doors, _ := child(l, "doors").([]any)
+	for _, place := range doors {
+		parts = append(parts, place.(string)+"/door")
+	}
+	if len(parts) > 0 {
+		serves, _ := row["serves"].([]any)
+		row["serves"] = append(slices.Clone(serves), parts...)
+	}
+	return row
+}
+
 // given is a site with that alone which the call is to give, as a file of only that is read.
 func given(s site.Site) site.Site {
-	s.Start, s.Scale = time.Time{}, 1
+	s.Start, s.Scale, s.Plant = time.Time{}, 1, nil // of the plant a call of its own tells
 	s.Kinds, s.Enclosures = maps.Clone(s.Kinds), maps.Clone(s.Enclosures)
 	for name, k := range s.Kinds {
 		s.Kinds[name] = site.Kind{Left: site.Left{Feed: true}, Platform: k.Platform, Bundle: k.Bundle, Ports: k.Ports,
@@ -200,8 +236,11 @@ func TestSiteIsWhatItsFileSays(t *testing.T) {
 	for name, text := range files {
 		t.Run(name, func(t *testing.T) {
 			roost := "../examples/rack/roost"
-			if strings.HasPrefix(name, "lab/") {
+			switch filepath.Dir(name) {
+			case "lab":
 				roost = "../images/roost"
+			case "hall", "chillers":
+				roost = "../examples/hall/roost"
 			}
 			s, err := site.ReadWith(strings.NewReader(text), platforms.Of(roost))
 			if err != nil { // its platforms are of no roost here, and it says the widths itself
@@ -218,7 +257,11 @@ func TestSiteIsWhatItsFileSays(t *testing.T) {
 				}
 			}
 			untold(t, "links", answer["links"])
-			again, err := site.Read(strings.NewReader(written(t, answer)))
+			laidOut := func(of *site.Site) error { // the widths are to be in the answer
+				of.Halls, of.Racks = s.Halls, s.Racks
+				return nil
+			}
+			again, err := site.ReadWith(strings.NewReader(written(t, answer)), laidOut)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2,7 +2,7 @@
 # The images of a lab, each a target: parliament, guest and relay. The context is this repository. docs/guides/lab.md has the
 # commands
 FROM scratch AS tyto
-ARG TYTO=v0.16.2
+ARG TYTO=v0.17.0
 ADD --keep-git-dir=true https://github.com/sineferro/tyto.git#${TYTO} /
 
 FROM scratch AS flightpath
@@ -39,7 +39,7 @@ COPY --from=compiled /out/program /
 
 # Debian 13 with the project's QEMU and its firmware in /opt/qemu, which tyto is tested with. The tag stands here itself, as
 # Dependabot changes no argument, and scripts/release-image.sh reads it to find QEMU's source
-FROM ghcr.io/sineferro/qemu-build:11.2.0-sineferro-5@sha256:55997013e831ee3370848e6fa79f582254a90f896778efef53285d1948e7131e AS os
+FROM ghcr.io/sineferro/qemu-build:11.2.0-sineferro-6@sha256:99ba25c0e611857e7ba4fdbfbfea87b3ae1999e533b8cf129b6430ea92de99ff AS os
 FROM os AS parliament
 # in place of the base's own, which are those of QEMU alone
 LABEL org.opencontainers.image.title=parliament \

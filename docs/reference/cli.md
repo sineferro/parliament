@@ -36,9 +36,13 @@ Use "parliament [command] --help" for more information about a command.
 ```text
 Read a site file and print the size of the site. With --roost its kinds are held to the
 platforms that they name, as serve and run do before they start a node: every feed, port, width and machine key that a platform
-cannot have is an error. With --tyto it warns on stderr where that program reads another format of a roost, and mentions another
-release of roost. With --networks the file for the networks of serve and run is held to the site too. The files that vm names are
-not looked for, as they may be on another computer.
+cannot have is an error. So is a rack, a slot or a manifold that the layouts of the roost do not have. Of a site with layouts it
+prints how many slots are taken, how many enclosures use the air of each contained aisle, and what each loop feeds. The plant that
+a site names is held to it by --roost too, and where its numbers are from is printed, with each that it left out,
+and what its rooms, loops and feeds are like at rest. With --tyto
+it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --networks the
+file for the networks of serve and run is held to the site too. The files that vm names are not looked for, as they may be on
+another computer.
 
 Exit codes:
   0   done

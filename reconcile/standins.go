@@ -14,6 +14,7 @@ const (
 	OneFeed      = "feed-is-not-shown"           // it has several feeds, and does not show which of them it lost
 	NoDetectors  = "leak-is-not-told"            // it names no leak detector
 	NoFlows      = "loop-is-not-told"            // a loop serves it, and it names nothing that shows whether coolant flows
+	LoopStays    = "loop-stays-without-it"       // it feeds a loop, which stays as acts set it, whatever becomes of the enclosure
 	NoLoad       = "load-is-not-read"            // it names no key for it
 	NoDelivers   = "delivers-while-it-has-ac"    // it feeds a bus and names no key that says so
 	NoShare      = "share-is-not-told"           // it feeds a bus, and does not learn how much of the draw is its own
@@ -61,6 +62,9 @@ func standIns(s *site.Site, inside Networks) map[string][]string {
 		}
 	}
 	for _, l := range s.Loops {
+		for _, source := range l.From {
+			add(s.Enclosures[source].Kind, LoopStays, true)
+		}
 		for _, served := range l.Serves {
 			kind := s.Enclosures[served].Kind
 			add(kind, NoFlows, len(s.Kinds[kind].Flows) == 0)

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/tyto/nodeapi"
 	"github.com/sineferro/tyto/nodeapi/fake"
 
@@ -63,7 +62,7 @@ func TestOperatorWaits(t *testing.T) {
 func TestOperatorRefusals(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, func(r *rig) {
-		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Seats: true})
+		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports, Seats: true})
 	})
 	const button, lacking = "/v0/operator/machine-button", `{"reason": "no-act", "enclosures": {"a": "no-act"}}`
 	for _, c := range []struct {
@@ -112,7 +111,7 @@ func TestWhatAnotherEnclosureHolds(t *testing.T) {
 	s.Kinds["tray"], s.Kinds["inner"] = tray, site.Kind{Feed: "feed-a", Ports: ports, Perst: "slot.perst"}
 	s.Enclosures["b"] = site.Enclosure{Kind: "inner", In: "a", From: []string{"whip"}, Need: 1}
 	r := newRigOf(t, s, func(r *rig) {
-		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Choice: "slot.perst"})
+		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports, Choice: "slot.perst"})
 	})
 	const choose = `{"enclosures": ["b"],
 		"body": {"component": "slot", "choice": "perst", "slot": "active", "value": "asserted"}}`
@@ -136,10 +135,10 @@ func TestNumbersOfNodes(t *testing.T) {
 	s.Kinds["inner"] = inner
 	s.Enclosures["b"] = site.Enclosure{Kind: "inner", In: "a", Part: "card", From: []string{"whip"}, Need: 1}
 	r := newRigOf(t, s, func(r *rig) {
-		r.nodes["a"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports,
+		r.nodes["a"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports,
 			Numbers: map[string]string{"q:card.serial": "B-1", "q:nv0.serial": "N-1"},
 			Shows:   map[string]string{"/redfish/v1/Slot#/SerialNumber": "q:card.serial"}})
-		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports,
+		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports,
 			Numbers: map[string]string{"q:board.serial": "B-1"}})
 	})
 	const numbers, baseline = "/v0/operator/machine-identity", "/v0/operator/machine-baseline"
@@ -197,7 +196,7 @@ func TestNumbersOfNodes(t *testing.T) {
 func TestNumbersOfAnOldNode(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, func(r *rig) {
-		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Old: true})
+		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports, Old: true})
 	})
 	for _, act := range []string{"machine-identity", "machine-baseline"} {
 		status, got := r.call("POST", "/v0/operator/"+act, `{"enclosures": ["a", "b"], "body": {}}`)

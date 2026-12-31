@@ -97,6 +97,7 @@ type Keeper struct {
 	// buses need, and by the key of what a feed or bus gives those that give to it and take from it
 	standIns map[string][]string   // State's
 	cards    map[string][]occupant // by enclosure, those that are parts of it
+	edges    map[string][]string   // by enclosure, the keys that tell the site's plant what it does, none without a plant
 	most     int                   // the acts for all keys of the enclosure that takes most of them, where its node refused none
 
 	// How its goroutines wake each other.
@@ -109,6 +110,8 @@ type Keeper struct {
 	mu sync.Mutex
 
 	model   *facts.Model
+	inputs  map[string][]Input           // Give's
+	turn    uint64                       // Edge's
 	wants   map[string]map[string]target // by enclosure and machine key, what follows from the model
 	powerAt map[string]instant           // by enclosure, when its power, delivery or hold of PERST last changed
 	told    map[fact]instant             // when each fact that the log was told of last changed
@@ -119,6 +122,8 @@ type Keeper struct {
 	last     map[string]*node     // the last to join, whether or not it left
 	hardware map[string]*hardware // by enclosure that is a part of another, once it said a serial number
 	starting []*node              // Run has yet to follow them
+	changed  []changed            // Run has yet to have the nodes told
+	over     bool                 // Run does neither any more
 
 	gate    gate
 	waiting queue
@@ -136,15 +141,18 @@ type Keeper struct {
 	saves    []time.Duration  // how long each of the lastSaves took, by the base clock
 	cutShort bool             // what a node made of an act is not known, as the site ended
 
-	storing chan struct{} // held by the one save under way. It is taken before mu, never after it
-	stored  Kept          // the last, under storing
+	beside uint64 // how often Store was asked for
+
+	storing      chan struct{} // held by the one save under way. It is taken before mu, never after it
+	stored       Kept          // the last, under storing
+	storedBeside uint64        // what beside was then, under storing
 }
 
 // New is the keeper of a site with no node yet. The model is the keeper's from now on.
 func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clock, pace Pace) *Keeper {
 	pace = Pace{cmp.Or(pace.Every, DefaultPace.Every), cmp.Or(pace.Limit, DefaultPace.Limit)}
 	k := &Keeper{site: s, timing: t, log: log, base: base, pace: pace, keys: m.Keys(), sources: map[string][]string{},
-		standIns: standIns(s, nil), cards: cardsOf(s),
+		standIns: standIns(s, nil), cards: cardsOf(s), edges: edgesOf(s),
 		ended: make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1),
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
@@ -191,12 +199,25 @@ func (k *Keeper) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer close(k.ended)
 	defer wg.Wait()
+	tell := func(all []changed) {
+		for _, c := range all {
+			wg.Go(func() { k.together(ctx, c.at, c.all, nil) })
+		}
+	}
+	defer func() {
+		k.mu.Lock()
+		k.over = true
+		left := k.changed
+		k.mu.Unlock()
+		tell(left) // which gives them up
+	}()
 	wg.Go(func() { k.storeChanges(ctx) })
 	for ctx.Err() == nil {
 		k.mu.Lock()
-		starting := k.starting
-		k.starting = nil
+		starting, changed := k.starting, k.changed
+		k.starting, k.changed = nil, nil
 		k.mu.Unlock()
+		tell(changed)
 		for _, n := range starting {
 			wg.Go(func() { k.follow(ctx, n) })
 		}

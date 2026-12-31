@@ -323,29 +323,36 @@ func TestManyLinksAreRefused(t *testing.T) {
 	})
 }
 
-// unfit is a node that does not suit a site.
+// unfit is a node that does not suit a site that needs a call, or any if it says none.
 type unfit struct {
 	*fake.Node
-	why error
+	why   error
+	lacks string
 }
 
-func (u unfit) Suits(context.Context, ...string) error { return u.why }
+func (u unfit) Suits(_ context.Context, calls ...string) error {
+	if u.lacks == "" || slices.Contains(calls, u.lacks) {
+		return u.why
+	}
+	return nil
+}
 
 // Its Join says which node and why, in words that are not the node's.
 func TestANodeThatDoesNotSuitIsNotRead(t *testing.T) {
 	refusal := &nodeapi.Refusal{Status: 409, Reason: "its-own-word"}
 	for _, c := range []struct {
-		why  error
-		text string
+		why   error
+		lacks string
+		text  string
 	}{
-		{nodeapi.ErrTooOld, ErrLost.Error() + ": b: " + nodeapi.ErrTooOld.Error()},
-		{refusal, ErrLost.Error() + ": b: nodeapi: the node refused"},
+		{nodeapi.ErrTooOld, nodeapi.MachineInputs, ErrLost.Error() + ": b: " + nodeapi.ErrTooOld.Error()},
+		{refusal, "", ErrLost.Error() + ": b: nodeapi: the node refused"},
 	} {
 		run(t, nil, func(r *rig) {
 			r.k.Leave("b")
 			over := make(chan error, 1)
 			go func() {
-				api := unfit{fake.New(r.clk, tray()), c.why}
+				api := unfit{fake.New(r.clk, tray()), c.why, c.lacks}
 				over <- r.k.Join(r.Context(), Newcomer{Enclosure: "b", API: api, Incarnation: 2})
 			}()
 			r.passes(int(DefaultPace.Limit/every) + 2)

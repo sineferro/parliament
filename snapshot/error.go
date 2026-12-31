@@ -37,6 +37,7 @@ const (
 	OtherAccounts = "other-accounts"
 	OtherRoost    = "other-roost"
 	OtherNetworks = "other-networks"
+	OtherPlant    = "other-plant"
 )
 
 // What is wrong with the site or its nodes.
@@ -59,6 +60,7 @@ var ofFile = map[string]string{
 	OtherAccounts: "it is a snapshot of nodes that were started with other accounts",
 	OtherRoost:    "it is a snapshot of nodes that served from another roost",
 	OtherNetworks: "it is a snapshot of a site with other networks inside, or they do not take what it has of them",
+	OtherPlant:    "it is a snapshot of a site with another plant, or with none",
 }
 
 // cause is what is wrong with one enclosure.
@@ -79,6 +81,16 @@ const (
 
 // OfFile says whether the file is the reason, and not the site or its nodes.
 func (e *Error) OfFile() bool { return ofFile[e.Reason] != "" }
+
+// late says whether nothing is wrong but that nodes took their snapshots after the instant.
+func (e *Error) late() bool {
+	for _, word := range e.Enclosures {
+		if word != string(errLate) {
+			return false
+		}
+	}
+	return e.Reason == NoSnapshot
+}
 
 func (e *Error) Error() string {
 	text := cmp.Or(ofFile[e.Reason], ofSite[e.Reason])

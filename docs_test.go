@@ -221,7 +221,7 @@ func namesOf(d ast.Decl) (names []string) {
 // The heads of the example's files are those that roost writes: it reads an older name too, so its check would not tell.
 func TestRoostsHaveRoostsHead(t *testing.T) {
 	files := 0
-	for _, dir := range []string{"examples/rack/roost", "images/roost"} {
+	for _, dir := range []string{"examples/rack/roost", "examples/hall/roost", "images/roost"} {
 		err := filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(file, ".yaml") {
 				return err

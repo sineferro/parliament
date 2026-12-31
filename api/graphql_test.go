@@ -96,16 +96,16 @@ func flat(v any) any {
 }
 
 const wholeSite = `{
-	places {name kind in {name} leak}
+	places {name kind in {name} layout row number leak}
 	kinds {name platform bundle passes}
-	feeds {name place {name} unit capacity on drawn over unread powers {name}}
-	buses {name place {name} unit capacity up broken drawn over unread from {name} need shares {enclosure {name} watts}
+	feeds {name place {name} unit slot capacity on drawn over unread powers {name}}
+	buses {name place {name} unit slot capacity up broken drawn over unread from {name} need shares {enclosure {name} watts}
 		powers {name}}
-	loops {name place {name} unit state serves {name}}
+	loops {name place {name} unit slot state serves {name} manifolds doors {name} from {name} need}
 	paths {name out}
 	networks {name technology shape blocking throughput rails deviationAcceptedBy tolerance {blocking throughput cables}}
-	enclosures {name kind place {name} unit in {name} ac out leak perst fedBy {... on Feed {name} ... on Bus {name}} need
-		delivers {name} cooledBy {name} level group attached vm
+	enclosures {name kind place {name} unit slot in {name} ac out leak perst fedBy {... on Feed {name} ... on Bus {name}} need
+		delivers {name} cooledBy {name} circulates {name} level group attached vm
 		ports {name width network {name} technology joins rail plane number device}}
 	links {a b to path network {name} width up why {enclosure cause} loss delay}
 }`
@@ -125,14 +125,14 @@ func fromSite(is map[string]any) map[string]any {
 	}
 	leak := func(at string) any { return otherwise(child(now, "leaks", at), "none") }
 	each("places", func(name string, of any) map[string]any {
-		return told(of, map[string]any{"leak": leak(name)}, "kind", "in")
+		return told(of, map[string]any{"leak": leak(name)}, "kind", "in", "layout", "row", "number")
 	})
 	each("kinds", func(_ string, of any) map[string]any { return told(of, nil, "platform", "bundle", "passes") })
 	supply := func(part, name string, of any) map[string]any {
 		more := told(child(now, part, name), nil, "drawn", "over")
 		more["unread"] = otherwise(child(now, part, name, "unread"), []any{})
 		more["powers"] = whoHas(is["enclosures"], name, "feeds", "from")
-		return told(of, more, "place", "unit", "capacity")
+		return told(of, more, "place", "unit", "slot", "capacity")
 	}
 	each("feeds", func(name string, of any) map[string]any {
 		row := supply("feeds", name, of)
@@ -150,7 +150,9 @@ func fromSite(is map[string]any) map[string]any {
 	})
 	each("loops", func(name string, of any) map[string]any {
 		return told(of, map[string]any{"state": child(now, "loops", name, "state"),
-			"serves": otherwise(child(of, "serves"), []any{})}, "place", "unit")
+			"serves": otherwise(child(of, "serves"), []any{}), "manifolds": otherwise(child(of, "manifolds"), []any{}),
+			"doors": otherwise(child(of, "doors"), []any{}), "from": otherwise(child(of, "from"), []any{}), "need": child(of,
+				"need")}, "place", "unit", "slot")
 	})
 	paths := []any{}
 	for _, name := range slices.Sorted(maps.Keys(now["paths"].(map[string]any))) {
@@ -182,9 +184,10 @@ func fromSite(is map[string]any) map[string]any {
 		row := told(of, map[string]any{"leak": leak(name), "ports": ports,
 			"fedBy": otherwise(child(of, "feeds", "from"), []any{}),
 			"need":  child(of, "feeds", "need"), "delivers": whoHas(is["buses"], name, "from"),
-			"cooledBy": whoHas(is["loops"], name, "serves"), "attached": otherwise(child(of, "attached"), false),
-			"vm": otherwise(child(of, "vm"), false)}, "kind", "in", "level", "group")
-		maps.Copy(row, told(at, nil, "place", "unit"))
+			"cooledBy": whoHas(is["loops"], name, "serves"), "circulates": whoHas(is["loops"], name, "from"),
+			"attached": otherwise(child(of, "attached"), false),
+			"vm":       otherwise(child(of, "vm"), false)}, "kind", "in", "level", "group")
+		maps.Copy(row, told(at, nil, "place", "unit", "slot"))
 		maps.Copy(row, told(child(now, "enclosures", name), nil, "ac", "out", "perst"))
 		return row
 	})

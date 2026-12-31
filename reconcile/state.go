@@ -64,12 +64,14 @@ type Difference struct {
 	Long    bool   `json:"long" doc:"Whether it has differed for more than 5 s of real time."`
 }
 
-// Secretive says whether the value of a machine's key may be a secret: a setting can be a password, and the address of an image
-// can have one in it. A site file may name such a key as one that the site goes by.
+// Secretive says whether the value of a machine's key may be a secret: a setting can be a password, the address of an image can
+// have one in it, and an alarm that somebody set can wait for one. A site file may name such a key as one that the site goes by.
 func Secretive(key string) bool {
 	switch statekey.Key(key).Class() {
-	case statekey.StagedKey, statekey.SettingKey, statekey.MediaKey:
+	case statekey.StagedKey, statekey.SettingKey, statekey.MediaKey, statekey.AlarmSetKey:
 		return true
+	case statekey.AlarmKey: // which has the value of the key that the alarm stands by
+		return Secretive(statekey.Key(key).Name())
 	}
 	return false
 }

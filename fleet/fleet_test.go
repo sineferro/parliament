@@ -172,7 +172,7 @@ func TestInventory(t *testing.T) {
 	r := newRig(t, "a", "b", "c", "d", "e")
 	r.cfg.Prefix, r.cfg.Port, r.cfg.IPMIPort = netip.MustParsePrefix("127.10.0.0/24"), 8443, 8623
 	r.cfg.Site.Kinds["ipmi"] = site.Kind{Platform: "with-ipmi"}
-	r.edit("b", func(e *site.Enclosure) { e.Kind = "ipmi" })
+	r.edit("b", func(e *site.Enclosure) { e.Kind, e.At.Slot = "ipmi", "node-2" })
 	r.edit("c", func(e *site.Enclosure) { e.Attach = "127.0.0.1:9" })
 	r.edit("d", func(e *site.Enclosure) {
 		e.Attach, e.BMC = "h:1", site.BMC{Redfish: "pod.racks:443", IPMI: "pod.racks:623"}
@@ -185,8 +185,9 @@ func TestInventory(t *testing.T) {
 	want := []map[string]any{
 		{"name": "a", "place": "r1", "unit": 10., "incarnation": 1., "bmcs": []any{map[string]any{"redfish": "127.10.0.1:8443",
 			"user": "root", "password": "of s/a", "macs": macs("of s/a")}}},
-		{"name": "b", "place": "r1", "unit": 11., "incarnation": 1., "bmcs": []any{map[string]any{"redfish": "127.10.0.2:8443",
-			"ipmi": "127.10.0.2:8623", "user": "root", "password": "of s/b", "macs": macs("of s/b")}}},
+		{"name": "b", "place": "r1", "unit": 11., "slot": "node-2", "incarnation": 1., "bmcs": []any{map[string]any{
+			"redfish": "127.10.0.2:8443", "ipmi": "127.10.0.2:8623", "user": "root", "password": "of s/b",
+			"macs": macs("of s/b")}}},
 		{"name": "c", "place": "r1", "unit": 12., "incarnation": 0., "bmcs": []any{},
 			"attached": true, "unknown": []any{"bmcs"}},
 		{"name": "d", "place": "r1", "unit": 13., "incarnation": 0., "bmcs": []any{map[string]any{"redfish": "pod.racks:443",

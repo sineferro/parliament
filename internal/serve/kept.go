@@ -3,6 +3,7 @@
 package serve
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -85,6 +86,6 @@ func (k *kept) back(own string) error {
 }
 
 // save has the file be of this run. What it set aside is nobody's from then on, and the next run removes that.
-func (k *kept) save(is reconcile.Kept) error {
-	return snapshot.WriteKept(k.file, snapshot.Kept{Of: k.of, Networks: k.number, Kept: is})
+func (k *kept) save(is reconcile.Kept, plant json.RawMessage) error {
+	return snapshot.WriteKept(k.file, snapshot.Kept{Of: k.of, Networks: k.number, Plant: plant, Kept: is})
 }

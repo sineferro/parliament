@@ -31,12 +31,17 @@ type layout struct {
 type place struct {
 	Kind string `json:"kind" doc:"A label, as 'rack' or 'hall'."`
 	In   string `json:"in,omitempty" doc:"The place that it is in. Without one it is at the top."`
+
+	Layout string `json:"layout,omitempty" doc:"The hall or the rack of the roost that says what is where in it."`
+	Row    string `json:"row,omitempty" doc:"The row that it stands in, by the layout of the place that it is in."`
+	Number int    `json:"number,omitempty" doc:"Its number in that row, from 1."`
 }
 
 // Position is not of this package alone, for the reason that Clock has.
 type Position struct {
 	Place string `json:"place" doc:"The place that it is at."`
 	Unit  int    `json:"unit,omitempty" doc:"The unit of that place."`
+	Slot  string `json:"slot,omitempty" doc:"The slot of that place, where a layout says which there are."`
 }
 
 type kind struct {
@@ -81,13 +86,19 @@ type fed struct {
 
 type loop struct {
 	Position
-	Serves []string `json:"serves,omitempty" doc:"The enclosures on it."`
+	Serves []string `json:"serves,omitempty" doc:"The enclosures on it, those at its manifolds too."`
+
+	Manifolds []string `json:"manifolds,omitempty" doc:"The manifolds that it feeds, each as 'place/manifold'."`
+	Doors     []string `json:"doors,omitempty" doc:"The places whose rack has a cooled rear door on it."`
+	From      []string `json:"from,omitempty" doc:"The enclosures that send the coolant round. Without any it is from outside."`
+	Need      int      `json:"need,omitempty" doc:"How many of these it takes."`
 }
 
 type placed struct {
 	Kind     string `json:"kind" doc:"One of 'kinds'."`
 	Place    string `json:"place,omitempty" doc:"The place that it is at, but for one with 'in'."`
 	Unit     int    `json:"unit,omitempty" doc:"The unit of that place."`
+	Slot     string `json:"slot,omitempty" doc:"The slot of that place, where a layout says which there are."`
 	In       string `json:"in,omitempty" doc:"The enclosure that it sits in, whose place is its own."`
 	Feeds    *fed   `json:"feeds,omitempty" doc:"What powers it. One without always has AC."`
 	Level    int    `json:"level,omitempty" doc:"Of a switch: 1 for a leaf, and more towards the core."`
@@ -123,13 +134,13 @@ func (s *server) layout(context.Context, *struct{}) (layout, error) {
 	state, p := s.Keeper.State(), s.Plan // the facts and the number of one moment
 	all := layout{
 		Site: s.Name, Run: s.Log.Run(), Now: s.Timing.Now(), Seq: state.Last, Facts: state.Facts,
-		Places: byName(p.Places, func(p site.Place) place { return place{p.Kind, p.In} }),
+		Places: byName(p.Places, func(p site.Place) place { return place(p) }),
 		Kinds:  byName(p.Kinds, kindOf),
 		Feeds:  byName(p.Feeds, func(f site.Feed) feed { return feed{Position(f.At), f.Capacity} }),
 		Buses: byName(p.Buses, func(b site.Bus) bus {
 			return bus{Position(b.At), Power{b.From, b.Need}, b.Capacity}
 		}),
-		Loops:      byName(p.Loops, func(l site.Loop) loop { return loop{Position(l.At), l.Serves} }),
+		Loops:      byName(p.Loops, loopOf),
 		Enclosures: byName(p.Enclosures, placedAs),
 		Links:      make([]link, len(p.Links)),
 		Networks:   byName(p.Networks, fabricOf),
@@ -157,10 +168,18 @@ func kindOf(k site.Kind) kind {
 	return is
 }
 
+func loopOf(l site.Loop) loop {
+	is := loop{Position: Position(l.At), Serves: l.Serves, Doors: l.Doors, From: l.From, Need: l.Need}
+	for _, m := range l.Manifolds {
+		is.Manifolds = append(is.Manifolds, m.String())
+	}
+	return is
+}
+
 func placedAs(e site.Enclosure) placed {
 	is := placed{Kind: e.Kind, In: e.In, Level: e.Level, Group: e.Group, Attached: e.Attach != "", VM: e.VM != ""}
 	if e.In == "" {
-		is.Place, is.Unit = e.At.Place, e.At.Unit
+		is.Place, is.Unit, is.Slot = e.At.Place, e.At.Unit, e.At.Slot
 	}
 	if len(e.From) > 0 {
 		is.Feeds = &fed{Power{e.From, e.Need}, e.By}

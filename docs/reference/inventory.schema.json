@@ -88,6 +88,10 @@
           "description": "The place that it is in.",
           "type": "string"
         },
+        "slot": {
+          "description": "The slot of that place, where a layout says which there are.",
+          "type": "string"
+        },
         "unit": {
           "description": "The unit of that place, 0 for none.",
           "type": "integer"

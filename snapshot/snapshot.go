@@ -30,9 +30,11 @@ import (
 const (
 	patience  = 5 * time.Second // how long a node has to answer one request
 	nudgeWait = time.Second     // how long a node has for its first restore before its clock is moved on
+	moreLead  = time.Second / 4 // how much earlier the nodes are told of a second snapshot. It doubles with each after that
 )
 
 const (
+	takes  = 4  // how often the nodes take one at most, for none to be late. Timing would tell of a fifth no earlier
 	gives  = 3  // how often a node is given its snapshot at most, for its clock not to have moved since
 	atOnce = 32 // the nodes that are asked at the same time
 )
@@ -54,6 +56,7 @@ type Config struct {
 	End func(enclosures []string, restore func() bool)
 
 	Networks Networks // that run inside, nil for none
+	Plant    Plant    // that works out the power and the heat of the site, nil for none
 
 	Tyto string // the version of the program that the nodes of the plan are started with, "" where it is not known
 }
@@ -73,6 +76,9 @@ type Site struct {
 func New(c Config) *Site {
 	if c.Networks == nil {
 		c.Networks = none{}
+	}
+	if c.Plant == nil {
+		c.Plant = bare{}
 	}
 	return &Site{Config: c, turn: make(chan struct{}, 1)}
 }
@@ -128,7 +134,8 @@ func (s *Site) setScale(ctx context.Context, scale float64) error {
 	return &Error{Reason: ScaleRefused, Enclosures: not}
 }
 
-// Take gives the site's snapshot, which all nodes take at one instant. The site goes on meanwhile.
+// Take gives the site's snapshot, which all nodes take at one instant. The site goes on meanwhile. Where nodes were late, all
+// take another: a busy machine is late now and then, and one that takes long to reach always is until it is told early enough.
 func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 	if err := s.whole(ctx); err != nil {
 		return nil, err
@@ -137,13 +144,27 @@ func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 	if err := s.takes(ctx); err != nil {
 		return nil, err
 	}
+	more := time.Duration(0)
+	for range takes - 1 {
+		snap, err := s.take(ctx, more)
+		if no := new(Error); !errors.As(err, &no) || !no.late() {
+			return snap, err
+		}
+		more = max(moreLead, 2*more)
+	}
+	return s.take(ctx, more)
+}
+
+// take has the nodes take their snapshots once, and tells them so much earlier than of an act.
+func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) {
 	// Another run of parliament may have had an attached node take one too.
 	taken := rand.Text()
 	var networks map[string]Network
+	var plant json.RawMessage
 	var doubts []string
-	shot, err := s.Keeper.Snapshot(ctx, nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}},
+	shot, err := s.Keeper.Snapshot(ctx, nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}}, more,
 		func() {
-			networks = s.Networks.Save()
+			networks, plant = s.Networks.Save(), s.Plant.Save()
 			doubts, _ = s.Log.Doubts()
 		})
 	if err != nil {
@@ -167,7 +188,7 @@ func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 	since, _ := s.Log.Doubts()
 	doubts = append(append([]string{}, doubts...), since...)
 	slices.Sort(doubts)
-	snap := &Snapshot{Of: s.Of, Site: shot.Saved, Networks: networks, Doubts: slices.Compact(doubts),
+	snap := &Snapshot{Of: s.Of, Site: shot.Saved, Networks: networks, Plant: plant, Doubts: slices.Compact(doubts),
 		At: shot.At, Seq: shot.Seq}
 	snap.Nodes, err = ofEach(ctx, NoSnapshot, shot.Nodes, func(name string, n nodeapi.Node) (Node, error) {
 		body, err := nodeapi.Ask(ctx, s.Clock, patience, func(ctx context.Context) (json.RawMessage, error) {
@@ -254,6 +275,9 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	if !s.Networks.Suits(snap.Networks, snap.Site.Waiting) {
 		return &Error{Reason: OtherNetworks}
 	}
+	if !s.Plant.Suits(snap.Plant) {
+		return &Error{Reason: OtherPlant}
+	}
 	if err := s.suits(ctx, snap, nodes); err != nil {
 		return err
 	}
@@ -270,8 +294,12 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	touched := false
 	if err != nil {
 		err = &Error{Reason: OtherNetworks}
-	} else if touched, err = s.become(ctx, snap, begun, nodes); err != nil && !touched {
-		undo()
+	} else {
+		back := s.Plant.Become(snap.Plant)
+		if touched, err = s.become(ctx, snap, begun, nodes); err != nil && !touched {
+			undo()
+			back()
+		}
 	}
 	resume := context.WithoutCancel(ctx)           // the site is not to stand because its caller gave up
 	not := &Error{Enclosures: map[string]string{}} // for a site that ended meanwhile

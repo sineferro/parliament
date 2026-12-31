@@ -21,6 +21,7 @@ import (
 
 	"github.com/sineferro/parliament/internal/serve"
 	"github.com/sineferro/parliament/network"
+	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/platforms"
 	"github.com/sineferro/parliament/site"
 )
@@ -127,5 +128,27 @@ func readSite(path, roost string) (*site.Site, error) {
 			s.Enclosures[name] = e
 		}
 	}
+	if s.Plant != nil && !filepath.IsAbs(s.Plant.File) {
+		s.Plant.File = filepath.Join(dir, s.Plant.File)
+	}
 	return s, nil
+}
+
+// readPlant reads the plant of a site that was read by a roost, nil for one that names none.
+func readPlant(s *site.Site, path, roost string) (*plant.Plan, error) {
+	if s.Plant == nil {
+		return nil, nil
+	}
+	if roost == "" {
+		return nil, exitcode.Usagef("%s: plant: the roost says what stands where in it: give it by --roost", path)
+	}
+	p, err := plant.Read(s)
+	if err != nil {
+		file := s.Plant.File
+		if errors.As(err, new(plant.InSite)) {
+			file = path
+		}
+		return nil, exitcode.Usage.Of(yamlfile.At(file, err))
+	}
+	return p, nil
 }

@@ -16,6 +16,7 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
 | `feed-is-not-shown` | It has several feeds, each with a source of its own, and its node does not show which of them is lost. Parliament goes by what the node answered when it was told |
 | `leak-is-not-told` | It has no leak detector, so its node is not told of a leak |
 | `loop-is-not-told` | A loop of coolant serves it, and it names no `flows`, so its node is not told what the loop does |
+| `loop-stays-without-it` | It feeds a loop of coolant, and the loop stays as acts set it, whatever becomes of the enclosure: `facts/loop` loses it. What flows and how warm it is nobody works out, but in a site with a [plant](#power-and-heat) |
 | `link-returns-with-power` | A link comes up by itself once both ends have power |
 | `load-is-not-read` | It does not show what it draws |
 | `loss-and-delay-are-not-told` | It has a link, and its node does not learn what the cable loses or how long it takes. What a real port makes of a bad cable, as a narrower link or errors that it counts, is not known |
@@ -36,7 +37,34 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
   is back. Of one that was never read nothing is told.
 - Its links are down.
 
+## Power and heat
+
+A site that names a [plant file](guides/power-and-heat.md) has more of them:
+
+- **How fast a room warms or cools** is good for no plan. [Which way it goes](guides/power-and-heat.md#what-the-plant-says) is.
+- **An aisle that is not contained** is 1.2 m deep. Neither a site nor a roost says how deep it is, so it is among the `invented`
+  numbers of `check` and of `GET /v0/plant`.
+- **A plant that comes to no rest** begins at 22 C, everywhere in it.
+- **A machine that tells one draw for all of its cords** shares it evenly among those that have power.
+- **A machine that does not tell the speed of its fans** has them at full speed while it has power.
+- **Which circuit of a machine hangs on which loop** goes [by the names of the loops](guides/power-and-heat.md).
+- **A machine is told a change** of 0.2 K or 1 % of a flow, and none that is smaller. Both are invented.
+- **A machine that breathes from the other side** than the rest of its rack stands by itself in the open room.
+- **A machine outside of every hall with a layout** has air of its own, and no room gets warm of it. One in a place that is in
+  such a hall and has no `at` there is refused.
+- **An enclosure that sits in another** is left out, as the readings of that one have its watts and its heat.
+- **A cap on a machine with a node** is shared alike by the parts that take it, however busy each is, and comes a step or two
+  and a tick of the machine after the plant gave it.
+- **An enclosure that names no feed** has power always, and no feed of the plant carries it.
+- **A bus** has no breaker and loses nothing. What is drawn from it is drawn again by the enclosures that feed it.
+- **The water of the building** is a number of each loop and air handler. Nothing warms it.
+- **A loop is lost to its machines** when no pump of it runs, and it is theirs again when one does. A loop that flows and is too
+  warm is not lost.
+- **The water of a door, an air handler and a pump unit** has no leak in the plant.
+
 ## What the other projects assume
+
+- [updraft's list](https://github.com/sineferro/updraft/blob/main/docs/stand-ins.md) is of the power and the heat.
 
 - [flightpath's list](https://github.com/sineferro/flightpath/blob/main/docs/stand-ins.md) is of the networks, also of those that
   run inside parliament.

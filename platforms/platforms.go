@@ -21,14 +21,15 @@ import (
 
 // What a kind cannot be. The error says which key it is, what is written there, and what the platform has.
 var (
-	ErrOther = errors.New("not as the platform is")
-	ErrNone  = errors.New("no such platform")
-	ErrRoost = errors.New("no roost")
+	ErrOther  = errors.New("not as the platform is")
+	ErrNone   = errors.New("no such platform")
+	ErrLayout = errors.New("no such layout")
+	ErrRoost  = errors.New("no roost")
 )
 
 // Of gives what site.ReadWith asks, by the roost in a directory. It puts the external feed and the widths of the links into the
-// kinds that leave them out, and gives every error of every kind at once. A kind of which no node is to be started may have a
-// platform that the roost does not have, and stays as it is written.
+// kinds that leave them out, has the halls and racks that the places are laid out as, and gives every error of all of them at
+// once. A kind of which no node is to be started may have a platform that the roost does not have, and stays as it is written.
 func Of(dir string) func(*site.Site) error {
 	r := &roost{dir: dir, read: map[string]*found{}}
 	return r.complete
@@ -82,6 +83,10 @@ func (r *roost) complete(s *site.Site) error {
 	if err := Check(r.dir); err != nil {
 		return err
 	}
+	return errors.Join(r.layouts(s), r.kinds(s))
+}
+
+func (r *roost) kinds(s *site.Site) error {
 	if len(s.Kinds) == 0 {
 		return nil
 	}
@@ -119,6 +124,7 @@ func (r *roost) complete(s *site.Site) error {
 		if p.bundle != nil {
 			c.wrong = append(c.wrong, fmt.Errorf("%s.bundle: %w", where, p.bundle))
 		}
+		k.Physics, k.Cap = p.Physics, capOf(&p.Hardware, p.Physics)
 		c.kind(&k)
 		s.Kinds[name], checks[name] = k, c
 		for _, enclosure := range sorted(s.Enclosures) {

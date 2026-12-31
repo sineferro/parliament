@@ -337,16 +337,16 @@ If the file is wrong, open to others or gone, the last good tokens stay, and std
 that it gets 401. To end every such token leave the file empty.
 
 Such a token takes the calls that only tell something: `openapi.json`, `status`, `site`, `graphql`, `clock`,
-`controller/clocks`, `enclosures`, `changes`, `GET operator/READ` and, of the acts, `operator/graphql`, which asks the nodes [a
-question](#acts-of-the-nodes). Every other one is refused with 403 `read-only` before its body is read. So are `schedule`, as an
-act that waits may have a password in its body, and `networks/period`, which begins to measure anew. In the reference each call
-says by `x-read-only-token` whether it is for them.
+`controller/clocks`, `alarms`, `enclosures`, `changes`, `plant`, `GET operator/READ` and, of the acts, `operator/graphql`, which
+asks the nodes [a question](#acts-of-the-nodes). Every other one is refused with 403 `read-only` before its body is read. So are
+`schedule`, as an act that waits may have a password in its body, and `networks/period`, which begins to measure anew. In the
+reference each call says by `x-read-only-token` whether it is for them.
 
 What may be a secret is left out of an answer to such a token:
 
 - the `seed` of a node, by which the tokens of its Redfish sessions can be worked out;
-- the value of a machine key that is a setting, a staged setting or the address of an image, in `changes` and in `differs` of the
-  status, where a kind of the site file goes by such a key;
+- the value of a machine key that is a setting, a staged setting, the address of an image or an alarm that somebody set, in
+  `changes` and in `differs` of the status, where a kind of the site file goes by such a key;
 - the `value` of the event `dropped`, which has the body of an act;
 - the texts for people, which are `error` of an event and `error` and `trouble` of a network, as they may name the file of a key.
   The `reason` stays.
@@ -421,6 +421,11 @@ Some things to know:
 - The ports are those of the `kinds`, as all enclosures of a kind have the same. The platform and the bundle are there too, the
   bundle where the site file names it.
 - An enclosure with `in` has no `place`: it is where that one is.
+- A place that [the roost lays out](../reference/site-file.md#places-that-the-roost-lays-out) has its `layout`, or its `row` and
+  `number` in the hall that it is `in`. What is there has its `slot`, with the `unit` that the roost has for it. The sizes and the
+  aisles are not here: `roost layout --json` prints them.
+- A loop has as `serves` all enclosures on it, those at its `manifolds` too. Its `doors` are the places whose rack has a cooled
+  door on it.
 - `rail` is a text, as it may be `none`.
 - `attached` says that somebody else started a node, and `vm` that its host is a virtual machine. No address, file, login or token
   is in the answer. `GET enclosures` has where the BMCs are.
@@ -653,7 +658,7 @@ at every enclosure as `site-holds`, and `enclosures` has the call to use:
 | The same of a port of the kind without a cable | `facts/link`, which moves one there |
 | `machine-condition` of a leak detector of the site | `facts/leak` |
 | `machine-condition` of one of the kind's `flows` | `facts/loop` |
-| `machine-input` of the signal that the kind has as `share` | `operator/machine-hold`, which holds the signal at a value whatever the site gives it |
+| `machine-input` and `machine-inputs` of a signal that the site gives, as the kind's `share` or what the [plant](power-and-heat.md) tells a machine | `operator/machine-hold`, which holds the signal at a value whatever the site gives it |
 | `clock-advance`, `clock-scale` | `clock/scale`. Site time cannot jump |
 | `schedule-add` | `schedule/add` |
 | `schedule-clear` | `schedule/clear` |
@@ -1083,6 +1088,7 @@ they were not told already. In a container the directory has to be on a volume t
 | | In the next `serve` |
 |---|---|
 | The facts | As they were. A plug that was on its way to another port arrives two seconds after the start |
+| What works out [the power and the heat](power-and-heat.md#a-run-that-goes-on) | As it was, by the names that the files still have |
 | Acts that waited | None is done, as site time begins anew. Each is `dropped` among the events, with the act as its value, as the schedule had it. stderr has its number, its name and its instant, and not its body, which may hold a password |
 | Why the run was not valid | What holds until it is accepted still holds. The rest is in `whyBefore`, with what was there. After a kill there is `cut-short` too, and `half-restored` where a restore had not reached every node |
 | A node that ran on | As it is. One that is another run than before is `new-run` |
@@ -1102,7 +1108,8 @@ Later releases read the file. One that is damaged, or that a later release wrote
 and by every `serve` but one with `--fresh`, as nobody can tell which files of the networks are its own. Nothing is removed then.
 `serve` ends with 4 rather than go on from facts or waiting acts of a site file or a `--name` that is another by now: what a name
 meant then it may not mean now. Give it what it had, or `--fresh`. Where no fact was changed and no act waited, a changed site
-file is taken, and why the run was not valid goes on as in the table.
+file is taken, and why the run was not valid goes on as in the table. A feed or a loop that is off only because the plant has it
+without power counts as no such fact.
 
 It is the same site file wherever it is named from, as `site.yaml` or by its whole path, as long as a relative `vm` in it is the
 same file. A changed roost does not make it another either, also where the file leaves the widths of ports or the feed to it. The
@@ -1129,7 +1136,7 @@ What is drawn from a bus is the sum of what its enclosures draw, as they were la
 shares of that, and one that does not deliver has none. `/facts/buses/NAME` in the status has both, as `drawn` and `shares`. An
 enclosure that does not say what it draws, or whose node is gone, is not in the sum and is named under `unread`.
 
-Where a kind names a [`share`](../reference/site-file.md#kinds), its nodes are told theirs, by tyto's act `machine-input`, in
+Where a kind names a [`share`](../reference/site-file.md#kinds), its nodes are told theirs, by tyto's act `machine-inputs`, in
 whole watts. `share` of the enclosure in the status is what its node holds. What the enclosure itself draws then follows in the
 node, by its own model.
 
@@ -1140,7 +1147,7 @@ draw from a bus and none of them has said how much, nobody is told.
 A share has no instant of its own. It is told as the readings come, and is never `late` or `missed`. It goes from node to node
 about as fast as they are read, ten times a second, and a platform may show it only with its next tick. A node that is a new run
 is told again. Whoever wants another value holds the signal by the node's `machine-hold`, which parliament leaves alone; one set
-by `machine-input` is put right.
+by hand as an input is put right.
 
 A node that refuses its share, as one whose tyto does not have the act or whose signal takes no input, is `refused`, once, and
 `differs` from then on. It is not asked again until it is another run or life.
@@ -1203,6 +1210,38 @@ One that cannot be read has a `reason` in place of both, and no time:
 
 Where the BMC of a node that parliament started gives no answer, the node is asked once whether it is out, and has 5 s more for
 that, whatever number of addresses the BMC has.
+
+### The alarms of the machines
+
+`GET alarms` reads what each machine tells of now, all enclosures at once. Each of the `alarms` in the answer is one that
+stands, with the `enclosure`, its `name`, whose it is, the `key` of the machine that it stands by, since when, and the `value`
+of the key then. `part` is what the key is of, and `health` has the part whose health the alarm changes, which may be another.
+An alarm that stands by two parts is there twice. The words are tyto's, whose operator's guide says what each means:
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/alarms
+curl -H "Authorization: Bearer $token" "$api/v0/operator/alarms?enclosure=tray-1"
+```
+
+The second has all alarms of one machine, those that do not stand too, and what each waits for and does. `alarms-set`,
+`alarms-clear` and `alarms-enable` are [acts of the nodes](#acts-of-the-nodes) as any other, and may wait in the schedule:
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/operator/alarms-set -d '{"enclosures": ["tray-1", "tray-2"],
+  "body": {"name": "hot", "when": {"past": "gpu1.temp0.upper-critical"}, "health": {"of": "gpu1", "is": "warning"}}}'
+curl -H "Authorization: Bearer $token" $api/v0/operator/alarms-clear -d '{"enclosures": ["tray-1"], "body": {"name": "hot"}}'
+```
+
+An enclosure whose alarms cannot be read is among the `unread`, with the `reason`:
+
+| `reason` | |
+|---|---|
+| `not-joined` | The enclosure's node is not there |
+| `no-answer` | None came in time, or it is not as tyto's API has it |
+| `no-act` | The node's tyto has no list of alarms |
+| `no-read-token`, `read-token-refused` | As for [any read by a token that may only read](#tokens-that-may-only-read) |
+
+Any other is the node's own word for why it refused, or `refused` if it gave none.
 
 ## Hosts that are virtual machines
 
@@ -1428,9 +1467,12 @@ file, the code is 10.
 With `--from` the API answers before the site is the snapshot. The status has `restoring` in `why` until then, and what is asked
 for meanwhile is lost with the restore.
 
-There is a snapshot only if every node took its own at the instant. Where one refuses, comes too late or ends, there is none, and
-the site is as it was: ask again. In a pause the nodes' clocks stand, and so does all that a schedule would do. There each is told
-directly, and what a tool does to a node meanwhile may be in the snapshot of that node alone.
+There is a snapshot only if every node took its own at the instant. Where one was late, as on a busy machine, parliament has all
+take another, up to four in all, and tells the nodes earlier each time. So a node that takes up to a second to reach is no
+hindrance. An act that is asked for meanwhile is done after the instant, up to 1 s of real time later than else. Where a node
+refuses, ends or is late each time, there is no snapshot, and the site is as it was. In a pause the nodes' clocks stand, and so
+does all that a schedule would do. There each is told directly, and what a tool does to a node meanwhile may be in the snapshot
+of that node alone.
 
 A refusal has the enclosures that are the cause under `enclosures`, each with a word: its state, the node's own reason,
 `no-answer`, `token-refused`, or one that [the reference](../reference/operator-api.json) gives with the reason. But for

@@ -91,5 +91,5 @@ func (s *server) read(ctx context.Context, in *ofRead) (json.RawMessage, error) 
 	case reconcile.NotJoined, reconcile.NoReadToken:
 		status = http.StatusConflict
 	}
-	return nil, &refusal{status: cmp.Or(not.Status, status), Reason: cmp.Or(not.Reason, "refused"), Enclosure: in.Enclosure}
+	return nil, &refusal{status: cmp.Or(not.Status, status), Reason: cmp.Or(not.Reason, noReason), Enclosure: in.Enclosure}
 }

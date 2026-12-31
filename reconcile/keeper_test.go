@@ -245,7 +245,7 @@ func run(t *testing.T, change func(r *rig, s *site.Site, a, b *fake.Config), tes
 		ctx, cancel := context.WithCancel(t.Context())
 		over := make(chan struct{})
 		go func() { defer close(over); r.k.Run(ctx) }()
-		r.join("shelf", fake.New(clk, fake.Config{Feed: "ac", Input: "out.load", Links: map[string]int{"p0": 2}}), 1)
+		r.join("shelf", fake.New(clk, fake.Config{Feed: "ac", Inputs: []string{"out.load"}, Links: map[string]int{"p0": 2}}), 1)
 		r.join("a", r.a, 1)
 		r.join("b", r.b, 1)
 		r.passes(3)
@@ -1430,7 +1430,7 @@ func TestStandIns(t *testing.T) {
 		tray.Flows, tray.ReleasesPerst = []string{"flow0"}, site.States{{fake.HostPower: "on"}}
 		a.Detectors = append(a.Detectors, "flow0")
 		s.Kinds["tray"], s.Kinds["bare"] = tray, site.Kind{}
-		s.Loops = map[string]site.Loop{"cdu": {Serves: []string{"a", "b"}}}
+		s.Loops = map[string]site.Loop{"cdu": {Serves: []string{"a", "b"}, From: []string{"e"}, Need: 1}}
 		s.Enclosures["b"] = site.Enclosure{Kind: "bare", From: []string{"bar"}, Need: 1}
 		s.Kinds["told"], s.Kinds["untold"] = site.Kind{Perst: "slot.perst"}, site.Kind{Perst: "slot.perst"}
 		s.Enclosures["c"] = site.Enclosure{Kind: "told", In: "a", Need: 1}
@@ -1453,7 +1453,7 @@ func TestStandIns(t *testing.T) {
 			"told":   {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoSerial, ShortReset},
 			"untold": {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst, NoSerial},
 			"card":   {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst},
-			"alone":  {NoFeed, OwnID, NoDetectors, NoLoad, NoPosition, NoPerst},
+			"alone":  {NoFeed, OwnID, NoDetectors, NoLoad, LoopStays, NoPosition, NoPerst},
 		})
 	})
 }
