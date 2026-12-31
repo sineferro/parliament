@@ -105,6 +105,8 @@ func delayAct(link string, d time.Duration) Act {
 func plugAct(links ...string) Act    { return Act{Plugged: &PluggedAct{links}} }
 func loopAct(name, state string) Act { return Act{Loop: &LoopAct{name, state}} }
 
+func plants(a Act) Act { a.Plant = true; return a }
+
 type said struct {
 	by string
 	r  Reading
@@ -624,6 +626,48 @@ func TestLoop(t *testing.T) {
 	flow("with both back", "ok")
 }
 
+// Somebody's word about a feed or a loop, and what the plant has it as, are kept apart: neither undoes the other.
+func TestWhatThePlantHasIt(t *testing.T) {
+	type is struct {
+		on, byPlant bool
+		asked       int
+	}
+	for _, c := range []struct {
+		name  string
+		vain  bool // whether it would have no power
+		steps []Act
+		want  is
+	}{
+		{"at first", false, nil, is{on: true}},
+		{"switched off", false, []Act{feedAct("whip-1", false)}, is{asked: 1}},
+		{"dark", false, []Act{plants(feedAct("whip-1", false))}, is{byPlant: true}},
+		{"dark and back", false, []Act{plants(feedAct("whip-1", false)), plants(feedAct("whip-1", true))}, is{on: true}},
+		{"dark and then switched off", false, []Act{plants(feedAct("whip-1", false)), feedAct("whip-1", false)}, is{asked: 1}},
+		{"dark and then switched on", false, []Act{plants(feedAct("whip-1", false)), feedAct("whip-1", true)},
+			is{on: true, asked: 1}},
+		{"switched off and then dark", false, []Act{feedAct("whip-1", false), plants(feedAct("whip-1", false))}, is{asked: 1}},
+		{"switched on with none before it", true, []Act{feedAct("whip-1", false), feedAct("whip-1", true)},
+			is{byPlant: true, asked: 2}},
+		{"switched off, and on in the plant", false, []Act{feedAct("whip-1", false), plants(feedAct("whip-1", true))},
+			is{on: true, asked: 1}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := New(demo())
+			m.Powerless(func(a Act) bool {
+				return c.vain && (a.Feed != nil && a.Feed.Feed == "whip-1" || a.Loop != nil && a.Loop.Loop == "cdu")
+			})
+			for _, a := range c.steps {
+				do(t, m, a, Act{Loop: &LoopAct{"cdu", word(a.Feed.On, LoopOK, LoopLost)}, Plant: a.Plant})
+			}
+			s, w := m.State(), m.Words()
+			f, l := w.Feeds["whip-1"], w.Loops["cdu"]
+			same(t, "the feed", is{s.Feeds["whip-1"].On, f.ByPlant, f.Asked}, c.want)
+			same(t, "the loop", is{s.Loops["cdu"].State == LoopOK, l.ByPlant, l.Asked}, c.want)
+			same(t, "the AC of what hangs on it", m.State().Enclosures["shelf-1"].AC, c.want.on)
+		})
+	}
+}
+
 func TestLoad(t *testing.T) {
 	watts := func(name, text string) said { return said{name, Reading{"watts": text}} }
 	two := []any{watts("tray-1", "600"), watts("tray-2", "300.5")}
@@ -772,6 +816,7 @@ func TestRefused(t *testing.T) {
 		want error
 	}{
 		{"nothing", Act{}, ErrAct},
+		{"a bus by the plant", plants(busAct("bar", true)), ErrAct},
 		{"two at once", Act{Feed: &FeedAct{"whip-1", false}, Bus: &BusAct{"bar", true}}, ErrAct},
 		{"a feed", feedAct("bar", false), ErrUnknown},
 		{"a bus", busAct("whip-1", true), ErrUnknown},
@@ -916,6 +961,7 @@ func TestOnlyTheLastCounts(t *testing.T) {
 					do(t, fresh, final[about])
 				}
 				fresh.facts, fresh.outdated = before, maps.Clone(m.outdated) // a replay loses AC in another order
+				fresh.asked = m.asked                                        // and acts less often
 				same(t, "changes", changes, fresh.settle())                  // all of it worked out again
 				same(t, "facts", m.facts, fresh.facts)
 				same(t, "wants", m.Wants(), fresh.Wants())

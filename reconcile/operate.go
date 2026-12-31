@@ -121,6 +121,7 @@ type thing struct {
 	Port      string  `json:"port"`
 	Signal    string  `json:"signal"`
 	Links     []thing `json:"links"`
+	Inputs    []thing `json:"inputs"`
 }
 
 // heldBy is the enclosure that holds what an act would change at one that sits in it, "" for none, as before that one was read.
@@ -150,7 +151,7 @@ func (k *Keeper) callInstead(enclosure, act string, body json.RawMessage) string
 		return "" // the node refuses it
 	}
 	wants := k.wants[enclosure]
-	for _, t := range append(of.Links, of) {
+	for _, t := range slices.Concat(of.Links, of.Inputs, []thing{of}) {
 		key, port := "", ""
 		switch act {
 		case "machine-ac-loss", "machine-ac-restore":
@@ -170,8 +171,8 @@ func (k *Keeper) callInstead(enclosure, act string, body json.RawMessage) string
 			}
 		case "machine-condition":
 			key = healthKey(t.Component)
-		case "machine-input":
-			if key = statekey.Input(t.Signal).String(); key == k.shareKey(enclosure) {
+		case "machine-input", nodeapi.MachineInputs:
+			if key = statekey.Input(t.Signal).String(); k.takesInput(enclosure, key) {
 				return callHold
 			}
 		}

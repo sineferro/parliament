@@ -25,11 +25,12 @@ var (
 	ErrKeptRoost   = errors.New("snapshot: a plug was moved to a port that is not as wide as its own in this roost")
 )
 
-// Kept is what a run directory keeps of a site: what the site is of, what its keeper holds, and the number of what the networks
-// inside have beside the file.
+// Kept is what a run directory keeps of a site: what the site is of, what its keeper holds, the number of what the networks
+// inside have beside the file, and what the plant has for the next run, nil for a site without one.
 type Kept struct {
-	Of       Of  `json:"of"`
-	Networks int `json:"networksNumber"`
+	Of       Of              `json:"of"`
+	Networks int             `json:"networksNumber"`
+	Plant    json.RawMessage `json:"plant,omitempty"`
 	reconcile.Kept
 }
 
@@ -60,8 +61,12 @@ func ReadKept(path string) (*Kept, error) {
 }
 
 // For gives what a site goes on from. A changed site file may mean something else by a name, so the facts of another are never
-// taken. Where none was changed the rest goes on: what was doubted, and which runs the nodes were in.
+// taken, but for what followed from the plant: that goes by names itself, and says anew what follows. Where none was changed the
+// rest goes on: what was doubted, and which runs the nodes were in.
 func (k *Kept) For(of Of, s *site.Site) (*reconcile.Kept, error) {
+	if s.Plant == nil {
+		k.Facts.Acts = slices.DeleteFunc(k.Facts.Acts, func(a facts.Act) bool { return a.Plant })
+	}
 	if k.Of.Site == of.Site && k.Of.Name == of.Name {
 		if !fits(s, reconcile.Saved{Facts: k.Facts}) {
 			return nil, ErrKeptRoost
@@ -71,14 +76,18 @@ func (k *Kept) For(of Of, s *site.Site) (*reconcile.Kept, error) {
 		}
 		return &k.Kept, nil
 	}
-	if len(k.Facts.Acts)+len(k.Facts.Plugs)+len(k.Waiting) > 0 {
+	if len(k.Facts.Plugs)+len(k.Waiting) > 0 || slices.ContainsFunc(k.Facts.Acts, func(a facts.Act) bool { return !a.Plant }) {
 		return nil, ErrKeptOther
 	}
+	m := facts.New(s)
+	k.Facts.Acts = slices.DeleteFunc(k.Facts.Acts, func(a facts.Act) bool { return m.Check(a) != nil })
 	clear(k.Facts.Gone)
+	clear(k.Facts.Asked)
 	away := func(name string) bool { _, ok := s.Enclosures[name]; return !ok }
 	maps.DeleteFunc(k.Runs, func(name, _ string) bool { return away(name) })
 	maps.DeleteFunc(k.Failed, func(name string, _ []string) bool { return away(name) })
 	maps.DeleteFunc(k.Counted, func(name string, _ map[string]uint64) bool { return away(name) })
 	k.NewRuns = slices.DeleteFunc(k.NewRuns, away)
+	k.Facts.Outdated = slices.DeleteFunc(k.Facts.Outdated, away)
 	return &k.Kept, nil
 }

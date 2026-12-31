@@ -43,7 +43,8 @@ Imports go down only, and `layers_test.go` holds them to it. A new package gets 
 of the linter, as its table is closed: a package that has no place fails, and files for other systems are looked at too.
 
 1. **What a site is.** `site` is what the file says, and reads no roost. `platforms` holds that to the platforms of a roost, by
-   roost's own packages, and puts in what the file leaves to them: it alone knows how a roost is written. `facts` is what is so
+   roost's own packages, and puts in what the file leaves to them, and the halls and racks that its places name: it alone knows
+   how a roost is written. `facts` is what is so
    now: devices, feeds, buses, loops and links. They know no node, no time and no network. `network` tells a site and its facts to
    flightpath's `topology/report`, which reports what each network is worth and how far it is off what it was meant to be. It also
    writes the file of a site around a network that flightpath's library has made. Which cable is where and what a network is meant
@@ -52,6 +53,7 @@ of the linter, as its table is closed: a package that has no place fails, and fi
    `nodeapi`.
 3. **Keeping them.** `timing`, `reconcile` and `snapshot` keep the nodes as the facts are, and `events` has what happened.
 4. **Networks inside.** `fabrics` runs networks of flightpath over the cables and the power, and alone imports what runs them.
+   `plant` does the same with updraft: it steps the power and the heat by what `reconcile` last read, and has no equation.
 5. **Drivers.** `api` shows and steers all that, and holds none of it. `graph` answers its questions in GraphQL: it walks the
    graph that `facts` works by, and has the names of the site file from the side that `facts` has no use for. `scenario` is a
    client of the API.
@@ -98,6 +100,11 @@ parliament's.
 
 No other package imports it.
 
+## What comes from updraft
+
+[updraft](https://github.com/sineferro/updraft) has the physics of power and heat. `plant` makes its plant file of the site's
+places and the user's own, steps it, and keeps its state. `api` and `graph` show what it says, by its own types.
+
 ## What comes from roost
 
 [roost](https://github.com/sineferro/roost) defines how a platform is written, and with that the machine keys, by which a node
@@ -109,8 +116,13 @@ key newer than tyto's passes `parliament check`, and the node that is to serve i
   says where not. No other package reads one: whoever reads a site file is given a function.
 - `site`, `lab`, `platforms` and `reconcile` take the form of the keys, `platform/statekey`, and spell none
   themselves: a key has one definition, and that is roost's.
+- `site` takes the reading of a range, `format/numbered`, and the form of a name, `format/naming`, so that both are the same in a
+  site file and in a roost.
+- `site` holds halls and racks as roost has read them, by the types of `format/layoutfile`. `platforms` reads them, and `site`
+  holds the places, slots and loops of the file to them.
 
-The last imports the standard library alone, so it brings nothing with it.
+`format/numbered` and `format/naming` import the standard library alone, and `platform/statekey` one small package of libhootl
+beside it, so they bring next to nothing with them.
 
 ## What comes from tyto
 
@@ -119,7 +131,7 @@ imports of tyto says how to do that, and links nothing of what a node is made of
 
 | Package here | Takes |
 |---|---|
-| `timing`, `reconcile`, `snapshot`, `scenario`, `api`, `internal/serve` | The client of a node, from `nodeapi` |
+| `timing`, `reconcile`, `snapshot`, `scenario`, `api`, `internal/serve` | The client of a node, from `nodeapi`, and for `api` what an alarm is, from `nodeapi/bodies` |
 | `fleet` | What a node writes of its addresses and login as it starts, from `inventory` |
 | The tests of the first | The fake node, from `nodeapi/fake`, and what both it and a real one are held to, from `nodeapi/nodetest` |
 

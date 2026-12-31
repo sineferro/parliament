@@ -16,13 +16,15 @@ A [site file](reference/site-file.md) states the **enclosures**, the **places** 
 |---|---|
 | Feed | Power from outside, as a whip. It is on or off |
 | Bus | What enclosures such as shelves deliver to and others draw from. It is down once too few deliver |
-| Loop | A coolant loop. It is `ok`, `lost` or `isolated` |
+| Loop | A coolant loop: the enclosures and the cooled doors on it, and what sends the coolant round. It is `ok`, `lost` or `isolated` |
 | Link | A cable between two ports, as a rule of two enclosures. It is up only where the ports at both ends are ready, which takes power |
 | Slot | An enclosure may sit in another, as a computer with a BMC of its own in a slot of a server. It is out with that one, and held in reset by it |
 | Path | Links that are pulled and put back together, as the cables of one tray |
 
 An enclosure is of a **kind**, which names the platform that its node serves, and the keys by which that platform shows its power,
-its load and the rest. So what differs between machines is in the site file and in the roost, and never in parliament's code.
+its load and the rest. A place may name a hall or a rack that
+[the roost describes](reference/site-file.md#places-that-the-roost-lays-out), and then says only which enclosure is in which slot.
+So what differs between machines is in the site file and in the roost, and never in parliament's code.
 
 ## Facts and nodes
 

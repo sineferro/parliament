@@ -196,7 +196,7 @@ func TestASnapshotWaitsForTheOneBefore(t *testing.T) {
 		goOn := make(chan struct{})
 		snapshot := func(what string, networks func()) func() {
 			return func() {
-				if _, err := r.k.Snapshot(r.Context(), take, func() { begins(what); networks() }); err != nil {
+				if _, err := r.k.Snapshot(r.Context(), take, 0, func() { begins(what); networks() }); err != nil {
 					r.Error(err)
 				}
 			}

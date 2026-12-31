@@ -1,0 +1,25 @@
+# A switch that takes its air in at the rear and blows it out at its ports. Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: example-leaf
+computers:
+  host: {}
+components:
+  asic: {kind: switch}
+  fan1: {kind: fan}
+  fan2: {kind: fan}
+  chassis: {kind: chassis}
+power:
+  sources: {feed: {external: true}}
+  graph: {feed: [chassis]}
+signals:
+  chassis.power: {from: "on(host.power, 400, 50)"}
+wiring:
+  bmc: {sensors: ["chassis.*"], power: host, boot: 10s}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: power-on, standby: propagate, host-reset: propagate, dc-cycle: propagate,
+      ac-cycle: propagate}
+hosts:
+  host: {complete: OSRunning}

@@ -37,8 +37,11 @@ type Model struct {
 	index map[string]int      // where in the site's order each link is, by name
 
 	// What acts and readings set. What is not in them is as at the start.
-	off, broken, out map[string]bool
+	off, broken, out map[string]bool // off is by somebody's word, and so is loops
 	loops, leaks     map[string]string
+	dark, dry        map[string]bool // the feeds and loops that the plant has without power, whatever somebody's word is
+	asked            map[string]int  // by the key of a feed or a loop, how often somebody said how it is to be
+	vain             Powerless
 	readings         map[string]Reading
 	gone             map[string]bool // the enclosures whose node left or stopped answering
 	outdated         map[string]bool // those whose reading is of before their AC fell
@@ -99,6 +102,7 @@ func New(s *site.Site) *Model {
 		takes: map[string][]string{}, gives: map[string][]string{}, cools: map[string][]string{},
 		at: map[string]int{}, holds: map[string][]string{}, perst: map[string]int{}, index: map[string]int{},
 		off: map[string]bool{}, broken: map[string]bool{}, out: map[string]bool{},
+		dark: map[string]bool{}, dry: map[string]bool{}, asked: map[string]int{},
 		loops: map[string]string{}, leaks: map[string]string{}, readings: map[string]Reading{}, gone: map[string]bool{},
 		outdated: map[string]bool{},
 		loss:     map[string]float64{}, delay: map[string]duration.Duration{}, cables: slices.Clone(s.Links),
@@ -322,12 +326,15 @@ func (m *Model) check(a Act) (do func(), err error) {
 			n++
 		}
 	}
-	if n != 1 {
+	if n != 1 || a.Plant && a.Feed == nil && a.Loop == nil {
 		return nil, ErrAct
 	}
 	switch {
 	case a.Feed != nil:
-		return mark(m.off, m.site.Feeds, a.Feed.Feed, !a.Feed.On)
+		if _, ok := m.site.Feeds[a.Feed.Feed]; !ok {
+			return nil, ErrUnknown
+		}
+		return func() { m.switched(*a.Feed, a.Plant) }, nil
 	case a.Bus != nil:
 		return mark(m.broken, m.site.Buses, a.Bus.Bus, a.Bus.Broken)
 	case a.Path != nil:
@@ -345,7 +352,7 @@ func (m *Model) check(a Act) (do func(), err error) {
 		if !slices.Contains([]string{LoopOK, LoopLost, LoopIsolated}, a.Loop.State) {
 			return nil, ErrValue
 		}
-		return func() { m.loops[a.Loop.Loop] = a.Loop.State }, nil
+		return func() { m.looped(*a.Loop, a.Plant) }, nil
 	default:
 		_, enclosure := m.site.Enclosures[a.Leak.Place]
 		if _, place := m.site.Places[a.Leak.Place]; !enclosure && !place {
@@ -355,6 +362,47 @@ func (m *Model) check(a Act) (do func(), err error) {
 			return nil, ErrValue
 		}
 		return func() { m.leaks[a.Leak.Place] = a.Leak.Size }, nil
+	}
+}
+
+// Words is what somebody said of every feed and loop, apart from what State has them as.
+func (m *Model) Words() Words {
+	w := Words{Feeds: map[string]Word{}, Loops: map[string]Word{}}
+	for name := range m.site.Feeds {
+		w.Feeds[name] = Word{m.asked[KeyFeed+name], !m.off[name] && m.dark[name]}
+	}
+	for name := range m.site.Loops {
+		w.Loops[name] = Word{m.asked[KeyLoop+name], m.wanted(name) == LoopOK && m.dry[name]}
+	}
+	return w
+}
+
+// Powerless has an act that switches on what p says it of leave that without power, until the plant gives another.
+func (m *Model) Powerless(p Powerless) { m.vain = p }
+
+func (m *Model) inVain(a Act) bool { return m.vain != nil && m.vain(a) }
+
+// switched and looped do an act of somebody's, or of the plant's, whose own word leaves what somebody switched off as it is.
+func (m *Model) switched(a FeedAct, plant bool) {
+	if !plant {
+		m.asked[KeyFeed+a.Feed]++
+		m.off[a.Feed], m.dark[a.Feed] = !a.On, a.On && m.inVain(Act{Feed: &a})
+		return
+	}
+	if m.dark[a.Feed] = !a.On; a.On {
+		m.off[a.Feed] = false
+	}
+}
+
+func (m *Model) looped(a LoopAct, plant bool) {
+	ok := a.State == LoopOK
+	if !plant {
+		m.asked[KeyLoop+a.Loop]++
+		m.loops[a.Loop], m.dry[a.Loop] = a.State, ok && m.inVain(Act{Loop: &a})
+		return
+	}
+	if m.dry[a.Loop] = !ok; ok {
+		m.loops[a.Loop] = LoopOK
 	}
 }
 
@@ -566,7 +614,7 @@ func (m *Model) list() []Change {
 	feeds, buses, enclosures := sorted(m.site.Feeds), sorted(m.site.Buses), sorted(m.site.Enclosures)
 
 	for _, name := range feeds {
-		own(KeyFeed, name, word(m.off[name], "off", "on"))
+		own(KeyFeed, name, word(m.on(name), "on", "off"))
 	}
 	for _, name := range buses {
 		own(KeyBroken, name, word(m.broken[name], "true", "false"))
@@ -627,10 +675,12 @@ func (m *Model) isOut(name string) bool { return m.out[name] || m.out[m.site.Enc
 // supplies says whether a feed or a bus gives power.
 func (m *Model) supplies(name string) bool {
 	if _, ok := m.site.Feeds[name]; ok {
-		return !m.off[name]
+		return m.on(name)
 	}
 	return m.up[name]
 }
+
+func (m *Model) on(feed string) bool { return !m.off[feed] && !m.dark[feed] }
 
 // feeds says of each external feed of an enclosure's hardware whether it has power, nil where the site does not tell them apart.
 func (m *Model) feeds(name string) map[string]bool {
@@ -689,7 +739,14 @@ func (m *Model) kind(enclosure string) site.Kind {
 	return m.site.Kinds[m.site.Enclosures[enclosure].Kind]
 }
 
-func (m *Model) loop(name string) string { return cmp.Or(m.loops[name], LoopOK) }
+func (m *Model) loop(name string) string {
+	if is := m.wanted(name); is != LoopOK || !m.dry[name] {
+		return is
+	}
+	return LoopLost
+}
+
+func (m *Model) wanted(loop string) string { return cmp.Or(m.loops[loop], LoopOK) }
 
 // flows says whether every loop that serves an enclosure has coolant for it.
 func (m *Model) flows(enclosure string) bool {

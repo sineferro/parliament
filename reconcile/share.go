@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/sineferro/roost/platform/statekey"
-	"github.com/sineferro/tyto/nodeapi"
 )
 
 // A node is told its share when that is off by more than both of these from what the node was told, or is none by now. Readings
@@ -19,7 +18,7 @@ const (
 
 type inputBody struct {
 	Signal string `json:"signal"`
-	Value  string `json:"value"`
+	Value  string `json:"value,omitempty"`
 }
 
 // shareKey is the key at which an enclosure's node holds its share, "" for one that takes none. The signal itself may read
@@ -38,13 +37,9 @@ func (k *Keeper) shareTarget(n *node) (t order, held bool) {
 		return t, true
 	}
 	watts, known := k.model.Share(n.enclosure)
-	watts = math.Round(watts)
-	t.text = strconv.FormatFloat(watts, 'f', 0, 64)
 	signal := k.site.Kinds[k.site.Enclosures[n.enclosure].Kind].Share
-	t.act = nodeapi.Act{Name: "machine-input", Body: inputBody{signal, t.text}}
-	has, err := strconv.ParseFloat(n.state[t.key].Text, 64)
-	near := math.Abs(watts-has) <= max(shareWatts, sharePart*has) && (watts > 0 || has == 0)
-	return t, !known || err == nil && near
+	a := n.inputAside(Input{Signal: signal, Value: watts, Near: shareWatts, Part: sharePart}, 0)
+	return a.order, !known || a.held
 }
 
 // showShare adds the share to what is shown of a node. It requires k.mu.

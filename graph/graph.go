@@ -15,6 +15,7 @@ import (
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -27,12 +28,15 @@ type Graph struct {
 	site    *site.Site
 	now     func() (*facts.Graph, uint64)
 	records func() []fleet.Record
+	heat    func() plant.Status // nil for a site without a plant
 	schema  *gqlguard.Schema
 
 	places, kinds, feeds, buses, loops, paths, enclosures, networks []string // sorted
 
 	at       map[string]*sits    // by place
 	holds    map[string][]string // by enclosure, those that sit in it
+	rounds   map[string][]string // by enclosure, the loops that it feeds
+	doors    map[string]string   // by place, the loop that the door of its rack is on
 	are      map[string][]string // by kind, its enclosures
 	ports    map[string][]string // by kind, sorted
 	along    map[string][]int    // by path, where in the site's order its links are
@@ -48,12 +52,14 @@ type joint struct{ kind, component string }
 type sits struct{ places, feeds, buses, loops, enclosures []string }
 
 // New is the graph of a site, whose facts now gives, with the number of the newest event in them. records is what the inventory
-// holds. It panics where the schema and the types here do not fit together.
-func New(s *site.Site, now func() (*facts.Graph, uint64), records func() []fleet.Record) *Graph {
-	g := &Graph{site: s, now: now, records: records,
+// holds, and heat what the plant says, nil for none. It panics where the schema and the types here do not fit together.
+func New(s *site.Site, now func() (*facts.Graph, uint64), records func() []fleet.Record,
+	heat func() plant.Status) *Graph {
+	g := &Graph{site: s, now: now, records: records, heat: heat,
 		places: sorted(s.Places), kinds: sorted(s.Kinds), feeds: sorted(s.Feeds), buses: sorted(s.Buses), loops: sorted(s.Loops),
 		enclosures: sorted(s.Enclosures), networks: sorted(s.Networks),
-		at: map[string]*sits{}, holds: map[string][]string{}, are: map[string][]string{}, ports: map[string][]string{},
+		at: map[string]*sits{}, holds: map[string][]string{}, rounds: map[string][]string{}, doors: map[string]string{},
+		are: map[string][]string{}, ports: map[string][]string{},
 		along: map[string][]int{}, linksOf: map[string][]int{}, joined: map[string][]joint{},
 		networkA: make([]string, len(s.Links))}
 	for _, name := range g.places {
@@ -76,7 +82,14 @@ func New(s *site.Site, now func() (*facts.Graph, uint64), records func() []fleet
 		add(s.Buses[name].At.Place, func(at *sits) *[]string { return &at.buses }, name)
 	}
 	for _, name := range g.loops {
-		add(s.Loops[name].At.Place, func(at *sits) *[]string { return &at.loops }, name)
+		l := s.Loops[name]
+		add(l.At.Place, func(at *sits) *[]string { return &at.loops }, name)
+		for _, from := range l.From {
+			g.rounds[from] = append(g.rounds[from], name)
+		}
+		for _, place := range l.Doors {
+			g.doors[place] = name
+		}
 	}
 	for _, name := range g.enclosures {
 		e := s.Enclosures[name]
@@ -116,6 +129,7 @@ type question struct {
 	*gqlguard.Budget
 	facts *facts.Graph
 	bmcs  func() map[string][]fleet.BMC
+	heat  func() *plant.Status // nil without a plant
 }
 
 // Ask answers a question, all of it of one moment, and gives the number of the newest event then. operation is the one to answer
@@ -139,6 +153,13 @@ func (g *Graph) question(b *gqlguard.Budget) (*question, uint64) {
 				all[r.Name] = r.BMCs
 			}
 			return all
+		}),
+		heat: sync.OnceValue(func() *plant.Status {
+			if g.heat == nil {
+				return nil
+			}
+			is := g.heat()
+			return &is
 		})}, seq
 }
 

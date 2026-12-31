@@ -16,6 +16,7 @@ import (
 	"github.com/graph-gophers/graphql-go/ast"
 
 	"github.com/sineferro/libhootl/api/gqlguard"
+	"github.com/sineferro/roost/format/layoutfile"
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
@@ -26,7 +27,8 @@ import (
 // all has something of every type of the schema, and what may not be in an answer.
 const all = `apiVersion: parliament/v0
 kind: Site
-places: {hall: {kind: hall}, r1: {kind: rack, in: hall}}
+places: {hall: {kind: hall}, r1: {kind: rack, in: hall}, pod: {kind: hall, layout: a-hall},
+  r2: {kind: rack, in: pod, at: row-1/1}}
 networks:
   ib: {technology: NDR, shape: fat-tree, blocking: "4:2", throughput: "1/2", rails: 2, deviationAcceptedBy: a pillar,
     tolerance: {blocking: "3:1", throughput: "1/3", cables: 4}}
@@ -45,9 +47,9 @@ kinds:
     passes: false}
   inner: {platform: inner, perst: slot.perst}
   twin: {platform: twin}
-feeds: {whip: {at: r1/40, capacity: 6000.5}, spare: {at: hall}}
-buses: {bar: {at: r1/39, from: ["shelf-{1..2}"], need: 2, capacity: 5000}}
-loops: {cool: {at: hall, serves: [h-1]}, unused: {at: r1/38}}
+feeds: {whip: {at: r1/40, capacity: 6000.5}, spare: {at: r2/cdu}}
+buses: {bar: {at: r1/39, from: ["shelf-{1..2}"], need: 2, capacity: 5000}, other: {at: r2/cdu, from: [pump]}}
+loops: {cool: {at: hall, serves: [h-1]}, unused: {at: r1/38}, round: {at: r2/cdu, from: [pump], serves: [r2/door, r2/main]}}
 enclosures:
   "shelf-{1..2}": {kind: shelf, at: "r1/{1..2}", feeds: {from: [whip]}}
   h-1: {kind: host, at: r1/3, feeds: {from: [bar, whip], need: 2}, group: g1, attach: "operator.example:9001",
@@ -55,6 +57,8 @@ enclosures:
   h-2: {kind: host, at: hall, vm: settings-of-a-vm.yaml}
   card: {kind: inner, in: h-1}
   sw: {kind: switch, at: r1/4, level: 1}
+  pump: {kind: inner, at: r2/cdu}
+  wet: {kind: inner, at: r2/tray}
   tw: {kind: twin, at: r1/5, feeds: {from: {feed-b: bar, feed-a: whip}}}
 links:
   - {a: h-1/hca0, b: sw/p1, path: loom, width: 2}
@@ -76,13 +80,22 @@ func hold(t *testing.T, s *site.Site) *held {
 	h.Graph = New(s, func() (*facts.Graph, uint64) { return h.model.Graph(), h.seq }, func() []fleet.Record {
 		return []fleet.Record{{Name: "h-1", BMCs: []fleet.BMC{{Redfish: "10.0.0.1:443", IPMI: "10.0.0.1:623", User: "root",
 			Password: "a-password", MACs: []fleet.MAC{{Role: "host", Path: "/nic", MAC: "02:00:00:00:00:01"}}}}}}
-	})
+	}, heating)
 	return h
+}
+
+// laid gives a site the hall and the rack of all, as a roost would.
+func laid(s *site.Site) error {
+	s.Halls = map[string]*layoutfile.Hall{"pod": {Stands: []layoutfile.Stand{{Row: "row-1", Number: 1}}}}
+	s.Racks = map[string]*layoutfile.Rack{"r2": {Units: 24, Door: &layoutfile.Door{},
+		Spots:     []layoutfile.Spot{{Name: "cdu", Platform: "inner", Unit: 1}, {Name: "tray", Platform: "inner", Unit: 5}},
+		Manifolds: []layoutfile.Manifold{{Name: "main", Serves: []string{"tray"}}}}}
+	return nil
 }
 
 func ofText(t *testing.T, text string) *site.Site {
 	t.Helper()
-	s, err := site.Read(strings.NewReader(text))
+	s, err := site.ReadWith(strings.NewReader(text), laid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +217,7 @@ var back = [][2]string{
 	{"Place.in", "Place.places"}, {"Place.feeds", "Feed.place"}, {"Place.buses", "Bus.place"}, {"Place.loops", "Loop.place"},
 	{"Place.enclosures", "Enclosure.place"}, {"Kind.enclosures", "Enclosure.ofKind"}, {"Feed.powers", "Enclosure.fedBy"},
 	{"Bus.powers", "Enclosure.fedBy"}, {"Bus.from", "Enclosure.delivers"}, {"Loop.serves", "Enclosure.cooledBy"},
+	{"Loop.from", "Enclosure.circulates"}, {"Loop.doors", "Place.doorCooledBy"},
 	{"Enclosure.in", "Enclosure.holds"}, {"Enclosure.ports", "Port.enclosure"}, {"Port.link", "Link.ends"},
 	{"Link.through", "Path.links"}, {"Link.network", "Network.links"}, {"Port.network", "Network.ports"},
 }
@@ -317,7 +331,10 @@ func TestALinkIsOfTheNetworkOfItsAEnd(t *testing.T) {
 
 // oneWay is what has no way back: a list by names, a choice of another edge, and what is a detail of one part.
 var oneWay = []string{"Enclosure.links", "Enclosure.bmcs", "BMC.macs", "Bus.shares", "Share.enclosure", "Link.why",
-	"Enclosure.inlets", "Inlet.from", "Network.tolerance"}
+	"Enclosure.inlets", "Inlet.from", "Network.tolerance",
+	"Feed.breaker", "Place.air", "Air.aisles", "Air.airHandlers", "Place.rackAir", "Loop.coolant", "Enclosure.heat",
+	"Coolant.pumps", "Coolant.chillers", "Plant.feeds", "Plant.pdus", "Plant.probes", "PlantFeed.lines", "PlantFeed.breaker",
+	"PlantFeed.ups", "PlantFeed.transfer", "PlantFeed.generator", "Pdu.feed", "Pdu.banks", "Pdu.outlets", "Outlet.feed"}
 
 func TestEveryFieldOfAPartIsAnEdgeThatIsTried(t *testing.T) {
 	h := hold(t, ofText(t, all))
@@ -705,12 +722,12 @@ func TestAFaultIsNoAnswer(t *testing.T) {
 }
 
 func ofParts(t testing.TB) *Graph {
-	s, err := site.Read(strings.NewReader(all))
+	s, err := site.ReadWith(strings.NewReader(all), laid)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := facts.New(s)
-	return New(s, func() (*facts.Graph, uint64) { return m.Graph(), 1 }, func() []fleet.Record { return nil })
+	return New(s, func() (*facts.Graph, uint64) { return m.Graph(), 1 }, func() []fleet.Record { return nil }, nil)
 }
 
 // Whatever is asked, there is an answer or an error, and an answer is JSON.

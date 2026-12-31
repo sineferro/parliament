@@ -18,7 +18,7 @@ a shelf's own is planned. Parliament starts or attaches to those nodes and makes
 each node's operator API. A tool under test talks to the nodes directly, never through parliament.
 
 This is early work: every format may change from one release to the next, but later releases read the snapshots and run
-directories of earlier ones. It needs tyto v0.16.2 or later.
+directories of earlier ones. It needs tyto v0.17.0 or later.
 
 A [release](https://github.com/sineferro/parliament/releases) has the program for Linux, macOS and FreeBSD, and
 [images](docs/guides/lab.md#get-the-images) for a lab. Or [build it](#build-and-test).
@@ -49,7 +49,8 @@ Read [the concepts](docs/concepts.md) first. Then pick what you want to do:
    throughput, whether it is rail-optimized, and what is cabled wrong. For [a fabric that runs](docs/guides/routes-report.md),
    simulated or real, which cables hold up the patterns of MPI, and whether the routes can deadlock.
 6. **Run a lab**, a site with virtual machines in one container, by compose or in Kubernetes: [a lab](docs/guides/lab.md).
-7. **Test in a workflow of GitHub**: [the action](docs/guides/github-action.md) starts a site for the steps after it.
+7. **Work out the power and the heat** of a hall while its machines run: [a plant](docs/guides/power-and-heat.md).
+8. **Test in a workflow of GitHub**: [the action](docs/guides/github-action.md) starts a site for the steps after it.
 
 ## The commands
 
@@ -94,6 +95,6 @@ make check     # all that CI runs, but for the images and the tests with real no
 
 ## License
 
-BSD-3-Clause: see [LICENSE](LICENSE). The program has packages of flightpath in it, which are under Apache-2.0. So whoever
-gives the program to others gives flightpath's `LICENSE` and `NOTICE` with it, as [the image of a lab](docs/guides/lab.md) does,
-beside those of the other modules.
+BSD-3-Clause: see [LICENSE](LICENSE). The program has packages of flightpath and updraft in it, which are under Apache-2.0. So
+whoever gives the program to others gives the `LICENSE` and `NOTICE` of both with it, as
+[the image of a lab](docs/guides/lab.md) does, beside those of the other modules.

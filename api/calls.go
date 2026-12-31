@@ -24,6 +24,7 @@ const (
 	groupFacts     = "Shared facts"
 	groupNodes     = "Acts of the nodes"
 	groupNetworks  = "Networks"
+	groupPlant     = "Plant"
 	groupSchedule  = "Schedule"
 	groupSnapshots = "Snapshots"
 )
@@ -36,6 +37,7 @@ var groups = []*huma.Tag{
 		"[tyto's own operator API](../guides/operator.md#acts-of-the-nodes) has it."},
 	{Name: groupNetworks, Description: "What goes wrong in a " +
 		"[network that runs inside](../guides/operator.md#networks-inside), and not in a cable."},
+	{Name: groupPlant, Description: "The [power and the heat](../guides/power-and-heat.md) of a site that names a plant."},
 	{Name: groupSchedule, Description: "The acts that are for later."},
 	{Name: groupSnapshots, Description: "The [state of the whole site](../guides/operator.md#snapshots) at one instant, " +
 		"in a file."},
@@ -177,6 +179,14 @@ func (s *server) calls() []operator.Call {
 			Do: operator.Gives(func(ctx context.Context, _ *struct{}) (clocks, error) { return s.clocks(ctx), nil }),
 		},
 		{
+			Method: "GET", Path: "/v0/alarms", ID: "alarms", Group: groupSite,
+			Readers: true,
+			Summary: "What the machines tell of now",
+			Text: "Reads the alarms of each machine, all enclosures at once, and gives those that stand. To set or clear one, " +
+				"pass on the node's acts. See [the alarms of the machines](../guides/operator.md#the-alarms-of-the-machines).",
+			Do: operator.Gives(func(ctx context.Context, _ *struct{}) (alarms, error) { return s.alarms(ctx), nil }),
+		},
+		{
 			Method: "GET", Path: "/v0/enclosures", ID: "enclosures", Group: groupSite, Summary: "Where the BMCs are",
 			Readers: true,
 			Text:    "Gives the inventory without its passwords, and whether the node of each enclosure has joined.",
@@ -316,6 +326,27 @@ func (s *server) calls() []operator.Call {
 			Do:       operator.Gives(s.read),
 		},
 		{
+			Method: "GET", Path: "/v0/plant", ID: "plant", Group: groupPlant,
+			Summary: "What the plant does", Readers: true,
+			Text: "Gives the rooms, aisles, racks, loops, feeds and devices as updraft works them out, with its marks for what " +
+				"is out of its range, how many of the numbers come from where, and those that were invented.",
+			Refuses: refuses(map[int][]string{http.StatusConflict: {noPlant}}, nil),
+			Do:      operator.Gives(s.plant),
+		},
+		{
+			Method: "POST", Path: "/v0/plant/act", ID: "plant-act", Group: groupPlant,
+			Summary: "Do something to the plant",
+			Text: "Stops an air handler or a pump, opens a breaker or a door, or changes what one is set to, by " +
+				"[the acts of updraft](../guides/power-and-heat.md#acts). It answers once that is so, and what follows comes " +
+				"with the next step. It cannot be scheduled.",
+			Example: `{"do": "airHandler/off", "of": "hall/unit-1"}`,
+			Refuses: refuses(map[int][]string{
+				http.StatusBadRequest: {"bad-body", "invalid"},
+				http.StatusConflict:   {noPlant, nodeSaysThat, siteSaysThat, snapshot.HalfRestored},
+			}, map[string]string{"invalid": "There is no such act, or nothing that it can be done to. `detail` has which."}),
+			Do: operator.Does(s.plantAct),
+		},
+		{
 			Method: "POST", Path: "/v0/networks/start", ID: "networks-start", Group: groupNetworks,
 			Summary: "Start a network that failed",
 			Text: "Starts a network that failed, and answers once it is up. It does nothing to one that is up. What the " +
@@ -434,7 +465,7 @@ func (s *server) calls() []operator.Call {
 				http.StatusNotFound:   {"no-file"},
 				http.StatusConflict: {snapshot.OtherSite, snapshot.OtherName, snapshot.OtherAccounts, snapshot.OtherRoost,
 					snapshot.NotJoined, snapshot.NoSnapshot, snapshot.ScaleRefused, snapshot.NotRestored, snapshot.HalfRestored,
-					snapshot.SiteStands, snapshot.OtherNetworks},
+					snapshot.SiteStands, snapshot.OtherNetworks, snapshot.OtherPlant},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{"bad-body": "`file` is not there, or no whole path."}),
 			Do: operator.Gives(s.restore),

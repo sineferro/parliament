@@ -86,7 +86,7 @@ const (
 	ofPerst       // of a choice, which has no other act
 )
 
-// target is what a machine key should hold, and the act that makes it so, of which a nodeapi.MachineLinks has the one link for a
+// target is what a machine key should hold, and the act that makes it so, of which one of lists has the one entry for a
 // body. part is the component, port or feed that it is of, "" for the AC of a node with one feed. Targets are compared with ==.
 type target struct {
 	of   what
@@ -226,8 +226,17 @@ func linkText(down bool) string {
 	return LinkUp
 }
 
-// groups parts orders into those that are one act each, in their order. Links go together, as many as an act takes, but for those
-// that are alone.
+// lists is the acts that take many things at one instant: the member that has them, how many, and how long the body may be.
+var lists = map[string]struct {
+	member      string
+	most, bytes int
+}{
+	nodeapi.MachineLinks:  {"links", nodeapi.MaxLinks, nodeapi.MaxLinksBody},
+	nodeapi.MachineInputs: {"inputs", nodeapi.MaxInputs, nodeapi.MaxInputsBody},
+}
+
+// groups parts orders into those that are one act each, in their order. Links go together, and inputs, as many as an act takes,
+// but for those that are alone.
 // A feed comes back before another goes, or a node whose feeds change places would lose its AC between the two.
 func groups(orders []order, alone map[string]bool) [][]order {
 	goes := func(o order) int {
@@ -242,32 +251,37 @@ func groups(orders []order, alone map[string]bool) [][]order {
 	}
 	slices.SortStableFunc(orders[:ac], func(a, b order) int { return cmp.Compare(goes(a), goes(b)) })
 	var all [][]order
-	links, bytes := -1, 0 // the last group of links, and what they take
+	last := map[string]struct{ group, bytes int }{} // of each act that takes many, and what its body takes
 	for _, o := range orders {
-		if o.act.Name != nodeapi.MachineLinks || alone[o.key] {
+		list, is := lists[o.act.Name]
+		if !is || alone[o.key] {
 			all = append(all, []order{o})
 			continue
 		}
 		text, _ := json.Marshal(o.act.Body) // it is of words and numbers
-		if bytes += len(text) + 1; links < 0 || len(all[links]) == nodeapi.MaxLinks || bytes > nodeapi.MaxLinksBody {
+		to, begun := last[o.act.Name]
+		if to.bytes += len(text) + 1; !begun || len(all[to.group]) == list.most || to.bytes > list.bytes {
 			all = append(all, nil)
-			links, bytes = len(all)-1, len(`{"links":[]}`)+len(text)
+			to.group, to.bytes = len(all)-1, len(`{"":[]}`)+len(list.member)+len(text)
 		}
-		all[links] = append(all[links], o)
+		last[o.act.Name] = to
+		all[to.group] = append(all[to.group], o)
 	}
 	return all
 }
 
 // one is the act for a group.
 func one(group []order) nodeapi.Act {
-	if group[0].act.Name != nodeapi.MachineLinks {
+	name := group[0].act.Name
+	list, is := lists[name]
+	if !is {
 		return group[0].act
 	}
-	links := make([]any, len(group))
+	of := make([]any, len(group))
 	for i, o := range group {
-		links[i] = o.act.Body
+		of[i] = o.act.Body
 	}
-	return nodeapi.Act{Name: nodeapi.MachineLinks, Body: map[string]any{"links": links}}
+	return nodeapi.Act{Name: name, Body: map[string]any{list.member: of}}
 }
 
 // textOf is what events and a Difference give for a key as the node holds it.

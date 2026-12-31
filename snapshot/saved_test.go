@@ -14,6 +14,8 @@ import (
 
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/libhootl/testing/update"
+	"github.com/sineferro/roost/format/layoutfile"
+
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -39,6 +41,11 @@ func savedSite(t *testing.T, file, feed string, width int) *site.Site {
 			}
 			s.Kinds[name] = k
 		}
+		main := layoutfile.Manifold{Name: "main", FedBy: "cdu", Serves: []string{"wet"}}
+		s.Racks = map[string]*layoutfile.Rack{"laid": {Units: 24, Door: &layoutfile.Door{},
+			Manifolds: []layoutfile.Manifold{main},
+			Spots:     []layoutfile.Spot{{Name: "cdu", Platform: "host", Unit: 1}, {Name: "wet", Platform: "switch", Unit: 5}}}}
+		s.Halls = map[string]*layoutfile.Hall{"pod": {Stands: []layoutfile.Stand{{Row: "row-1", Number: 1}}}}
 		return nil
 	})
 	if err != nil {
@@ -58,23 +65,27 @@ func everything(of Of) (*Snapshot, Kept) {
 		{Path: &facts.PathAct{Path: "loom", Out: true}},
 		{Link: &facts.LinkAct{Link: "tray-1/nv0", Loss: &part}},
 		{Link: &facts.LinkAct{Link: "tray-1/nv0", Delay: &delay}},
+		{Loop: &facts.LoopAct{Loop: "inside", State: facts.LoopLost}, Plant: true},
 		{Leak: &facts.LeakAct{Place: "tray-1", Size: facts.LeakSmall}},
 		{Enclosure: &facts.EnclosureAct{Enclosure: "tray-1", Out: true}},
 	}
 	held := facts.Saved{Acts: acts, Plugs: []facts.Plug{{Link: "tray-1/nv0", In: to, Moves: 1}},
-		Gone: map[string]facts.Reading{"tray-2": {"unit.power": "on"}, "sw-1": nil}, Outdated: []string{"tray-2"}}
+		Gone: map[string]facts.Reading{"tray-2": {"unit.power": "on"}, "sw-1": nil}, Outdated: []string{"tray-2"},
+		Asked: map[string]int{facts.KeyFeed + "whip": 2}}
 	waiting := slices.Concat(acts, []facts.Act{{Link: &facts.LinkAct{Link: "tray-1/nv0", To: &to}},
 		{Plugged: &facts.PluggedAct{Links: []string{"tray-1/nv0"}}}})
 	operator := &reconcile.Operator{Enclosures: []string{"tray-1"}, Act: "machine-button", Body: []byte(`{"computer":"host"}`)}
 	fault := &reconcile.FaultAct{Network: "fabric", Fault: reconcile.Fault{Kind: "switch-stop", Of: "sw-1"}, On: true}
 
 	at := time.Date(2030, 1, 1, 0, 0, 1, 500, time.UTC)
-	kept := Kept{Of: of, Networks: 2, Kept: reconcile.Kept{Facts: held, Runs: map[string]string{"tray-1": "a-seed"},
+	kept := Kept{Of: of, Networks: 2, Plant: json.RawMessage(`{"plant":{},"seen":{},"has":{}}`), Kept: reconcile.Kept{
+		Facts: held, Runs: map[string]string{"tray-1": "a-seed"},
 		NewRuns: []string{"tray-1"}, Failed: map[string][]string{"tray-1": {"failures"}}, Doubts: []string{"new-run"},
 		Before: []string{"late"}, Half: true, Ended: true, Counted: map[string]map[string]uint64{"tray-1": {"failures": 1}},
 		Found: map[string]timing.Found{"tray-1": {Seed: "a-seed", Scale: 2}}}}
 	snap := &Snapshot{Of: of, Doubts: []string{"late"}, Nodes: map[string]Node{},
 		Networks: map[string]Network{"fabric": {Kind: "InfiniBand", State: "a state", Faults: []reconcile.Fault{fault.Fault}}},
+		Plant:    json.RawMessage(`{"plant":{},"seen":{}}`),
 		Site: reconcile.Saved{Facts: held, Refused: map[string][]string{"tray-1": {"unit.power"}},
 			Stuck: map[string][]string{"tray-1": {"nv0.link"}}}}
 	for i, act := range waiting {

@@ -1,0 +1,28 @@
+# A server with cold plates on its GPUs, and air for the rest. Every value is invented.
+apiVersion: roost/v1
+kind: Hardware
+sku: example-tray
+computers:
+  host: {}
+components:
+  gpu1: {kind: gpu}
+  gpu2: {kind: gpu}
+  cpu1: {kind: cpu}
+  fan1: {kind: fan}
+  fan2: {kind: fan}
+  flow: {kind: flow-sensor}
+  chassis: {kind: chassis}
+power:
+  sources: {feed: {external: true}}
+  graph: {feed: [chassis]}
+signals:
+  chassis.power: {from: "on(host.power, 2500, 250)"}
+wiring:
+  bmc: {sensors: ["chassis.*"], power: host, boot: 10s}
+statechart:
+  host:
+    regions: [power, boot-progress]
+    parentEvents: {ac-loss: propagate, ac-restore: power-on, standby: propagate, host-reset: propagate, dc-cycle: propagate,
+      ac-cycle: propagate}
+hosts:
+  host: {complete: OSRunning}

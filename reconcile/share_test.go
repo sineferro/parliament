@@ -30,7 +30,7 @@ func runShelves(t *testing.T, test func(r shelves)) {
 		s.Enclosures["second"] = s.Enclosures["shelf"]
 		s.Buses["bar"] = site.Bus{From: []string{"shelf", "second"}, Need: 1}
 	}, func(rg *rig) {
-		cfg := fake.Config{Feed: "ac", Input: "out.load"}
+		cfg := fake.Config{Feed: "ac", Inputs: []string{"out.load"}}
 		r := shelves{rig: rg, one: &odd{Node: fake.New(rg.clk, cfg)}, two: &odd{Node: fake.New(rg.clk, cfg)}}
 		r.b.Set("load", nodeapi.Value{Text: "0"})
 		r.draw(2000)

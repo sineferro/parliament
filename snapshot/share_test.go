@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/sineferro/tyto/nodeapi"
 	"github.com/sineferro/tyto/nodeapi/fake"
 )
 
@@ -24,7 +25,7 @@ func drawn(t *testing.T, takes bool) *rig {
 		case s.Enclosures[name].Kind == "tray":
 			c.Load = "load"
 		case name == "s" || takes:
-			c.Input = "out.load"
+			c.Inputs = []string{"out.load"}
 		}
 	})
 }
@@ -68,6 +69,6 @@ func TestARefusedShareStaysRefused(t *testing.T) {
 		press(r.nodes["b"].Node)
 		r.pass()
 		equal(t, "acts on t", r.told()["t"], []string(nil))
-		equal(t, "acts on s", r.told()["s"], []string{"machine-input"})
+		equal(t, "acts on s", r.told()["s"], []string{nodeapi.MachineInputs})
 	})
 }

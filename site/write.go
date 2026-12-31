@@ -4,7 +4,6 @@ package site
 
 import (
 	"bytes"
-	"fmt"
 	"slices"
 
 	"go.yaml.in/yaml/v3"
@@ -52,12 +51,10 @@ func WriteOut(text []byte, platforms func(*Site) error, change func(name string,
 
 // row is the enclosure as a file has it.
 func (e *Enclosure) row() fileEnclosure {
-	r := fileEnclosure{Kind: e.Kind, At: e.At.Place, Group: e.Group, Attach: e.Attach,
+	r := fileEnclosure{Kind: e.Kind, At: e.At.String(), Group: e.Group, Attach: e.Attach,
 		BMC: fileBMC(e.BMC), VM: e.VM, Part: e.Part}
 	if r.In = e.In; e.In != "" {
 		r.At = ""
-	} else if e.At.Unit != 0 {
-		r.At += fmt.Sprintf("/%d", e.At.Unit)
 	}
 	if e.Level != 0 {
 		r.Level = &e.Level

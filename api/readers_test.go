@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"github.com/sineferro/libhootl/api/operator"
-	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/tyto/nodeapi"
 	"github.com/sineferro/tyto/nodeapi/fake"
 
@@ -39,7 +38,7 @@ func (r *rig) as(token, method, path, body string) (int, string) {
 	r.Helper()
 	req := r.request(r.ctx, method, path, body)
 	req.Header.Set("Authorization", "Bearer "+token)
-	res, err := http.DefaultClient.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		r.Fatal(err)
 	}
@@ -59,8 +58,11 @@ func (r *rig) as(token, method, path, body string) (int, string) {
 }
 
 // readable is the calls that a token which may only read is for. One more belongs here only once it was looked at for secrets.
-var readable = []string{"changes", "clock", "controller-clocks", "enclosures", "graphql", "openapi", "operator-graphql",
-	"operator-read", "site", "status"}
+var readable = []string{"alarms", "changes", "clock", "controller-clocks", "enclosures", "graphql", "openapi", "operator-graphql",
+	"operator-read", "plant", "site", "status"}
+
+// lacks says whether a call finds nothing to tell of in a site like those here, which have no plant.
+func lacks(c operator.Call, status int) bool { return c.ID == "plant" && status == http.StatusConflict }
 
 func askable(c operator.Call) string {
 	path := strings.Replace(c.Path, "{id}", "updates", 1)
@@ -85,7 +87,8 @@ func TestAReaderMayOnlyRead(t *testing.T) {
 			t.Errorf("%s answered %d, and the document says %v and %q", c.ID, status, says, text)
 		}
 		if status != 403 {
-			if may = append(may, c.ID); status != 200 && !strings.HasSuffix(c.ID, "graphql") { // which are of another site
+			if may = append(may, c.ID); status != 200 && !lacks(c, status) &&
+				!strings.HasSuffix(c.ID, "graphql") { // which are of another site
 				t.Errorf("%s answered %d %s", c.ID, status, got)
 			}
 		} else if got != `{"reason":"read-only"}`+"\n" {
@@ -255,7 +258,7 @@ func TestAReaderAsksNodes(t *testing.T) {
 func TestAReaderAsksANodeThatTakesNoQuestion(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, withReaders(readerToken), func(r *rig) {
-		r.nodes["b"] = fake.New(clock.Real(), fake.Config{Feed: "feed-a", Links: ports, Old: true})
+		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports, Old: true})
 	})
 	status, got := r.as(readerToken, "POST", "/v0/operator/graphql", `{"enclosures": ["a", "b"], "body": {"query": "{x}"}}`)
 	if status != 400 || !reflect.DeepEqual(jsonOf(t, got), jsonOf(t, `{"reason": "no-act", "enclosures": {"b": "no-act"}}`)) {
@@ -353,10 +356,13 @@ func TestAReaderIsToldNoSecret(t *testing.T) {
 	t.Parallel()
 	const mark = "MARKED"
 	const password, staged, image = "host.setting.AdminPassword", "host.staged.AdminPassword", "bmc.media.Cd1"
-	for _, key := range []string{password, staged, image} {
+	for _, key := range []string{password, staged, image, "a:mine", "a:mine:" + staged} {
 		if !reconcile.Secretive(key) {
 			t.Fatalf("%s is no key that can have a secret", key)
 		}
+	}
+	if reconcile.Secretive("a:mine:host.power") {
+		t.Error("an alarm that stands by what is no secret is one")
 	}
 	r := newRigOf(t, func() *site.Site {
 		s := twoTrays()
@@ -425,7 +431,7 @@ func TestAReaderIsToldNoSecret(t *testing.T) {
 			if asked++; strings.Contains(got, mark) || strings.Contains(got, testToken) {
 				t.Errorf("%s %s answered %d with a secret: %s", c.Method, path, status, got)
 			}
-			if c.ID != "operator-read" && status != 200 {
+			if c.ID != "operator-read" && status != 200 && !lacks(c, status) {
 				t.Errorf("%s answered %d %s", path, status, got)
 			}
 		}

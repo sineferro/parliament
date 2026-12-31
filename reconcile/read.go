@@ -20,7 +20,8 @@ import (
 const mostPages = 4
 
 // needs are the calls of a node that the site cannot do without: a tyto of before some of them does not suit it.
-var needs = []string{nodeapi.MachineLinks, nodeapi.SnapshotTake, nodeapi.MachineIdentity, nodeapi.RestoreCheck}
+var needs = []string{nodeapi.MachineLinks, nodeapi.MachineInputs, nodeapi.SnapshotTake, nodeapi.MachineIdentity,
+	nodeapi.RestoreCheck}
 
 // The values of Back and Gap: what the node is since it was last read, "" for the same.
 const (

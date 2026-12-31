@@ -6,9 +6,9 @@ four parts: a platform, a network, a site file and the run.
 You need Go 1.27 or newer, git, curl and jq, on Linux, macOS or a BSD. In an empty directory, where every command below is run:
 
 ```sh
-GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.16.2
-GOBIN=$PWD/bin go install github.com/sineferro/roost/cmd/roost@v0.9.2
-GOBIN=$PWD/bin go install github.com/sineferro/flightpath@v0.2.2
+GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.17.0
+GOBIN=$PWD/bin go install github.com/sineferro/roost/cmd/roost@v0.10.0
+GOBIN=$PWD/bin go install github.com/sineferro/flightpath@v0.2.3
 git clone --depth 1 https://github.com/sineferro/parliament && go build -C parliament -o ../bin/ .
 PATH=$PWD/bin:$PATH
 ```

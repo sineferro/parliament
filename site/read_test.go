@@ -3,6 +3,7 @@
 package site
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -51,7 +52,7 @@ func TestReadArtificialRack(t *testing.T) {
 		t.Fatal(err)
 	}
 	tray := func(unit int) Enclosure {
-		return Enclosure{Kind: "tray", At: Position{"r1", unit}, From: []string{"busbar"}, Need: 1}
+		return Enclosure{Kind: "tray", At: Position{Place: "r1", Unit: unit}, From: []string{"busbar"}, Need: 1}
 	}
 	link := func(tray, port, switchPort, path string) Link {
 		return Link{A: End{tray, port, 2}, B: End{"sw-1", switchPort, 2}, Path: path}
@@ -78,9 +79,9 @@ func TestReadArtificialRack(t *testing.T) {
 		Enclosures: map[string]Enclosure{
 			"tray-1":  tray(11),
 			"tray-2":  tray(12),
-			"sw-1":    {Kind: "switch", At: Position{"r1", 19}, From: []string{"busbar"}, Need: 1},
-			"shelf-1": {Kind: "shelf", At: Position{"r1", 6}, From: []string{"whip-1"}, Need: 1},
-			"shelf-2": {Kind: "shelf", At: Position{"r1", 7}, From: []string{"whip-2"}, Need: 1},
+			"sw-1":    {Kind: "switch", At: Position{Place: "r1", Unit: 19}, From: []string{"busbar"}, Need: 1},
+			"shelf-1": {Kind: "shelf", At: Position{Place: "r1", Unit: 6}, From: []string{"whip-1"}, Need: 1},
+			"shelf-2": {Kind: "shelf", At: Position{Place: "r1", Unit: 7}, From: []string{"whip-2"}, Need: 1},
 		},
 		Links: []Link{
 			link("tray-1", "nv0", "p0", "cartridge-1"),
@@ -173,7 +174,7 @@ func TestReadEnclosures(t *testing.T) {
   sock: {kind: k, at: r1, attach: "unix:/run/e1"}
 `)
 	free := func(unit int, attach string) Enclosure {
-		return Enclosure{Kind: "k", At: Position{"r1", unit}, Need: 1, Attach: attach}
+		return Enclosure{Kind: "k", At: Position{Place: "r1", Unit: unit}, Need: 1, Attach: attach}
 	}
 	for name, want := range map[string]Enclosure{
 		"e1":   free(38, "10.0.0.5:80"),
@@ -200,9 +201,9 @@ func TestReadEnclosureInAnother(t *testing.T) {
   c3: {kind: k, in: t1, feeds: {from: [bus]}}
 `)
 	for name, want := range map[string]Enclosure{
-		"c1": {Kind: "k", In: "t1", At: Position{"r1", 1}, Need: 1},
-		"c2": {Kind: "k", In: "t2", At: Position{"r1", 2}, Need: 1},
-		"c3": {Kind: "k", In: "t1", At: Position{"r1", 1}, From: []string{"bus"}, Need: 1},
+		"c1": {Kind: "k", In: "t1", At: Position{Place: "r1", Unit: 1}, Need: 1},
+		"c2": {Kind: "k", In: "t2", At: Position{Place: "r1", Unit: 2}, Need: 1},
+		"c3": {Kind: "k", In: "t1", At: Position{Place: "r1", Unit: 1}, From: []string{"bus"}, Need: 1},
 	} {
 		if got := s.Enclosures[name]; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %+v, want %+v", name, got, want)
@@ -241,8 +242,9 @@ places:
   "row-{8..9}": {kind: row, in: hall}
   hall: {kind: hall}
 `)
-	want := map[string]Place{"r1": {"rack", "row-8"}, "r2": {"rack", "row-9"}, "row-8": {"row", "hall"}, "row-9": {"row", "hall"},
-		"hall": {"hall", ""}}
+	want := map[string]Place{"r1": {Kind: "rack", In: "row-8"}, "r2": {Kind: "rack", In: "row-9"},
+		"row-8": {Kind: "row", In: "hall"}, "row-9": {Kind: "row", In: "hall"},
+		"hall": {Kind: "hall"}}
 	if !reflect.DeepEqual(s.Places, want) {
 		t.Errorf("got %v", s.Places)
 	}
@@ -594,12 +596,20 @@ enclosures: {t: {kind: k, at: r1}, "c{1..2}": {kind: k, in: t, part: "s{1..2}"}}
 	f.Add([]byte(hall + racks))
 	f.Add([]byte(fed(two, "from: {feed-a: whip-1, feed-b: whip-2}")))
 	f.Add([]byte(hall + `repeat: [{for: {a: ["{1,3}"], b: [x, y]}, enclosures: {"e{a}-{{a}..4}": {kind: tray, at: "row1"}}}]`))
+	f.Add([]byte(pod))
+	f.Add([]byte(pod + "plant: {file: p.yaml, racks: {a: b}, doors: {a: c}, aisles: {hot: d}}\n"))
+	f.Add([]byte(pod + `loops: {a: {at: r1/panel, from: [leaf], need: 1, serves: ["r{1..2}/door", lone/main]}}`))
 	f.Fuzz(func(t *testing.T, text []byte) {
-		s, err := Read(strings.NewReader(string(text)))
+		s, err := ReadWith(bytes.NewReader(text), laid)
 		if err != nil {
-			if !errors.Is(err, ErrForm) && !errors.Is(err, ErrRoost) {
+			if !errors.Is(err, ErrForm) && !errors.Is(err, ErrRoost) && !errors.Is(err, ErrLayout) {
 				t.Fatalf("no rule in %v", err)
 			}
+			_, err = Read(bytes.NewReader(text)) // which has less to refuse
+		} else if _, err := Read(bytes.NewReader(text)); err != nil && !errors.Is(err, ErrRoost) {
+			t.Errorf("without a roost it is refused: %v", err)
+		}
+		if s == nil || err != nil {
 			return
 		}
 		if len(s.Enclosures) > MaxEnclosures || len(s.Links) > MaxLinks {
@@ -618,6 +628,9 @@ enclosures: {t: {kind: k, at: r1}, "c{1..2}": {kind: k, in: t, part: "s{1..2}"}}
 			})
 			if !kind || !place || !sources || e.Need < 1 || e.Need > max(1, len(e.From)) {
 				t.Errorf("%s: %+v", name, e)
+			}
+			if (e.At.Slot != "") != (e.At.Unit > 0 && s.Racks[e.At.Place] != nil) {
+				t.Errorf("%s at %+v", name, e.At)
 			}
 			if outer, is := s.Enclosures[e.In]; e.In != "" && (!is || outer.In != "" || outer.At != e.At) {
 				t.Errorf("%s: %+v in %+v", name, e, outer)

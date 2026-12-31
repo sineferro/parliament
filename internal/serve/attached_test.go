@@ -53,7 +53,7 @@ type served struct {
 var itsActs = map[string]string{"clock/scale": "clock-scale", "machine/ac-loss": "machine-ac-loss",
 	"machine/ac-restore": "machine-ac-restore", "machine/links": nodeapi.MachineLinks, "machine/button": "machine-button",
 	"snapshot/take": nodeapi.SnapshotTake, "machine/identity": nodeapi.MachineIdentity,
-	"restore/check": nodeapi.RestoreCheck}
+	"machine/input": "machine-input", "machine/inputs": nodeapi.MachineInputs, "restore/check": nodeapi.RestoreCheck}
 
 func serveNode(t *testing.T, cfg fake.Config) *served {
 	t.Helper()

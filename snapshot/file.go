@@ -35,6 +35,7 @@ type Snapshot struct {
 	Nodes  map[string]Node `json:"nodes"` // by enclosure, but for those that had none
 
 	Networks map[string]Network `json:"networks,omitempty"` // by name, those that run inside
+	Plant    json.RawMessage    `json:"plant,omitempty"`    // what works out the power and the heat has it
 
 	// Of the run that took it, and so not in the file: its instant, and the last event then, as a reconcile.Shot has them.
 	At  time.Time `json:"-"`
@@ -80,10 +81,11 @@ func OfSite(s *site.Site, name, accounts string) (Of, error) {
 }
 
 // asWritten is a site without what a roost said of it, so that another roost does not make it another site, and without what the
-// facts and the nodes do not go by: when it begins and how fast, and what its networks were meant to be.
+// facts and the nodes do not go by: when it begins and how fast, what its networks were meant to be, and its plant, whose own
+// state says whether it fits.
 func asWritten(s *site.Site) *site.Site {
 	is := *s
-	is.Start, is.Scale, is.Networks = time.Time{}, 0, nil
+	is.Start, is.Scale, is.Networks, is.Plant = time.Time{}, 0, nil, nil
 	is.Kinds, is.Links = maps.Clone(s.Kinds), slices.Clone(s.Links)
 	for name, k := range is.Kinds {
 		if k.Left.Feed {
@@ -98,6 +100,31 @@ func asWritten(s *site.Site) *site.Site {
 		k.Left = site.Left{}
 		is.Kinds[name] = k
 	}
+	is.Feeds, is.Buses = maps.Clone(s.Feeds), maps.Clone(s.Buses)
+	is.Loops, is.Enclosures = maps.Clone(s.Loops), maps.Clone(s.Enclosures)
+	for name, f := range is.Feeds {
+		f.At = asNamed(f.At)
+		is.Feeds[name] = f
+	}
+	for name, b := range is.Buses {
+		b.At = asNamed(b.At)
+		is.Buses[name] = b
+	}
+	for name, l := range is.Loops {
+		l.At = asNamed(l.At)
+		if left := len(l.Left.Serves); left > 0 {
+			l.Serves = slices.Clone(l.Serves[:len(l.Serves)-left])
+		}
+		if l.Left.From {
+			l.From, l.Need = nil, 0
+		}
+		l.Left = site.LeftOfLoop{}
+		is.Loops[name] = l
+	}
+	for name, e := range is.Enclosures {
+		e.At = asNamed(e.At)
+		is.Enclosures[name] = e
+	}
 	for i := range is.Links {
 		l := &is.Links[i]
 		for _, end := range []*site.End{&l.A, &l.B} {
@@ -108,6 +135,14 @@ func asWritten(s *site.Site) *site.Site {
 		l.Width = 0 // both ends have it
 	}
 	return &is
+}
+
+// asNamed is a position without the unit that a roost gave its slot.
+func asNamed(at site.Position) site.Position {
+	if at.Slot != "" {
+		at.Unit = 0
+	}
+	return at
 }
 
 func digest(b []byte) string {

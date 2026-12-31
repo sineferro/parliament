@@ -59,6 +59,7 @@ type tool struct {
 	nth   map[string]int
 	fails map[string]error // what a request of that name gets, and nothing comes of it, nil for a success
 	told  []string
+	late  int // how many snapshots, of its first ones, it takes long after their instant, though it was told of them in time
 }
 
 // when has f run before each further request of a name is answered, given how many there were since. nil is for nobody.
@@ -136,7 +137,30 @@ func (n *tool) Cancel(ctx context.Context, id int) error {
 
 func (n *tool) Entries(ctx context.Context) ([]nodeapi.Entry, error) {
 	n.asked("entries")
-	return n.Node.Entries(ctx)
+	all, err := n.Node.Entries(ctx)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	shots := 0
+	for i := range all {
+		if all[i].Act != nodeapi.SnapshotTake {
+			continue
+		}
+		if shots++; shots <= n.late {
+			all[i].At = all[i].At.Add(150 * time.Millisecond)
+		}
+	}
+	return all, err
+}
+
+// shots is how many snapshots the node took by its schedule.
+func (n *tool) shots() (many int) {
+	all, _ := n.Node.Entries(context.Background())
+	for _, e := range all {
+		if e.Act == nodeapi.SnapshotTake {
+			many++
+		}
+	}
+	return many
 }
 
 func (n *tool) Machine(ctx context.Context) (nodeapi.Machine, error) {
@@ -564,16 +588,42 @@ func TestTakeWhileActsAreUnderWay(t *testing.T) {
 	})
 }
 
-// A node refuses, or comes too late, and there is no snapshot. The others are as they were.
+// A node that was late may be in time when it is told earlier or asked again, and nobody has to ask the site twice for that.
+func TestTakeAgainAfterANodeWasLate(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		does  func(b *tool)
+		shots int
+	}{
+		// The third is too early and the fourth is not, whether or not the time that it takes to reach b is measured by then.
+		{"it needs longer to be told than an act is given", func(b *tool) { b.Delay(1050*time.Millisecond, 0) }, 4},
+		{"it stalls at the instant, twice", func(b *tool) { b.late = 2 }, 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := start(t)
+				c.does(r.nodes["b"])
+				snap := r.taken()
+				equal(t, "the snapshots that a took", r.nodes["a"].shots(), c.shots)
+				equal(t, "the nodes in it", slices.Sorted(maps.Keys(snap.Nodes)), []string{"a", "b", "s", "t"})
+				equal(t, "its doubts", len(snap.Doubts), 0)
+			})
+		})
+	}
+}
+
+// A node refuses, or comes too late each time, and there is no snapshot. The others are as they were.
 func TestTakeThatOneNodeFails(t *testing.T) {
 	for _, c := range []struct {
-		name string
-		does func(b *tool)
-		word string
+		name  string
+		does  func(b *tool)
+		word  string
+		shots int // that the others took
 	}{
-		{"it refuses", func(b *tool) { b.RefuseSnapshots("snapshot-host-on") }, "snapshot-host-on"},
-		{"it is slow", func(b *tool) { b.Delay(900*time.Millisecond, 0) }, "late"},
-		{"it ends after the instant", func(b *tool) { b.when("taken", func(int) { b.Restart() }) }, "not-taken"},
+		{"it refuses", func(b *tool) { b.RefuseSnapshots("snapshot-host-on") }, "snapshot-host-on", 1},
+		{"it is slow", func(b *tool) { b.Delay(1500*time.Millisecond, 0) }, "late", 4},
+		{"it stalls at each instant", func(b *tool) { b.late = 100 }, "late", 4},
+		{"it ends after the instant", func(b *tool) { b.when("taken", func(int) { b.Restart() }) }, "not-taken", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -581,8 +631,10 @@ func TestTakeThatOneNodeFails(t *testing.T) {
 				c.does(r.nodes["b"])
 				_, err := r.Take(t.Context())
 				r.refused("the snapshot", err, NoSnapshot, map[string]string{"b": c.word})
+				equal(t, "the snapshots that a took", r.nodes["a"].shots(), c.shots)
 				equal(t, "the scale", r.Timing.Scale(), 1.)
 				b := r.nodes["b"]
+				b.late = 0
 				b.RefuseSnapshots("")
 				b.Delay(0, 0)
 				b.when("taken", nil)

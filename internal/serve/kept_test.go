@@ -79,26 +79,26 @@ func TestRunsThatEndAnywhere(t *testing.T) {
 			must(os.Remove(filepath.Join(dir, "networks", "new")))
 		}, "old"},
 		{"the old ones were back", func() { works(begin(true), "new"); begin(false) }, "old"},
-		{"the file was written", func() { k := begin(true); works(k, "new"); must(k.save(is("new"))) }, "new"},
+		{"the file was written", func() { k := begin(true); works(k, "new"); must(k.save(is("new"), nil)) }, "new"},
 		{"the next one was as far", func() {
 			for _, name := range []string{"new", "newer"} {
 				k := begin(true)
 				works(k, name)
-				must(k.save(is(name)))
+				must(k.save(is(name), nil))
 			}
 		}, "newer"},
 		{"somebody took the file away", func() {
-			must(begin(true).save(is("new")))
+			must(begin(true).save(is("new"), nil))
 			must(os.Remove(filepath.Join(dir, "kept")))
 			k := begin(true)
 			works(k, "newer")
-			must(k.save(is("newer")))
+			must(k.save(is("newer"), nil))
 		}, "newer"},
 	} {
 		dir = t.TempDir()
 		k := begin(true)
 		works(k, "old")
-		must(k.save(is("old")))
+		must(k.save(is("old"), nil))
 		c.then()
 		for range 2 {
 			k = begin(false)
@@ -107,13 +107,13 @@ func TestRunsThatEndAnywhere(t *testing.T) {
 			if got := marks(k); !slices.Equal(got, last.NewRuns) || !slices.Equal(got, []string{c.want}) {
 				t.Errorf("%s: there are the networks of %q, and the facts of %q, want %s", c.name, got, last.NewRuns, c.want)
 			}
-			must(k.save(last.Kept))
+			must(k.save(last.Kept, nil))
 		}
 	}
 
 	// The last run had none.
 	dir = t.TempDir()
-	must(begin(true).save(is("old")))
+	must(begin(true).save(is("old"), nil))
 	works(begin(true), "new")
 	if got := marks(begin(false)); got != nil {
 		t.Errorf("after a run without networks there are those of %q", got)

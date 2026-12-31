@@ -15,10 +15,12 @@ import (
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/api/gqlguard"
 	"github.com/sineferro/libhootl/api/operator"
+	updraft "github.com/sineferro/updraft/plant"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
@@ -76,6 +78,8 @@ var names = map[reflect.Type]string{
 	reflect.TypeFor[Trust]():                          "Validity",
 	reflect.TypeFor[bmc]():                            "BMC",
 	reflect.TypeFor[fabrics.Status]():                 "Network",
+	reflect.TypeFor[plant.Status]():                   "Plant",
+	reflect.TypeFor[updraft.Status]():                 "PlantStatus",
 	reflect.TypeFor[layout]():                         "Site",
 	reflect.TypeFor[placed]():                         "SiteEnclosure",
 	reflect.TypeFor[fabric]():                         "SiteNetwork",
@@ -129,6 +133,13 @@ func mend() map[string]func(*huma.Schema) {
 			}
 			s.Properties["kind"].Description = text
 		},
+	}
+	for of, texts := range ofThePlant {
+		all[of] = func(s *huma.Schema) {
+			for name, text := range texts {
+				s.Properties[name].Description = text
+			}
+		}
 	}
 	for _, at := range alone {
 		of, name, _ := strings.Cut(at, ".")

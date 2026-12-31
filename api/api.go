@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"syscall"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/graph"
+	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
@@ -59,7 +61,8 @@ type Config struct {
 	StartNetwork func(ctx context.Context, name string) error
 	// Period ends the period of one whose cables have limits, and begins the next. Its errors are those of fabrics.
 	Period  func(ctx context.Context, name string) (fabrics.Period, error)
-	GraphQL bool // answer questions in it, for which more of the site is held in memory
+	Plant   *plant.Plant // works out the power and the heat, nil for a site that names no plant
+	GraphQL bool         // answer questions in it, for which more of the site is held in memory
 }
 
 type server struct {
@@ -72,7 +75,7 @@ type server struct {
 func newServer(ctx context.Context, c Config) *server {
 	s := &server{Config: c, site: ctx}
 	if c.GraphQL {
-		s.graph = graph.New(c.Plan, c.Keeper.Graph, c.Records)
+		s.graph = graph.New(c.Plan, c.Keeper.Graph, c.Records, s.heat())
 	}
 	return s
 }
@@ -181,7 +184,11 @@ func (s *server) trusted() (reconcile.State, map[string]fabrics.Status, []string
 	restoring := s.Site.Restoring()
 	state := s.Keeper.State()
 	networks := s.Networks()
-	return state, networks, whyNot(state, networks, restoring)
+	why := whyNot(state, networks, restoring)
+	if s.Plant != nil {
+		why = slices.Sorted(slices.Values(append(why, s.Plant.Doubts()...)))
+	}
+	return state, networks, why
 }
 
 type acceptBody struct {
@@ -203,6 +210,7 @@ type enclosure struct {
 	Name        string `json:"name" doc:"The enclosure."`
 	Place       string `json:"place" doc:"The place that it is in."`
 	Unit        int    `json:"unit" doc:"The unit of that place, 0 for none."`
+	Slot        string `json:"slot,omitempty" doc:"The slot of that place, where a layout says which there are."`
 	Incarnation int    `json:"incarnation" doc:"How often parliament has started or joined a node for it."`
 	Joined      bool   `json:"joined" doc:"Whether its node is there and answers."`
 	BMCs        []bmc  `json:"bmcs" doc:"Its BMCs."`
@@ -228,7 +236,7 @@ func (s *server) enclosures() enclosures {
 	state := s.Keeper.State()
 	all := []enclosure{}
 	for _, r := range s.Records() {
-		e := enclosure{Name: r.Name, Place: r.Place, Unit: r.Unit, Incarnation: r.Incarnation, BMCs: []bmc{},
+		e := enclosure{Name: r.Name, Place: r.Place, Unit: r.Unit, Slot: r.Slot, Incarnation: r.Incarnation, BMCs: []bmc{},
 			Joined: state.Enclosures[r.Name].State == reconcile.Joined, Attached: r.Attached, Unknown: r.Unknown}
 		for _, b := range r.BMCs {
 			e.BMCs = append(e.BMCs, bmc{b.Redfish, b.IPMI, b.User, b.MACs})

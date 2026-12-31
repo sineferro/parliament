@@ -37,7 +37,7 @@ alone they fail. `make real` runs all tests with them, one package at a time, an
 alone:
 
 ```sh
-git clone --depth 1 --branch v0.16.2 https://github.com/sineferro/tyto ../tyto
+git clone --depth 1 --branch v0.17.0 https://github.com/sineferro/tyto ../tyto
 go build -C ../tyto -o ../bin/tyto .
 make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath ../tyto/testing/roost)"
 ```

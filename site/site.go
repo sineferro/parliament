@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/sineferro/roost/format/layoutfile"
+	"github.com/sineferro/roost/platform/physics"
 	"github.com/sineferro/roost/platform/statekey"
 )
 
@@ -27,15 +29,38 @@ type Site struct {
 	Enclosures map[string]Enclosure
 	Networks   map[string]Network
 	Links      []Link
+	Plant      *Plant `json:",omitempty"` // what works out its power and its heat, nil for nothing
+
+	// What the roost has for the places that are laid out: a hall, or a rack, whether it stands in such a hall or in none.
+	// Both are nil where no place has a layout, and where the file was read without a roost.
+	Halls map[string]*layoutfile.Hall `json:"-"`
+	Racks map[string]*layoutfile.Rack `json:"-"`
 }
 
 // Place is a place in the tree, "" in In for the top.
-type Place struct{ Kind, In string }
+type Place struct {
+	Kind, In string
+	Layout   string // the hall, or the rack, of the roost that it is as, "" for none and for one with a Row
+	Row      string // of the hall that In is, where it is a rack that stands there, "" for none
+	Number   int    // in that row, from 1
+}
 
-// Position is where in a place something sits: a unit of a rack, 0 for no unit.
+// Position is where in a place something sits. A rack with a layout has slots, any other units.
 type Position struct {
 	Place string
-	Unit  int
+	Unit  int    // 0 for none, and for a slot whose roost is not known
+	Slot  string // "" for none
+}
+
+// String is a position as a file has it.
+func (p Position) String() string {
+	switch {
+	case p.Slot != "":
+		return p.Place + "/" + p.Slot
+	case p.Unit != 0:
+		return p.Place + "/" + strconv.Itoa(p.Unit)
+	}
+	return p.Place
 }
 
 // Kind is how the names of one platform meet the shared facts. An empty member is a fact that nobody has told.
@@ -57,7 +82,16 @@ type Kind struct {
 	Ports            map[string]int    // the width of each component that can end a link, with a cable in it
 	Ready            map[string]States // what says so of those of Ports for which it is not Powered
 	Network          map[string]Port   // those of Ports that are of a network
+	Physics          *physics.Device   `json:"-"` // what crosses the edge of the machine, as a roost says, nil for not known
+	Cap              *Cap              `json:"-"` // how the machine takes a cap on its watts, as a roost says, nil for not at all
 	Passes           *bool             // whether a switch passes traffic from one plane to another, nil for not told
+}
+
+// Cap is the one signal that holds each of some parts of a machine to so many watts, the same for all. That they share a cap
+// alike is what the platform says of itself: nothing here divides the watts of a machine otherwise.
+type Cap struct {
+	Signal string
+	Parts  []string // the machine key of what each of them draws, in watts
 }
 
 // States is what a machine says of itself where one of them holds: machine keys, each with its text. None says nothing.
@@ -213,10 +247,27 @@ type Bus struct {
 	Capacity float64
 }
 
-// Loop is coolant that enclosures share.
+// Loop is coolant that enclosures share. What becomes of it is what acts say: that one of From fails does not lose it.
 type Loop struct {
-	At     Position
-	Serves []string
+	At        Position
+	Serves    []string   // every enclosure on it, those at Manifolds after those that are named
+	Manifolds []Manifold // of racks that it feeds
+	Doors     []string   // the places whose rack has a cooled rear door on it
+	From      []string   // the enclosures that send the coolant round, none for coolant from outside the site
+	Need      int        // how many of From it takes, 0 without them
+	Left      LeftOfLoop
+}
+
+// Manifold is one of the rack that a place is laid out as.
+type Manifold struct{ Place, Name string }
+
+// String is a manifold as a file has it.
+func (m Manifold) String() string { return m.Place + "/" + m.Name }
+
+// LeftOfLoop is what a file leaves to the roost of its Manifolds, for the reason that Left has.
+type LeftOfLoop struct {
+	Serves []string // those of the loop's Serves that are at them
+	From   bool     // that what feeds the loop is in the rack
 }
 
 // Enclosure is one node. It has AC while at least Need of the feeds and buses in From deliver.

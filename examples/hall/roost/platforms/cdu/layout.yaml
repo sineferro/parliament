@@ -1,0 +1,13 @@
+# Where the parts are, in millimetres from the lower left front corner, and what passes them in which order. Every value is
+# invented.
+apiVersion: roost/v1
+kind: Layout
+from: invented
+size: [440, 176, 800]   # 4 units high
+parts:
+  "pump{1..2}": {at: [20, 10, 100], size: [180, 150, 200], step: [210, 0, 0]}
+  exchanger: {at: [20, 10, 400], size: [390, 150, 300]}
+  flow: {at: [20, 10, 40], size: [40, 40, 40]}
+liquid:
+  round: {pumps: ["pump{1..2}"], cooledBy: exchanger}    # what it sends to the racks
+  facility: {past: [exchanger]}                          # what takes the heat away

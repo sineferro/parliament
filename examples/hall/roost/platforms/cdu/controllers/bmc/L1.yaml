@@ -1,0 +1,8 @@
+apiVersion: roost/v1
+kind: ControllerSet
+captures: [{machine: cdu}]
+capabilities:
+  reset: {}
+stated:
+  - {at: "/redfish/v1/Systems/1#/PowerState", source: host.power}
+  - {at: "/redfish/v1/Systems/1#/Status/Health", source: flow.health, words: {ok: OK, critical: Critical}}

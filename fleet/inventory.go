@@ -38,6 +38,7 @@ type Record struct {
 	Name        string `json:"name" doc:"The enclosure."`
 	Place       string `json:"place" doc:"The place that it is in."`
 	Unit        int    `json:"unit" doc:"The unit of that place, 0 for none."`
+	Slot        string `json:"slot,omitempty" doc:"The slot of that place, where a layout says which there are."`
 	BMCs        []BMC  `json:"bmcs" doc:"Its BMCs."`
 	Incarnation int    `json:"incarnation" doc:"How often parliament has started or joined a node for it."`
 
@@ -76,7 +77,8 @@ func (f *Fleet) Records() []Record {
 	records := []Record{}
 	for _, name := range slices.Sorted(maps.Keys(f.nodes)) {
 		n, at := f.nodes[name], f.cfg.Site.Enclosures[name].At
-		r := Record{Name: name, Place: at.Place, Unit: at.Unit, BMCs: []BMC{}, Incarnation: n.Incarnation, Attached: n.attached}
+		r := Record{Name: name, Place: at.Place, Unit: at.Unit, Slot: at.Slot, BMCs: []BMC{}, Incarnation: n.Incarnation,
+			Attached: n.attached}
 		if n.bmc.Redfish != "" {
 			r.BMCs = append(r.BMCs, n.bmc)
 		}

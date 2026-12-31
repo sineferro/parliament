@@ -22,6 +22,10 @@ func TestRestore(t *testing.T) {
 			for range 30 {
 				for _, m := range []*Model{was, m} {
 					_, step := random(r, s)
+					if a, ok := step.(Act); ok && (a.Feed != nil || a.Loop != nil) {
+						a.Plant = r.IntN(3) == 0
+						step = a
+					}
 					do(t, m, step)
 					cables(t, r, m)
 				}

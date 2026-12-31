@@ -18,7 +18,7 @@ You need Go 1.27 or newer, git, curl and jq, on Linux, macOS or a BSD.
 In an empty directory, where every command below is run too:
 
 ```sh
-GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.16.2
+GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.17.0
 git clone --depth 1 https://github.com/sineferro/parliament
 go build -C parliament -o ../bin/ .
 ```
@@ -43,6 +43,10 @@ bin/parliament check parliament/examples/small-rack/rack.yaml --roost parliament
 ```
 6 enclosures, 2 links
 ```
+
+For a site whose [halls and racks the roost describes](../reference/site-file.md#places-that-the-roost-lays-out), as
+[examples/hall](../../examples/hall/hall.yaml), it also says which slots are taken, which aisle takes the air of how many, and
+what each loop feeds.
 
 `serve` starts the six nodes and stays in the foreground:
 

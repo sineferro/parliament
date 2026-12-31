@@ -1,0 +1,104 @@
+# The numbers by which updraft works out the power and the heat of site.yaml. Every number is invented.
+apiVersion: updraft/v1
+kind: Plant
+
+kinds:
+  breakers:
+    small:
+      from: invented
+      points: [[1.2, 600], [1.5, 60], [3, 10]]
+
+  pdus:
+    strip:                      # two banks of four outlets, each behind a breaker of its own
+      from: invented
+      banks:
+        - {breaker: small, rating: 3500, outlets: 4}
+        - {breaker: small, rating: 3500, outlets: 4}
+
+  devices:                      # what has no physics of its own in the roost, by the kinds of site.yaml
+    node:
+      from: invented
+      parts:
+        chips: {idle: 300, busy: 1400, stores: 3000, within: 0.01, passes: 40, toAir: 0.3, limit: 95}
+      supplies:                 # each has the cord of that number, in the order of `feeds` in site.yaml
+        psu1: {cord: 1, rated: 2000}
+        psu2: {cord: 2, rated: 2000}
+      fans:
+        "fan{1..4}": {still: 1, turning: 15}
+      air:
+        - {flow: 0.1, stages: [{past: ["fan{1..4}"]}, {past: [chips]}]}
+      stops: 170
+      inletLimit: 32
+    tray:
+      from: invented
+      parts:
+        gpus: {idle: 400, busy: 4800, stores: 1200, within: 0.00125, passes: 200, toAir: 0.7, limit: 85}
+        rest: {idle: 100, busy: 300}
+      coolant:
+        - {flow: 6, passes: 0.6, stages: [{past: [gpus]}]}
+    cdu:                        # its pumps are those of the loop that it feeds
+      from: invented
+      parts:
+        controls: {idle: 60, busy: 60}
+
+  racks:
+    strips: {from: published, leak: 0.016, gap: 0.003, hotShare: 0.1, except: {gap: invented, hotShare: invented}}
+    pipes: {from: invented, leak: 0.016, gap: 0.003, hotShare: 0.1, manifold: {flow: 24, drop: 15}}
+
+  aisles:
+    grilles: {from: invented, leak: 0.03, opening: 2}
+
+  airHandlers:
+    unit:
+      from: invented
+      flow: 2
+      fan: 1200
+      coil: {watts: 30000, difference: 25, flow: 2, water: 80}
+
+  loops:
+    plates-on-chillers:         # what the two pump units have, with water that the loop below brings
+      from: invented
+      coolant: pg25
+      volume: 40
+      pumps: 1
+      pump: {head: 120, falls: 40, at: 60, watts: 400}
+      unit: {flow: 50, drop: 20}
+      exchanger: {watts: 55000, difference: 19, flow: 50, water: 80}
+      passes: 20
+    chilled:
+      from: invented
+      coolant: water
+      volume: 400
+      pumps: 2
+      pump: {head: 150, falls: 60, at: 100, watts: 700}
+      unit: {flow: 100, drop: 30}
+      chillers: {number: 2, watts: 20000, cop: 4, restart: 60}
+
+feeds:
+  street: {}
+  genset: {generator: {starts: 20}, from: invented}
+  board: {on: street, transfer: {other: genset, waits: 2, gap: 0.1, returns: 300}, from: invented}
+  "node-{1..2}-a": {on: "strip-a/{}"}   # both in the first bank
+  "node-{1..2}-b": {on: "strip-b/{}"}
+
+pdus:
+  strip-a: {kind: strip, on: board}
+  strip-b: {kind: strip, on: board}
+
+rooms:
+  hall:
+    from: invented
+    volume: 110
+    structure: {stores: 4000000, passes: 1500}
+    ceiling: {volume: 20, leak: 1}
+    push: 200
+    dewPoint: 10
+    airHandlers:
+      unit: {kind: unit, set: 22, feed: board, water: {temperature: 8, flow: 80}}
+
+loops:
+  trays: {kind: plates-on-chillers, loop: facility, set: 36, hold: pressure, held: 60}
+  facility: {kind: chilled, set: 20, feeds: [board, board], chillerFeeds: [board, board]}
+
+probes:
+  front: {rack: n1, side: front, ru: 6, feed: strip-a}

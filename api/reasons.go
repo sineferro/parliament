@@ -57,8 +57,8 @@ var reasonTexts = map[string]string{
 	"no-file":     "There is no file of that path that parliament can read.",
 
 	snapshot.NotJoined: "A node does not answer, or an enclosure has none that the snapshot has one for.",
-	snapshot.NoSnapshot: "A node gives no snapshot, or one over 16 MiB, which is `too-big`, or took it after the instant, " +
-		"which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.",
+	snapshot.NoSnapshot: "A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant " +
+		"each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.",
 	snapshot.ScaleRefused: "The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual " +
 		"machine or an emulated BMC.",
 	snapshot.ActScheduled: "Somebody put an act into a node's schedule, which no snapshot has: `pending`.",
@@ -74,5 +74,10 @@ var reasonTexts = map[string]string{
 	snapshot.OtherName:     "The snapshot is of a site with another name.",
 	snapshot.OtherAccounts: "The snapshot is of a site with other accounts.",
 	snapshot.OtherRoost:    "The snapshot is of a site with another roost.",
+	snapshot.OtherPlant:    "The snapshot is of a site with another plant, or with none, or this one has none.",
+	noPlant:                "The site file names no plant.",
+	nodeSaysThat:           "The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.",
+	siteSaysThat: "The site says whether a bus is up or an enclosure has power, and the plant follows. " +
+		"`detail` names the call.",
 	snapshot.OtherNetworks: "The snapshot has a network that does not run inside, or that did not take its state.",
 }

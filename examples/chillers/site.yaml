@@ -1,0 +1,31 @@
+# Two racks and what keeps them going: each server hangs on two strips of outlets, the strips on a board that takes its power from
+# the street or, if that is gone, from a generator, and two chillers cool the water of the pump unit. It takes the layout of the
+# hall from ../hall/roost. Every value is invented.
+apiVersion: parliament/v0
+kind: Site
+places:
+  hall: {kind: hall, layout: hall}
+  n1: {kind: rack, in: hall, at: row-1/1}
+  t1: {kind: rack, in: hall, at: row-2/1}
+  pumps: {kind: cabinet, in: hall, at: row-2/3}
+kinds:
+  node: {platform: node, powered: {host.power: "on"}, load: "q:chassis.power"}
+  tray: {platform: tray, powered: {host.power: "on"}, load: "q:chassis.power", flows: [flow]}
+  cdu: {platform: cdu, load: "q:chassis.power", flows: [flow]}
+feeds:
+  street: {at: hall}
+  board: {at: hall, capacity: 60000}
+  "node-{1..2}-a": {at: n1}                  # a cord of a server each, which plant.yaml puts on an outlet
+  "node-{1..2}-b": {at: n1}
+loops:
+  trays: {at: hall, from: [cdu-1], serves: [t1/main]}
+  facility: {at: hall, serves: [cdu-1]}      # which the chillers of plant.yaml cool
+plant:
+  file: plant.yaml
+  racks: {node-rack: strips, tray-rack: pipes}
+  aisles: {hot-1: grilles}
+enclosures:
+  cdu-1: {kind: cdu, at: pumps/cdu, feeds: {from: [board]}}
+  node-1: {kind: node, at: n1/node-1, feeds: {from: [node-1-a, node-1-b], need: 1}}   # either cord will do
+  node-2: {kind: node, at: n1/node-2, feeds: {from: [node-2-a, node-2-b], need: 1}}
+  "t1-tray-{1..4}": {kind: tray, at: "t1/tray-{1..4}", feeds: {from: [board]}}

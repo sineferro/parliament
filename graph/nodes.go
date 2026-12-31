@@ -59,6 +59,7 @@ type position struct {
 
 func (p position) Place() *place { return one(p.q, p.q.site.Places, p.at.Place, p.q.place) }
 func (p position) Unit() *int32  { return whole(p.at.Unit) }
+func (p position) Slot() *string { return p.q.text(p.at.Slot) }
 
 type supply struct {
 	q  *question
@@ -185,10 +186,14 @@ func (p *place) Kind() string { return p.q.Text(p.q.site.Places[p.name].Kind) }
 func (p *place) In() *place {
 	return one(p.q, p.q.site.Places, p.q.site.Places[p.name].In, p.q.place)
 }
+func (p *place) Layout() *string          { return p.q.text(p.q.site.Places[p.name].Layout) }
+func (p *place) Row() *string             { return p.q.text(p.q.site.Places[p.name].Row) }
+func (p *place) Number() *int32           { return whole(p.q.site.Places[p.name].Number) }
 func (p *place) Places() []*place         { return list(p.q, p.q.at[p.name].places, p.q.place) }
 func (p *place) Feeds() []*feed           { return list(p.q, p.q.at[p.name].feeds, p.q.feed) }
 func (p *place) Buses() []*bus            { return list(p.q, p.q.at[p.name].buses, p.q.bus) }
 func (p *place) Loops() []*loop           { return list(p.q, p.q.at[p.name].loops, p.q.loop) }
+func (p *place) DoorCooledBy() *loop      { return one(p.q, p.q.site.Loops, p.q.doors[p.name], p.q.loop) }
 func (p *place) Enclosures() []*enclosure { return list(p.q, p.q.at[p.name].enclosures, p.q.enclosure) }
 func (p *place) Leak() string             { return p.q.leak(p.name) }
 
@@ -244,13 +249,31 @@ func (l *loop) State() string { return l.of.q.Text(l.of.q.facts.Loops[l.name].St
 func (l *loop) Serves() []*enclosure {
 	return list(l.of.q, l.of.q.site.Loops[l.name].Serves, l.of.q.enclosure)
 }
+func (l *loop) Manifolds() []string {
+	all := l.of.q.site.Loops[l.name].Manifolds
+	names := make([]string, len(all))
+	if !l.of.q.Visit(len(all)) {
+		return nil
+	}
+	for i, m := range all {
+		names[i] = l.of.q.Text(m.String())
+	}
+	return names
+}
+func (l *loop) Doors() []*place { return list(l.of.q, l.of.q.site.Loops[l.name].Doors, l.of.q.place) }
+func (l *loop) From() []*enclosure {
+	return list(l.of.q, l.of.q.site.Loops[l.name].From, l.of.q.enclosure)
+}
+func (l *loop) Need() *int32 { return whole(l.of.q.site.Loops[l.name].Need) }
 
 func (e *enclosure) is() site.Enclosure  { return e.q.site.Enclosures[e.name] }
 func (e *enclosure) Kind() string        { return e.q.Text(e.is().Kind) }
 func (e *enclosure) OfKind() *kind       { return one(e.q, e.q.site.Kinds, e.is().Kind, e.q.kind) }
 func (e *enclosure) Place() *place       { return position{e.q, e.is().At}.Place() }
 func (e *enclosure) Unit() *int32        { return whole(e.is().At.Unit) }
+func (e *enclosure) Slot() *string       { return e.q.text(e.is().At.Slot) }
 func (e *enclosure) In() *enclosure      { return one(e.q, e.q.site.Enclosures, e.is().In, e.q.enclosure) }
+func (e *enclosure) Circulates() []*loop { return list(e.q, e.q.rounds[e.name], e.q.loop) }
 func (e *enclosure) Holds() []*enclosure { return list(e.q, e.q.holds[e.name], e.q.enclosure) }
 func (e *enclosure) Ac() bool            { return e.q.facts.Enclosures[e.name].AC }
 func (e *enclosure) Out() bool           { return e.q.facts.Enclosures[e.name].Out }

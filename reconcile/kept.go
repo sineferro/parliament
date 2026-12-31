@@ -52,6 +52,16 @@ func (k *Keeper) Keep(save func(Kept) error) {
 	k.store(false)
 }
 
+// Store saves what the keeper holds though nothing of it has changed: what save puts beside it has.
+func (k *Keeper) Store() {
+	k.mu.Lock()
+	k.beside++
+	k.mu.Unlock()
+	if !k.store(false) {
+		poke(k.dirt) // so that it is tried again
+	}
+}
+
 // End saves what the keeper holds as that of one that ended in order. It is for after Run and the last Act.
 func (k *Keeper) End() { k.store(true) }
 
@@ -67,14 +77,15 @@ func (k *Keeper) store(ended bool) bool {
 	}
 	is := k.kept()
 	is.Ended = ended && !k.cutShort
+	beside := k.beside
 	k.mu.Unlock()
-	if reflect.DeepEqual(is, k.stored) {
+	if beside == k.storedBeside && reflect.DeepEqual(is, k.stored) {
 		return true
 	}
 	began := k.base.Now()
 	err := save(is)
 	took := k.base.Now().Sub(began)
-	k.stored = is
+	k.stored, k.storedBeside = is, beside
 	if err != nil {
 		k.stored = Kept{}
 	}

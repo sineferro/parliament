@@ -830,6 +830,26 @@ func TestUntilGoesByTheScale(t *testing.T) {
 	})
 }
 
+// What a high scale puts far off is near once the site has slowed down, which a slow node may hold the end of up for long.
+func TestUntilByAsksAnewAsTheScaleChanges(t *testing.T) {
+	play(t, 60, func(r *rig) {
+		r.join("a", 0)
+		r.slow("a", 200*ms, 0)
+		slow := make(chan error, 1)
+		go func() { slow <- r.SetScale(r.Context(), 1) }()
+		for r.Scale() == 60 {
+			at, from := r.Now(), r.clk.Now()
+			r.ok(r.UntilBy(r.Context(), func(scale float64) time.Time {
+				return at.Add(max(time.Second, time.Duration(scale*float64(100*ms))))
+			}))
+			if took := r.clk.Now().Sub(from); took > 110*ms {
+				r.Errorf("a step took %v, and the change is over: %v", took, len(slow) > 0)
+			}
+		}
+		r.ok(<-slow)
+	})
+}
+
 // A slow node holds the end of the change up long after its turn, and no instant.
 func TestUntilGoesByATurnThatIsToCome(t *testing.T) {
 	play(t, 1, func(r *rig) {

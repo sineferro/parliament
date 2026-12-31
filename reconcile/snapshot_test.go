@@ -121,7 +121,7 @@ func TestStateIsOfOneMoment(t *testing.T) {
 // A node that comes out of a restore otherwise than the facts have it is told so, though nothing in it changes after that.
 func TestRestoredNodeIsCompared(t *testing.T) {
 	run(t, nil, func(r *rig) {
-		shot, err := r.k.Snapshot(r.Context(), take, func() {})
+		shot, err := r.k.Snapshot(r.Context(), take, 0, func() {})
 		if err != nil {
 			r.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func TestSnapshotAwaitsWhatIsDue(t *testing.T) {
 				c.then(r)
 				shots := make(chan Shot, 1)
 				go func() {
-					shot, _ := r.k.Snapshot(r.Context(), take, func() {})
+					shot, _ := r.k.Snapshot(r.Context(), take, 0, func() {})
 					shots <- shot
 				}()
 				synctest.Wait()
@@ -251,7 +251,7 @@ func TestSnapshotIsBetweenTheActs(t *testing.T) {
 		r.timing.asked = nil
 		shots := make(chan Shot, 1)
 		go func() {
-			shot, err := r.k.Snapshot(r.Context(), take, func() {})
+			shot, err := r.k.Snapshot(r.Context(), take, 0, func() {})
 			if err != nil {
 				r.Error(err)
 			}
@@ -320,7 +320,7 @@ func TestNoActIsOfTheInstantOfASnapshot(t *testing.T) {
 				r.timing.mu.Unlock()
 				shots, over := make(chan Shot, 1), make(chan struct{})
 				go func() {
-					shot, _ := r.k.Snapshot(r.Context(), take, func() {})
+					shot, _ := r.k.Snapshot(r.Context(), take, 0, func() {})
 					shots <- shot
 				}()
 				synctest.Wait()
@@ -362,7 +362,7 @@ func TestSnapshotAwaitsAnActOnNoNode(t *testing.T) {
 		r.timing.setLead(2 * lead)
 		shots := make(chan Shot, 1)
 		go func() {
-			shot, _ := r.k.Snapshot(r.Context(), take, func() {})
+			shot, _ := r.k.Snapshot(r.Context(), take, 0, func() {})
 			shots <- shot
 		}()
 		synctest.Wait()
@@ -373,4 +373,44 @@ func TestSnapshotAwaitsAnActOnNoNode(t *testing.T) {
 		r.passes(3)
 		r.want("acts in the snapshot", (<-shots).Saved.Facts.Acts, []facts.Act{place})
 	})
+}
+
+// A snapshot whose nodes are told earlier is of a later instant, and still waits for no act that it need not wait for.
+func TestSnapshotWithMoreLead(t *testing.T) {
+	const lead, more, ms = 100 * time.Millisecond, 400 * time.Millisecond, time.Millisecond
+	for _, c := range []struct {
+		name   string
+		scale  float64
+		waits  time.Duration // until an act that waits is due, in site time
+		during time.Duration // from now to the snapshot's instant, in site time
+	}{
+		{"no act near", 1, time.Minute, lead + more},
+		{"at another scale", 2, time.Minute, lead + 2*more},
+		{"an act within it", 1, 300 * ms, 300*ms - after},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run(t, nil, func(r *rig) {
+				if err := r.k.SetScale(r.Context(), c.scale); err != nil {
+					r.Fatal(err)
+				}
+				r.timing.setLead(lead)
+				if _, err := r.k.Act(r.Context(), r.timing.Now().Add(c.waits), leak(facts.LeakSmall)); err != nil {
+					r.Fatal(err)
+				}
+				r.timing.asked = nil
+				now, shots := r.timing.Now(), make(chan Shot, 1)
+				go func() {
+					shot, _ := r.k.Snapshot(r.Context(), take, more, func() {})
+					shots <- shot
+				}()
+				synctest.Wait()
+				if len(r.timing.calls()) != 1 {
+					r.Fatalf("asked %d times, want 1", len(r.timing.calls()))
+				}
+				r.want("the time to its instant", r.timing.calls()[0].at.Sub(now), c.during)
+				r.passes(10)
+				r.want("acts in the snapshot", len((<-shots).Saved.Facts.Acts), 0)
+			})
+		})
+	}
 }

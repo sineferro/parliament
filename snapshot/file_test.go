@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/clock/duration"
+	"github.com/sineferro/roost/format/layoutfile"
+
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -341,6 +343,50 @@ func TestAnEmptyMapKeepsItsDigest(t *testing.T) {
 		}
 		if of, err := OfSite(s, "n", ""); err != nil || of.Site != want {
 			t.Errorf("with %q it is the site %s, %v, want %s", keys, of.Site, err, want)
+		}
+	}
+}
+
+// What a roost says of slots and manifolds is no part of the digest, and what the file names is.
+func TestALayoutDoesNotMakeAnotherSite(t *testing.T) {
+	const file = `apiVersion: parliament/v0
+kind: Site
+places: {r1: {kind: rack, layout: a-rack}}
+kinds: {k: {platform: p}}
+feeds: {f: {at: r1/cdu}}
+buses: {b: {at: r1/cdu, from: [t1]}}
+loops: {l: {at: r1/cdu, serves: [r1/main]}}
+enclosures: {"t{1..2}": {kind: k, at: "r1/tray-{1..2}"}, cdu: {kind: k, at: r1/cdu}, in: {kind: k, in: t1}}
+`
+	of := func(text string, up int, serves ...string) string {
+		s, err := site.ReadWith(strings.NewReader(text), func(s *site.Site) error {
+			s.Racks = map[string]*layoutfile.Rack{"r1": {Units: 24, Spots: []layoutfile.Spot{
+				{Name: "cdu", Platform: "p", Unit: 1 + up}, {Name: "tray-1", Platform: "p", Unit: 5 + up},
+				{Name: "tray-2", Platform: "p", Unit: 6 + up}},
+				Manifolds: []layoutfile.Manifold{{Name: "main", FedBy: "cdu", Serves: serves}}}}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		was := s.Loops["l"]
+		of, err := OfSite(s, "n", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if is := s.Loops["l"]; !reflect.DeepEqual(is, was) || len(is.Serves) < len(serves) || is.At.Unit != 1+up {
+			t.Errorf("the site itself is changed: %+v", is)
+		}
+		return of.Site
+	}
+	one := of(file, 0, "tray-1", "tray-2")
+	if other := of(file, 3, "tray-1"); other != one {
+		t.Error("another roost makes it another site")
+	}
+	for was, is := range map[string]string{`"r1/tray-{1..2}"`: `"r1/tray-{2,1}"`, "serves: [r1/main]": "serves: [in, r1/main]",
+		"layout: a-rack": "layout: b-rack"} {
+		if of(strings.Replace(file, was, is, 1), 0, "tray-1", "tray-2") == one {
+			t.Errorf("with %s it is the same site", is)
 		}
 	}
 }

@@ -8,11 +8,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sineferro/roost/platform"
+	"github.com/sineferro/roost/platform/physics"
 	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/internal/realnode"
@@ -407,4 +409,47 @@ func bmcOfNode(t *testing.T, address string) string {
 		t.Fatalf("the structure of the node: %.300s, %v", b, err)
 	}
 	return is.Structure.Controllers[0].Component
+}
+
+// What takes a cap is one input that alone says how much each of some parts may draw.
+func TestCapOf(t *testing.T) {
+	signals := map[string]platform.Signal{"cap": {From: "700", Input: true}, "other": {From: "700", Input: true},
+		"one.cap": {From: "cap"}, "two.cap": {From: "one.cap"}, "fixed": {From: "700"},
+		"one.temp0": {From: "40"},
+		"hot.cap":   {From: "past(one.temp0.upper-critical, 400, 700)"},
+		"least.cap": {From: "min(two.cap, past(one.temp0.upper-critical, 400, 700))"},
+		"both.cap":  {From: "min(cap, other)"}, "sum.cap": {From: "sum(cap, 5)"}, "most.cap": {From: "max(cap, 500)"}}
+	part := func(name, by string) physics.Part {
+		return physics.Part{Name: name, Cap: by, Tells: map[string]string{physics.Power: name + ".power"}}
+	}
+	mute := physics.Part{Name: "mute", Cap: "cap"}
+	taken := &site.Cap{Signal: "cap", Parts: []string{"q:one.power", "q:two.power"}}
+	for name, c := range map[string]struct {
+		parts []physics.Part
+		want  *site.Cap
+	}{
+		"the input itself":      {[]physics.Part{part("one", "cap"), part("two", "cap")}, taken},
+		"by what each part has": {[]physics.Part{part("one", "one.cap"), part("two", "two.cap")}, taken},
+		"beside parts that take none": {[]physics.Part{part("one", "cap"), part("x", ""), part("two", "cap"),
+			part("y", "fixed")}, taken},
+		"no part with a cap":          {[]physics.Part{part("one", "")}, nil},
+		"no input":                    {[]physics.Part{part("one", "fixed")}, nil},
+		"an input for each":           {[]physics.Part{part("one", "cap"), part("two", "other")}, nil},
+		"the least of it and a limit": {[]physics.Part{part("one", "least.cap"), part("two", "cap")}, taken},
+		"the least of two inputs":     {[]physics.Part{part("one", "both.cap")}, nil},
+		"a limit alone":               {[]physics.Part{part("one", "hot.cap")}, nil},
+		"a sum that lets more in":     {[]physics.Part{part("one", "sum.cap")}, nil},
+		"the most of it and a number": {[]physics.Part{part("one", "most.cap")}, nil},
+		"one that tells no watts":     {[]physics.Part{part("one", "cap"), mute}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := capOf(&platform.Hardware{Signals: signals}, &physics.Device{Parts: c.parts})
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("it is %+v, want %+v", got, c.want)
+			}
+		})
+	}
+	if got := capOf(&platform.Hardware{Signals: signals}, nil); got != nil {
+		t.Errorf("without physics it is %+v", got)
+	}
 }

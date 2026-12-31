@@ -232,6 +232,7 @@ func (k *Keeper) enroll(c Newcomer) *node {
 			n.follows[key] = true
 		}
 	}
+	k.followEdge(n)
 	if n.before = k.last[c.Enclosure]; n.before != nil {
 		n.before.end()
 	}

@@ -48,6 +48,8 @@ type Query {
   "Every loop of coolant, by name."
   loops: [Loop!]!
   loop(name: String!): Loop
+  "What works out the power and the heat of the site, null for one that names none."
+  plant: Plant
   "Every path of cables, by name."
   paths: [Path!]!
   path(name: String!): Path
@@ -70,11 +72,23 @@ type Place {
   kind: String!
   "The place that it is in, null at the top."
   in: Place
+  "The hall or the rack of the roost that says what is where in it."
+  layout: String
+  "The row that it stands in, by the layout of the place that it is in."
+  row: String
+  "Its number in that row, from 1."
+  number: Int
   "The places in it."
   places: [Place!]!
   feeds: [Feed!]!
   buses: [Bus!]!
   loops: [Loop!]!
+  "The loop that the cooled rear door of its rack is on."
+  doorCooledBy: Loop
+  "The air of a hall, null without a plant."
+  air: Air
+  "The air of a rack, null without a plant."
+  rackAir: RackAir
   "The enclosures at it, those among them that sit in another."
   enclosures: [Enclosure!]!
   "The size of a leak here that no enclosure sees: {leak}."
@@ -98,6 +112,8 @@ type Feed {
   name: String!
   place: Place
   unit: Int
+  "The slot of its place, where a layout says which there are."
+  slot: String
   "Whether it gives power."
   on: Boolean!
   "The watts that it can give."
@@ -110,6 +126,230 @@ type Feed {
   unread: [String!]!
   "The enclosures that can take power from it."
   powers: [Enclosure!]!
+  "Its breaker, null for none and without a plant."
+  breaker: Breaker
+}
+
+"The plant of a site, as updraft works it out."
+type Plant {
+  "The site time that it is worked out up to."
+  at: String!
+  "Whether its last step came late."
+  late: Boolean!
+  "Whether it stands still, as its last step could not be worked out."
+  stands: Boolean!
+  "How many of its numbers were left out, and so are invented."
+  invented: Int!
+  "Every feed of it, by name: those that the site has, those before them, and the banks and outlets of its PDUs."
+  feeds: [PlantFeed!]!
+  "Every PDU, by name."
+  pdus: [Pdu!]!
+  "Every probe that reads a temperature, by name."
+  probes: [Probe!]!
+}
+
+"A feed as the plant has it."
+type PlantFeed {
+  name: String!
+  "Whether it has power."
+  live: Boolean!
+  "The watts drawn from it."
+  watts: Float!
+  "Whether somebody switched it off."
+  off: Boolean!
+  "The PDU that it is a bank or an outlet of."
+  pdu: String
+  "The line that it is on, or the two that it is between, as 'L1-L2'. Null if it has three."
+  line: String
+  "What each of its three lines carries, none in a plant that names no line."
+  lines: [Line!]!
+  "The amperes on one line or between two, of a PDU whose volts are known."
+  amps: Float
+  "Its breaker, null for none."
+  breaker: Breaker
+  "What it does as a UPS, null if it is none."
+  ups: Ups
+  "Where its transfer switch stands, null if it is behind none."
+  transfer: Transfer
+  "What it does as a generator, null if it is none."
+  generator: Generator
+}
+
+"One of three lines."
+type Line {
+  "Which one, as 'L1'."
+  line: String!
+  watts: Float!
+  "Its current, as a part of what the breaker may carry on it. 0 without a breaker."
+  load: Float!
+  amps: Float
+}
+
+"What goes on by a battery once its feed is dark."
+type Ups {
+  onBattery: Boolean!
+  "What is left in its battery, 0 to 1."
+  charge: Float!
+  "The seconds until it is dark if its feed is lost now, or stays lost, and its load stays. Null if it never is."
+  bridges: Float
+  "Whether its limit has switched it off."
+  off: Boolean!
+}
+
+"What takes its power from one of two feeds."
+type Transfer {
+  "The one that it takes it from, if that has any."
+  on: String!
+  "Whether that is the second one."
+  other: Boolean!
+}
+
+"What gives power while a transfer switch calls for it."
+type Generator {
+  runs: Boolean!
+  "The seconds until it does. Null while no switch calls for it, and once it runs."
+  starts: Float
+}
+
+"A strip of outlets."
+type Pdu {
+  name: String!
+  "All of it, as a feed."
+  feed: PlantFeed!
+  "The feeds that its banks are."
+  banks: [PlantFeed!]!
+  outlets: [Outlet!]!
+}
+
+type Outlet {
+  "From 1, bank by bank."
+  number: Int!
+  "What is plugged in, null for nothing."
+  of: String
+  "The bank that it is in, from 1. Null if it is in none."
+  bank: Int
+  "The feed that it is."
+  feed: PlantFeed!
+}
+
+"What reads a temperature at one place."
+type Probe {
+  name: String!
+  "What it shows, in C. Null if it is off or without power."
+  temperature: Float
+  "What it hangs at, as a rack or a loop, and on which side of that."
+  at: String!
+  side: String
+  "The unit of the rack that it hangs at."
+  unit: Int
+  "The feed without which it reads nothing."
+  feed: String
+}
+
+"A breaker. The two readings of its curve are two assumptions, and no bounds."
+type Breaker {
+  open: Boolean!
+  "The load, as a part of its rating."
+  load: Float!
+  "The heat of each reading, as a part of what opens it."
+  early: Float!
+  late: Float!
+  "The seconds until each reading opens it, by its maker's curve and if the load stays. No forecast. Null if it never does."
+  opensEarly: Float
+  opensLate: Float
+  "Whether the curve says nothing of this load, so that those times mean nothing."
+  outsidePoints: Boolean!
+}
+
+"The air of a hall, in C. Good for which way it goes, and not for how fast."
+type Air {
+  temperature: Float!
+  "Whether there is no answer for it, so that nothing here says anything."
+  outOfRange: Boolean!
+  aisles: [Aisle!]!
+  airHandlers: [AirHandler!]!
+}
+
+type Aisle {
+  name: String!
+  temperature: Float!
+  "The Pa by which its air helps the machines."
+  push: Float!
+}
+
+type AirHandler {
+  name: String!
+  "The m3/s that it blows."
+  flow: Float!
+  "What comes to it, and what it gives, in C."
+  return: Float!
+  supply: Float!
+  "The heat that its water takes."
+  watts: Float!
+}
+
+"The air of a rack, in C."
+type RackAir {
+  "Behind its machines, and past its door where it has one."
+  behind: Float!
+  out: Float!
+  "The heat that the water of its door takes, null without one."
+  doorWatts: Float
+}
+
+"What goes round in a loop."
+type Coolant {
+  "What it gives, and what comes back, in C."
+  supply: Float!
+  return: Float!
+  "The l/min that go round."
+  flow: Float!
+  "The heat that leaves it."
+  watts: Float!
+  "Whether it is so cold that water forms on it."
+  wet: Boolean!
+  "The C that it is to give."
+  set: Float!
+  "Its pumps, from the one with the number 1."
+  pumps: [Pump!]!
+  "Its chillers, likewise, none where water or another loop cools it."
+  chillers: [Chiller!]!
+  "The watts that these draw, null without any."
+  chillerWatts: Float
+}
+
+"A pump. One that has power, is not off and does not run waits for another to fail."
+type Pump {
+  runs: Boolean!
+  live: Boolean!
+  "Whether somebody stopped it."
+  off: Boolean!
+}
+
+type Chiller {
+  "Whether it cools."
+  runs: Boolean!
+  live: Boolean!
+  "Whether somebody stopped it."
+  off: Boolean!
+  "The seconds with power until it cools again."
+  waits: Float!
+}
+
+"What an enclosure gets and gives off."
+type Heat {
+  live: Boolean!
+  watts: Float!
+  "What it breathes, in C."
+  inlet: Float!
+  "What the sensor at its inlet shows, in C, which may be warmer than what it breathes."
+  inletSensor: Float!
+  "The m3/s of air that pass it, null for none."
+  flow: Float
+  "The l/min of each of its circuits."
+  coolant: [Float!]!
+  "Whether something in it is too hot or too cold for the equations."
+  outOfRange: Boolean!
 }
 
 "Power that enclosures give to and others take from."
@@ -117,6 +357,8 @@ type Bus {
   name: String!
   place: Place
   unit: Int
+  "The slot of its place, where a layout says which there are."
+  slot: String
   "Whether it gives power."
   up: Boolean!
   "Whether it is broken, and so down whatever feeds it."
@@ -153,21 +395,37 @@ type Loop {
   name: String!
   place: Place
   unit: Int
+  "The slot of its place, where a layout says which there are."
+  slot: String
   "One of {loop}."
   state: String!
-  "The enclosures on it."
+  "The enclosures on it, those at its manifolds too."
   serves: [Enclosure!]!
+  "The manifolds that it feeds, each as 'place/manifold'."
+  manifolds: [String!]!
+  "The places whose rack has a cooled rear door on it."
+  doors: [Place!]!
+  "The enclosures that send the coolant round, none where it comes from outside the site."
+  from: [Enclosure!]!
+  "How many of these it takes, null where there are none."
+  need: Int
+  "What goes round in it, null for one that the plant does not have, and without a plant."
+  coolant: Coolant
 }
 
 "A machine, a switch, a power shelf or a card with a BMC of its own."
 type Enclosure {
   name: String!
+  "What it gets from the hall and gives off, null for one that sits in another, and without a plant."
+  heat: Heat
   "The name of its kind."
   kind: String!
   ofKind: Kind!
   "Where it is. One that sits in another is where that is."
   place: Place
   unit: Int
+  "The slot of its place, where a layout says which there are."
+  slot: String
   "The enclosure that it sits in."
   in: Enclosure
   "The enclosures that sit in it."
@@ -190,6 +448,8 @@ type Enclosure {
   delivers: [Bus!]!
   "The loops that serve it."
   cooledBy: [Loop!]!
+  "The loops whose coolant it sends round."
+  circulates: [Loop!]!
   "Its ports, by name."
   ports: [Port!]!
   "The links whose cable ends at it now, or those of one network by its name."

@@ -48,7 +48,7 @@ var (
 		"snapshot": {"409 half-restored", "409 act-scheduled", "409 no-snapshot", "409 not-joined",
 			"409 scale-refused"},
 		"restore": {"409 no-snapshot", "409 not-joined", "409 not-restored", "409 other-accounts", "409 other-name",
-			"409 other-networks", "409 other-roost", "409 scale-refused", "409 site-stands",
+			"409 other-networks", "409 other-plant", "409 other-roost", "409 scale-refused", "409 site-stands",
 			"409 network-down"}, // flightpath's: here a network has the faults of a snapshot once it is up
 	}
 )

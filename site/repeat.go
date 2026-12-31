@@ -89,7 +89,7 @@ func (f *file) writeOut() (map[string]string, error) {
 func (w *writer) write(p fileParts) error {
 	return cmp.Or(
 		put(w, "places", &w.to.Places, p.Places, func(r filePlace) filePlace {
-			r.Kind, r.In = w.text(r.Kind), w.text(r.In)
+			r.Kind, r.In, r.Layout, r.At = w.text(r.Kind), w.text(r.In), w.text(r.Layout), w.text(r.At)
 			return r
 		}),
 		put(w, "feeds", &w.to.Feeds, p.Feeds, func(r fileFeed) fileFeed {
@@ -101,7 +101,7 @@ func (w *writer) write(p fileParts) error {
 			return r
 		}),
 		put(w, "loops", &w.to.Loops, p.Loops, func(r fileLoop) fileLoop {
-			r.At, r.Serves = w.text(r.At), w.texts(r.Serves)
+			r.At, r.From, r.Serves = w.text(r.At), w.texts(r.From), w.texts(r.Serves)
 			return r
 		}),
 		put(w, "enclosures", &w.to.Enclosures, p.Enclosures, func(r fileEnclosure) fileEnclosure {

@@ -57,13 +57,14 @@ type Shot struct {
 const after = time.Millisecond
 
 // Snapshot has every node take its snapshot, which act does, at one instant that no other act of the keeper's is for. The site
-// goes on meanwhile. networks is called at that instant too, between the acts on networks that were asked for before this and
-// those after it. The error is ctx's.
-func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, networks func()) (Shot, error) {
+// goes on meanwhile. The nodes are told of it earlier than of an act, by more of the base clock, or by less where an act that
+// waits would come before the instant. networks is called at that instant too, between the acts on networks that were asked for
+// before this and those after it. The error is ctx's.
+func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, more time.Duration, networks func()) (Shot, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	var at time.Time
-	if err := k.await(ctx, func() (is bool) { at, is = k.free(); return is }); err != nil {
+	if err := k.await(ctx, func() (is bool) { at, is = k.free(more); return is }); err != nil {
 		return Shot{}, err
 	}
 	shot := Shot{At: at, Seq: k.log.Last(), Saved: k.saved(at)}
@@ -96,8 +97,14 @@ func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, networks func())
 
 // free is the next instant for a snapshot, and whether every act of before that is on its way. While the site stands all acts are
 // of one instant, so those that are on their way have to be over. It requires k.mu.
-func (k *Keeper) free() (at time.Time, is bool) {
-	at = k.timing.Now().Add(k.lead())
+func (k *Keeper) free(more time.Duration) (at time.Time, is bool) {
+	soonest := k.timing.Now().Add(k.lead())
+	at = soonest.Add(time.Duration(float64(more) * k.timing.Scale()))
+	if first, waits := k.waiting.first(); waits && !first.After(at) {
+		if at = first.Add(-after); at.Before(soonest) {
+			at = soonest
+		}
+	}
 	stands := k.timing.Scale() == 0
 	if !stands && !at.After(k.gate.newest) {
 		at = k.gate.newest.Add(after)
@@ -207,6 +214,8 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 	k.waiting.set(waiting)
 	k.gate.newest = time.Time{}
 	k.half, k.parting = nil, false
+	k.inputs = nil // the plant gives what comes of the restored machines
+	k.turn++
 	k.goOn()
 	return ""
 }

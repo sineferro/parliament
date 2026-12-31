@@ -119,6 +119,9 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 			}
 			cfg.Version = program.Version()
 		}
+		if cfg.Plant, err = readPlant(cfg.Fleet.Site, file, cfg.Fleet.Roost); err != nil {
+			return err
+		}
 		cfg.Fleet.Clock = clock.Real()
 		cfg.Log = slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 		if cfg.Fleet.Site.Starts() {
