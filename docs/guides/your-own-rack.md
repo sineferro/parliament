@@ -7,8 +7,8 @@ You need Go 1.27 or newer, git, curl and jq, on Linux, macOS or a BSD. In an emp
 
 ```sh
 GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.17.0
-GOBIN=$PWD/bin go install github.com/sineferro/roost/cmd/roost@v0.10.0
-GOBIN=$PWD/bin go install github.com/sineferro/flightpath@v0.2.3
+GOBIN=$PWD/bin go install github.com/sineferro/roost/cmd/roost@v0.11.0
+GOBIN=$PWD/bin go install github.com/sineferro/flightpath@v0.3.0
 git clone --depth 1 https://github.com/sineferro/parliament && go build -C parliament -o ../bin/ .
 PATH=$PWD/bin:$PATH
 ```
