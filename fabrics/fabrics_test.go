@@ -399,17 +399,12 @@ func TestAFailureIsToldOnce(t *testing.T) {
   tapped: {ethernet: {taps: ["host-%n/eth0=no-such-%n"]}}`)
 	l.Start()
 	seq := l.until(0, events.NetworkFailed, "tapped", "not-started")
-	for again := range 3 {
+	// It waits again after each start that fails, and also where the run before has not quite ended, so that there is none yet.
+	for failed := func() int { s, _ := l.all["tapped"].Status(); return s.Failures }; failed() < 4; {
 		l.must(l.time.BlockUntil(1, patience))
 		l.time.Advance(defaultRestart)
-		for {
-			s, changed := l.all["tapped"].Status()
-			if s.Failures == again+2 {
-				break
-			}
-			await.Within(t, changed, "another start")
-		}
 	}
+
 	if s := l.Status()["tapped"]; s.Phase != Failed || s.Reason != "not-started" || s.Error == "" {
 		t.Errorf("it is %+v", s)
 	}

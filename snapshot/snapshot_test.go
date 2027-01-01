@@ -192,6 +192,7 @@ func (n *tool) Do(ctx context.Context, a nodeapi.Act) error {
 
 func (n *tool) Schedule(ctx context.Context, at time.Time, a nodeapi.Act) (nodeapi.Entry, error) {
 	n.do(a)
+	n.asked("schedule")
 	n.mu.Lock()
 	_, fails := n.fails[a.Name]
 	n.mu.Unlock()
@@ -548,18 +549,20 @@ func TestTakeIsOfOneInstant(t *testing.T) {
 	})
 }
 
-// A tool turns a tray off right before the instant, so that its link is up still at the other. That is how the site was, and
-// after a restore it goes on from there.
+// A tool turns a tray off right before the instant, once that is chosen, so that its link is up still at the other. That is
+// how the site was, and after a restore it goes on from there.
 func TestTakeAmidWhatFollows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := start(t)
 		a := r.nodes["a"]
-		a.when("entries", func(int) { press(a.Node) })
-		time.Sleep(reconcile.DefaultPace.Every / 2)
+		a.when("schedule", func(nth int) {
+			if nth == 1 { // of the snapshot: its instant is chosen
+				press(a.Node)
+			}
+		})
 		snap := r.taken()
 		equal(t, "a's host in it", r.shot(snap, "a").State[fake.HostPower].Text, "off")
 		equal(t, "b's width in it", r.shot(snap, "b").State["nv0.link-width"].Text, "2")
-		a.when("entries", nil)
 		press(a.Node)
 		r.pass()
 		r.forget()
