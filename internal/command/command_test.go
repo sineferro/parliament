@@ -5,6 +5,7 @@ package command
 import (
 	"bytes"
 	"cmp"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -207,6 +208,54 @@ func TestCheckOfPDUsAndChillers(t *testing.T) {
 	for _, not := range []string{"strip-a/1:", "warning", "out of the range"} {
 		if strings.Contains(stdout.String(), not) {
 			t.Errorf("there is a %q in %q", not, &stdout)
+		}
+	}
+}
+
+// A plant that is too large for an updraft beside the site is refused before anything starts. In the process it is not.
+func TestAPlantTooLargeForAnUpdraft(t *testing.T) {
+	const halls, rows, racks = 3, 3, 1000 // with two servers in each
+	dir := exampleCopy(t, "", "", "")
+	var hall, of strings.Builder
+	fmt.Fprintf(&hall, "apiVersion: roost/v1\nkind: Hall\nfrom: invented\nsize: [900000, 3000, %d]\nrows:\n", rows*3000+3000)
+	for r := range rows {
+		fmt.Fprintf(&hall, "  row-%d: {at: [1200, %d], faces: south, racks: {\"{1..%d}\": node-rack}}\n", r+1, 1200+3000*r, racks)
+	}
+	hall.WriteString("physics: {from: invented, volume: 900, structure: {stores: 4000000, passes: 1500}}\n")
+	of.WriteString("apiVersion: parliament/v0\nkind: Site\nplant: hall\nplaces:\n")
+	fmt.Fprintf(&of, "  \"h{1..%d}\": {kind: hall, layout: hall}\n", halls)
+	repeat, parts := "repeat:\n", "parts:\n"
+	for n := range halls * rows {
+		h, r := n/rows+1, n%rows+1
+		fmt.Fprintf(&of, "  \"r%d-{1..%d}\": {kind: rack, in: h%d, at: \"row-%d/{1..%[2]d}\"}\n", n, racks, h, r)
+		repeat += fmt.Sprintf("  - for: {rack: [\"r%d-{1..%d}\"]}\n    enclosures:\n      \"{rack}-{1..2}\": "+
+			"{kind: node, at: \"{rack}/node-{1..2}\", feeds: {from: [power]}}\n", n, racks)
+		parts += fmt.Sprintf("  p%d: {address: \"unix:/p%[1]d\", tokenFile: token, of: [h%d/row-%d]}\n", n, h, r)
+	}
+	of.WriteString("kinds:\n  node: {platform: node, powered: {host.power: \"on\"}, load: \"q:chassis.power\"}\n" +
+		"feeds:\n  power: {at: h1}\n" + repeat)
+	const simulators = "apiVersion: parliament/v0\nkind: Simulators\n"
+	for name, text := range map[string]string{
+		"roost/halls/hall.yaml": hall.String(),
+		"roost/plants/hall.yaml": "apiVersion: roost/v1\nkind: Plant\nkinds:\n  airHandlers:\n" +
+			"    unit: {from: invented, flow: 120, fan: 1200, coil: {watts: 30000, difference: 25, flow: 120, water: 80}}\n" +
+			"feeds: {power: {}}\nhalls:\n  \"h{1..3}\":\n    layout: hall\n" +
+			"    airHandlers: {unit: {kind: unit, set: 22, feed: power, water: {temperature: 8, flow: 80}}}\n",
+		"site.yaml":   of.String(),
+		"token":       "a-token-of-sixteen\n",
+		"in.yaml":     simulators + parts,
+		"beside.yaml": simulators + "updraft: {address: \"unix:/u\", tokenFile: token}\n" + parts,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, want := range map[string]exitcode.Code{"in.yaml": 0, "beside.yaml": exitcode.Usage} {
+		var stdout, stderr bytes.Buffer
+		code := Run(t.Context(), []string{"check", filepath.Join(dir, "site.yaml"), "--roost", filepath.Join(dir, "roost"),
+			"--simulators", filepath.Join(dir, file)}, &stdout, &stderr)
+		if code != want || code != 0 && !strings.Contains(stderr.String(), "18000 devices") {
+			t.Errorf("%s: it ended with %d: %.300s", file, code, stderr.String())
 		}
 	}
 }

@@ -42,6 +42,9 @@ func (p *Part) Begun(ctx context.Context) error {
 	}
 }
 
+// Up says that every node of the part was read, or did not answer.
+func (p *Part) Up() { p.keeper.Up() }
+
 // Tell is that of a Program. Its errors are a driven.WrongNumber, and those of Keeper.Told.
 func (p *Part) Tell(w reconcile.Word) error {
 	p.mu.Lock()
@@ -62,6 +65,16 @@ func (p *Part) News(ctx context.Context, since reconcile.Mark, told uint64, wait
 	ctx, cancel := clock.WithTimeout(ctx, p.base, wait)
 	defer cancel()
 	return p.keeper.Say(ctx, since, told)
+}
+
+// Know is that of a Program.
+func (p *Part) Know(ctx context.Context, o reconcile.Operator) reconcile.Known {
+	return p.keeper.KnowFor(ctx, o)
+}
+
+// Give is that of a Program.
+func (p *Part) Give(ctx context.Context, g reconcile.Given) reconcile.GivenOutcome {
+	return p.keeper.GiveFor(ctx, g)
 }
 
 // Check is that of a Program.

@@ -161,6 +161,9 @@ func (k *Keeper) Add(all ...Newcomer) (read func(context.Context) error, err err
 	for i, c := range all {
 		nodes[i] = k.enroll(c)
 	}
+	if k.above.cut() {
+		k.above.begun = true
+	}
 	k.mu.Unlock()
 	poke(k.stir)
 	return func(ctx context.Context) error { return k.awaitRead(ctx, nodes) }, nil

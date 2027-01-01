@@ -139,10 +139,11 @@ width, loss and delay, count as some 6 MB. The size of an answer is for one that
 | What one step makes up for | 60 steps | `plant.mostSteps` | The rest is left out |
 | The watts and the l/min that a machine says | 1 GW, and 60 000 at 1 kPa | `plant.mostWatts`, that of updraft's `device` | It counts as this much |
 
-These are of [an updraft beside the site](guides/updraft-beside.md) alone, in real time but for one:
+These are of [an updraft beside the site](guides/updraft-beside.md) alone, in real time but for two:
 
 | What | Limit | Constant | Past it |
 |---|---|---|---|
+| The devices of its plant, as a snapshot of updraft has some 900 bytes for each and 16 MiB at most. A plant in the process has no such limit | 16384 | `plant.mostBeside` | `check` and `serve` end with 2, before anything starts |
 | A step or an act, with all that is asked of updraft for it. It is more than the 10 s for which a pod of updraft that hangs holds it up, twice the `--pod-timeout` of 5 s | 15 s | `plant.answering` | Nothing is known of the plant, until updraft answers again |
 | What goes on in the plant, for who asks | 1 s | `plant.showing` | It is shown as it was last seen |
 | The plant, as updraft takes it | 1 min | `plant.loading` | The same |

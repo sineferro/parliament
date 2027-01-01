@@ -338,6 +338,7 @@ Flags:
       --lost-after duration           how long a node may give no answer before it is lost. One that is refused at its address is lost at once (default 5s)
       --name string                   the site's name, which gives the nodes their identities (default the file's)
       --parallel int                  how many nodes may be starting at once (default the number of processors)
+      --part string                   run this part of the site alone, by its name in the file of --simulators, for the parliament that runs the site
       --port uint16                   the port of Redfish, and of IPMI without --ipmi-port: of each BMC with --prefix, of the first one with --address (default 8443)
       --prefix string                 a prefix, as 127.1.0.0/24 or 10.0.5.20/24, of which each BMC gets an address of its own
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
@@ -387,6 +388,7 @@ Flags:
       --lost-after duration           how long a node may give no answer before it is lost. One that is refused at its address is lost at once (default 5s)
       --name string                   the site's name, which gives the nodes their identities (default the file's)
       --parallel int                  how many nodes may be starting at once (default the number of processors)
+      --part string                   run this part of the site alone, by its name in the file of --simulators, for the parliament that runs the site
       --port uint16                   the port of Redfish, and of IPMI without --ipmi-port: of each BMC with --prefix, of the first one with --address (default 8443)
       --prefix string                 a prefix, as 127.1.0.0/24 or 10.0.5.20/24, of which each BMC gets an address of its own
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request

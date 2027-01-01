@@ -4,6 +4,7 @@ package site
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -141,5 +142,23 @@ func TestTheSiteOfAPart(t *testing.T) {
 		if !reflect.DeepEqual(c.got, c.want) {
 			t.Errorf("%s: %v, want %v", c.what, c.got, c.want)
 		}
+	}
+}
+
+// One program runs no more than 4096 enclosures, and a site of more is cut into parts that each fit.
+func TestHowLargeAPartIs(t *testing.T) {
+	s := &Site{Places: map[string]Place{"r1": {}, "r2": {}}, Enclosures: map[string]Enclosure{}}
+	for n := range MaxEnclosures + 1 {
+		s.Enclosures[fmt.Sprint("e", n)] = Enclosure{At: Position{Place: "r1"}}
+	}
+	if err := s.Fits(); !errors.Is(err, ErrSize) {
+		t.Errorf("the whole site: %v", err)
+	}
+	if _, err := s.Cut(map[string][]string{"r1": nil}); !errors.Is(err, ErrParts) || !errors.Is(err, ErrSize) {
+		t.Errorf("all in one part: %v", err)
+	}
+	s.Enclosures["e0"] = Enclosure{At: Position{Place: "r2"}}
+	if _, err := s.Cut(map[string][]string{"r1": nil}); err != nil {
+		t.Errorf("one elsewhere: %v", err)
 	}
 }

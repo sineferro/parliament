@@ -26,7 +26,11 @@ type Word struct {
 	Line   *timing.Line `json:"line,omitempty"`   // how the time goes from now on
 	Anew   *Anew        `json:"anew,omitempty"`   // in the first after somebody began, or lost the other
 	Inputs Inputs       `json:"inputs,omitempty"` // of enclosures, in place of what each was given before
+	Accept uint64       `json:"accept,omitempty"` // as Keeper.Accept, by the events of the part
 }
+
+// OfAPart is the word for an enclosure that a snapshot cannot have, as a part has its node.
+const OfAPart = "of-a-part"
 
 // Said is what the facts of a part are by an act, which has the number By, or 0.
 type Said struct {
@@ -36,6 +40,7 @@ type Said struct {
 
 // Anew says that the Inputs of a Word are all that there are.
 type Anew struct {
+	Site string            `json:"site"` // the run of the site
 	Runs map[string]string `json:"runs"` // by enclosure, the seed of the last run of its node that the site knows of
 }
 
@@ -48,6 +53,7 @@ type Mark struct {
 	Events   uint64 `json:"events"`
 	Learnt   uint64 `json:"learnt"`
 	Machines uint64 `json:"machines"`
+	Up       bool   `json:"up"` // every node was read as the part began, or did not answer
 }
 
 // Report is what the keeper of a part says of its nodes: all that is new since a Mark of the same run, and else all since it

@@ -131,8 +131,9 @@ func readSite(path, roost string) (*site.Site, error) {
 	return s, nil
 }
 
-// readPlant reads the plant of a site that was read by a roost, nil for one that names none.
-func readPlant(s *site.Site, path, roost string) (*plant.Plan, error) {
+// readPlant reads the plant of a site that was read by a roost, nil for one that names none. With beside an updraft beside the
+// site is to have it.
+func readPlant(s *site.Site, path, roost string, beside bool) (*plant.Plan, error) {
 	if s.Plant == "" {
 		return nil, nil
 	}
@@ -146,6 +147,11 @@ func readPlant(s *site.Site, path, roost string) (*plant.Plan, error) {
 			file = path
 		}
 		return nil, exitcode.Usage.Of(yamlfile.At(file, err))
+	}
+	if beside {
+		if err := p.FitsBeside(); err != nil {
+			return nil, exitcode.Usage.Of(yamlfile.At(path, err))
+		}
 	}
 	return p, nil
 }

@@ -28,7 +28,8 @@ import (
 // What a site file may hold at most. No range in it is longer than MaxLinks.
 const (
 	maxBytes      = 4 << 20
-	MaxEnclosures = 4096
+	MaxEnclosures = 4096               // that one program runs: a whole site, or a part of one
+	MaxOfParts    = 32 * MaxEnclosures // of a site in parts
 	MaxLinks      = 1 << 17
 )
 
@@ -617,8 +618,8 @@ func (b *builder) enclosures(f *file) error {
 		if err != nil {
 			return err
 		}
-		if len(b.Enclosures)+len(cols[0]) > MaxEnclosures {
-			return broken(where, ErrForm, "more than %d enclosures", MaxEnclosures)
+		if len(b.Enclosures)+len(cols[0]) > MaxOfParts {
+			return broken(where, ErrForm, "more than %d enclosures", MaxOfParts)
 		}
 		if _, ok := b.Kinds[row.Kind]; !ok {
 			return broken(where+".kind", ErrForm, "%q is not in kinds", row.Kind)

@@ -193,11 +193,18 @@ func (k *Keeper) Accept(since uint64) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.log.Accept(now, since)
+	k.accepted(since)
+	k.above.accept(since)
+	poke(k.dirt) // so that it is tried again where this save fails
+}
+
+// accepted requires k.mu.
+func (k *Keeper) accepted(since uint64) {
 	k.forget(since)
-	for _, n := range k.nodes {
+	for name, n := range k.nodes {
+		k.below.changed(name)
 		poke(n.wake) // what it told before may be to tell again
 	}
-	poke(k.dirt) // so that it is tried again where this save fails
 }
 
 // forget forgets the new runs and what went wrong in nodes that no event after number since told of. It requires k.mu.

@@ -103,7 +103,12 @@ func (m *Model) Tell(s Told) ([]Change, error) {
 	}
 	m.off, m.broken, m.out, m.dark, m.dry = next.off, next.broken, next.out, next.dark, next.dry
 	m.loops, m.leaks, m.paths, m.loss, m.delay = next.loops, next.leaks, next.paths, next.loss, next.delay
-	m.moving, m.far = next.moving, maps.Clone(s.Far)
+	m.moving = next.moving
+	// What another run of the site does not know yet is as the last one said.
+	far := map[string]bool{}
+	maps.Copy(far, m.far)
+	maps.Copy(far, s.Far)
+	m.far = far
 	if !slices.Equal(m.cables, next.cables) {
 		m.cables = next.cables
 		m.cabled()

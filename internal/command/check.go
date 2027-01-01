@@ -49,14 +49,20 @@ on another computer.`,
 				return exitcode.Usagef("--tyto: %w", err)
 			}
 		}
+		cut, beside := false, false
 		if *simulators != "" {
-			if _, err := readSimulators(*simulators, args[0], s, insecure); err != nil {
+			c, err := readSimulators(*simulators, args[0], s, insecure)
+			if err != nil {
 				return err
 			}
+			cut, beside = c.Parts != nil, c.Updraft != nil
+		}
+		if err := s.Fits(); err != nil && !cut {
+			return exitcode.Usage.Of(fmt.Errorf("%s: %w", args[0], err))
 		}
 		var heat string
 		if s.Plant != "" && *roost != "" {
-			p, err := readPlant(s, args[0], *roost)
+			p, err := readPlant(s, args[0], *roost, beside)
 			if err != nil {
 				return err
 			}

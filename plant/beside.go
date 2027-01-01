@@ -30,6 +30,18 @@ const (
 	atOnce    = 32               // what it is asked at the same time
 )
 
+// mostBeside is the devices of a plant whose snapshot an updraft beside the site can give: it has some 900 bytes for each.
+const mostBeside = plantapi.MaxAnswer >> 10
+
+// FitsBeside says whether an updraft beside the site can have the plant.
+func (p *Plan) FitsBeside() error {
+	if n := len(p.listed); n > mostBeside {
+		return fmt.Errorf("%w: it has %d devices, and an updraft beside the site takes %d: leave updraft out of the file of "+
+			"--simulators, and the plant is worked out in the process", ErrPlant, n, mostBeside)
+	}
+	return nil
+}
+
 // link is what was said to an updraft beside the site.
 type link struct {
 	first   *saved         // what the last run kept, until the first session

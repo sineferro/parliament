@@ -39,5 +39,5 @@ func (s *server) questions() []operator.Call {
 // handler serves the API, with the form that GraphQL has over HTTP where a question is asked.
 func (s *server) handler(t operator.Tokens) http.Handler {
 	t.Reader = s.ForReader
-	return gqlcall.Handler(s.api().Handler(t))
+	return s.withPart(gqlcall.Handler(s.api().Handler(t)), t)
 }

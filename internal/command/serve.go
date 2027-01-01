@@ -28,7 +28,7 @@ import (
 
 // siteFlags gives a command the options that running a site takes. What it returns completes cfg by them for a site file.
 func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
-	var prefix, address, simulators string
+	var prefix, address, simulators, part string
 	fl := cmd.Flags()
 	const toStart = " (required, unless every enclosure is attached)"
 	fl.StringVar(&cfg.Fleet.Tyto, "tyto", "", "the tyto program"+toStart)
@@ -53,6 +53,8 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 		"a file, mode 0600: the operator token of all attached nodes, or a YAML map of enclosures to tokens and logins")
 	fl.StringVar(&simulators, "simulators", "",
 		"a YAML file of the networks to run over the site's cables, and of where flightpath and updraft run if beside the site")
+	fl.StringVar(&part, "part", "",
+		"run this part of the site alone, by its name in the file of --simulators, for the parliament that runs the site")
 	fl.StringVar(&cfg.Listen, "listen", "127.0.0.1:0",
 		"the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path")
 	fl.StringVar(&cfg.TokenFile, "token-file", "",
@@ -88,6 +90,38 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 		if cfg.Fleet.Site, err = readSite(file, cfg.Fleet.Roost); err != nil {
 			return err
 		}
+		if part != "" {
+			if simulators == "" {
+				return exitcode.Usagef("--part is of the file of --simulators")
+			}
+			if cfg.From != "" {
+				return exitcode.Usagef("--from is for the parliament that runs the site, and not for a part")
+			}
+			if cfg.Fleet.Site, err = fabrics.ReadPart(simulators, part, cfg.Fleet.Site); err != nil {
+				return exitcode.Usage.Of(err)
+			}
+			cfg.Part = true
+		}
+		whole := cfg.Fleet.Site
+		if simulators != "" && !cfg.Part {
+			c, err := readSimulators(simulators, file, whole, cfg.InsecureFiles)
+			if err != nil {
+				return err
+			}
+			if err := c.Programs(); err != nil {
+				return exitcode.Usage.Of(yamlfile.At(simulators, err))
+			}
+			if cfg.Updraft = c.Updraft; c.Runs() {
+				cfg.Networks = c
+			}
+			if cfg.Parts = c.Parts; cfg.Parts != nil {
+				cfg.Whole, cfg.Fleet.Site = whole, cfg.Parts.Site("")
+			}
+			cfg.Version = program.Version()
+		}
+		if err := cfg.Fleet.Site.Fits(); err != nil {
+			return exitcode.Usage.Of(fmt.Errorf("%s: %w", file, err))
+		}
 		if cfg.Fleet.Site.Starts() {
 			var missing []string
 			for _, name := range []string{"accounts", "roost", "tyto"} {
@@ -113,23 +147,13 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 			if err != nil {
 				return exitcode.Usage.Of(err)
 			}
-			cfg.Fleet.Dir = filepath.Join(cache, "parliament", cfg.Fleet.Name)
+			dir := strings.TrimSuffix(cfg.Fleet.Name+"-"+strings.ReplaceAll(part, "/", "-"), "-")
+			cfg.Fleet.Dir = filepath.Join(cache, "parliament", dir)
 		}
-		if simulators != "" {
-			c, err := readSimulators(simulators, file, cfg.Fleet.Site, cfg.InsecureFiles)
-			if err != nil {
+		if !cfg.Part { // what its plant does the site above says
+			if cfg.Plant, err = readPlant(whole, file, cfg.Fleet.Roost, cfg.Updraft != nil); err != nil {
 				return err
 			}
-			if err := c.Programs(); err != nil {
-				return exitcode.Usage.Of(yamlfile.At(simulators, err))
-			}
-			if cfg.Updraft = c.Updraft; c.Runs() {
-				cfg.Networks = c
-			}
-			cfg.Version = program.Version()
-		}
-		if cfg.Plant, err = readPlant(cfg.Fleet.Site, file, cfg.Fleet.Roost); err != nil {
-			return err
 		}
 		cfg.Fleet.Clock = clock.Real()
 		cfg.Log = slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
@@ -184,7 +208,7 @@ No token is ever an argument.`,
 		if err := complete(args[0]); err != nil {
 			return err
 		}
-		if cfg.Keep = fl.Changed("dir"); cfg.Fresh && !cfg.Keep {
+		if cfg.Keep = fl.Changed("dir") && !cfg.Part; cfg.Fresh && !cfg.Keep {
 			return exitcode.Usagef("--fresh is for --dir, as nothing is kept without it")
 		}
 		return serve.Run(cmd.Context(), cfg, func(r serve.Ready) {

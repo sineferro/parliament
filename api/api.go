@@ -17,6 +17,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	apiclient "github.com/sineferro/libhootl/api/client"
 	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/api/gqlguard"
@@ -29,6 +30,7 @@ import (
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/graph"
+	"github.com/sineferro/parliament/parts"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -63,7 +65,10 @@ type Config struct {
 	// Period ends the period of one whose cables have limits, and begins the next. Its errors are those of fabrics.
 	Period  func(ctx context.Context, name string) (fabrics.Period, error)
 	Plant   *plant.Plant // works out the power and the heat, nil for a site that names no plant
-	GraphQL bool         // answer questions in it, for which more of the site is held in memory
+	Part    *parts.Part  // has the site above, nil for a site that is no part of one
+	Parts   *parts.Parts // of the site, and Cut who has what, nil for a site that is not cut
+	Cut     *site.Parts
+	GraphQL bool // answer questions in it, for which more of the site is held in memory
 }
 
 type server struct {
@@ -259,7 +264,13 @@ func (s *server) start(_ context.Context, in *operator.Body[nodeBody]) error {
 		return unknown()
 	}
 	err := s.Start(s.site, name)
+	above, refusedThere := errors.AsType[*apiclient.Refusal](err)
 	switch {
+	case refusedThere:
+		no := &refusal{status: above.Status, Reason: above.Reason}
+		_ = above.Read(no)
+		no.Enclosure = name
+		return no
 	case errors.Is(err, fleet.ErrNotExited):
 		return &refusal{status: http.StatusConflict, Reason: "not-exited", Enclosure: name}
 	case err != nil && s.site.Err() == nil:

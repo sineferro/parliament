@@ -68,13 +68,14 @@ var anAct = refuses(map[int][]string{
 }, nil)
 
 // aMove is what one that can move a plug is refused with.
-var aMove = append(refuses(map[int][]string{http.StatusConflict: {"conflict", unknownPort}}, nil), anAct...)
+var aMove = append(refuses(map[int][]string{http.StatusConflict: {"conflict", otherPart, unknownPort}}, nil), anAct...)
 
 // maxOperated is the most of a body that hands an act on: what tyto takes of the numbers of a large machine.
 const maxOperated = 1 << 20
 
 const (
 	noFeed      = "no-feed"      // nothing could tell the node of its AC
+	otherPart   = "other-part"   // a plug stays in the part of the site that it is in
 	unknownPort = "unknown-port" // a flightpath beside the site does not have it
 )
 
@@ -164,7 +165,9 @@ func (s *server) calls() []operator.Call {
 			Summary: "What the BMCs' clocks show",
 			Text: "Reads the clock of each BMC, all enclosures at once, and gives how far it is ahead of the site's time. " +
 				"See [the BMCs' clocks](../guides/operator.md#the-bmcs-clocks).",
-			Do: operator.Gives(func(ctx context.Context, _ *struct{}) (clocks, error) { return s.clocks(ctx), nil }),
+			Do: operator.Gives(func(ctx context.Context, _ *struct{}) (clocks, error) {
+				return s.clocks(ctx, !operator.MayDoEverything(ctx)), nil
+			}),
 		},
 		{
 			Method: "GET", Path: "/v0/alarms", ID: "alarms", Group: groupSite,
@@ -410,7 +413,7 @@ func (s *server) calls() []operator.Call {
 			Example: `{"act": "facts-feed", "body": {"feed": "whip-1", "on": false}, "after": "10s"}`,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body", "invalid", "past", "no-act"},
-				http.StatusConflict: {"conflict", unknownPort, "site-holds", "held-by-another", noFeed,
+				http.StatusConflict: {"conflict", otherPart, unknownPort, "site-holds", "held-by-another", noFeed,
 					snapshot.HalfRestored},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{

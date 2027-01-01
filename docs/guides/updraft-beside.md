@@ -34,6 +34,9 @@ parliament serve site.yaml --simulators simulators.yaml
 [The reference](../reference/simulators-file.md) has the keys. `networks` or `flightpath` may stand beside `updraft`. Give each
 updraft to one site alone. Two sites would take it from each other again and again.
 
+**A plant of more than 16384 devices** is refused at the start, as updraft's snapshots have room for no more. Leave `updraft` out
+of the file there: then the plant is worked out in parliament's process, which has no such limit.
+
 **In parts.** Updraft can have halls and pods worked out by other processes, with `--pod`, as [its
 guide](https://github.com/sineferro/updraft/blob/main/docs/guides/pods.md) says. Parliament speaks to the one that is driven, and
 does not know of the others. If updraft marks something as older, since a part does not answer, `GET /v0/plant` has it under

@@ -65,6 +65,7 @@ type rig struct {
 	nodes     map[string]*fake.Node
 	old       string // the node that joins as a former one
 	records   []fleet.Record
+	started   []string // those of Start
 	base      string
 	stop      func() // ends the site, and returns when Serve did
 }

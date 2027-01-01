@@ -407,7 +407,7 @@ func (k *Keeper) heldAtPlaces(ctx context.Context, o Operator) map[string]string
 	for at, numbers := range of.Resources {
 		asked[strings.TrimSuffix(at, "/")] = numbers
 	}
-	nodes := k.joinedOf(o.Enclosures)
+	nodes := k.ownOf(o.Enclosures)
 	maps.DeleteFunc(nodes, func(name string, _ nodeapi.Node) bool { return len(k.cards[name]) == 0 })
 	parts := each.In(nodes, len(nodes), func(_ string, n nodeapi.Node) map[string]map[string]string {
 		var shows struct {

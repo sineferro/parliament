@@ -2231,7 +2231,8 @@
               "joining",
               "joined",
               "lost",
-              "token-refused"
+              "token-refused",
+              "unknown"
             ],
             "type": "string"
           }
@@ -2452,10 +2453,23 @@
           },
           "state": {
             "description": "Whether it has answered yet, and still does.",
+            "enum": [
+              "joining",
+              "joined",
+              "unknown"
+            ],
             "type": "string"
           },
           "why": {
             "description": "Why nothing is heard of it.",
+            "enum": [
+              "free",
+              "no-answer",
+              "other-site",
+              "out-of-step",
+              "refused",
+              "split"
+            ],
             "type": "string"
           }
         },
@@ -3683,6 +3697,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "other-run"
                       ]
                     }
@@ -3690,7 +3705,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `other-run`: The status that is accepted is of an earlier run."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `other-run`: The status that is accepted is of an earlier run."
           },
           "413": {
             "content": {
@@ -3983,6 +3998,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "scale-refused"
                       ]
@@ -3991,7 +4007,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `scale-refused`: The nodes of `enclosures` take no other scale, each for the reason there. No node was changed."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `scale-refused`: The nodes of `enclosures` take no other scale, each for the reason there. No node was changed."
           },
           "413": {
             "content": {
@@ -4361,6 +4377,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -4368,7 +4385,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -4512,6 +4529,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "no-feed"
                       ]
@@ -4520,7 +4538,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it."
           },
           "413": {
             "content": {
@@ -4664,6 +4682,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -4671,7 +4690,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -4815,6 +4834,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -4822,7 +4842,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -4967,7 +4987,9 @@
                     "reason": {
                       "enum": [
                         "conflict",
+                        "driven",
                         "half-restored",
+                        "other-part",
                         "unknown-port"
                       ]
                     }
@@ -4975,7 +4997,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `unknown-port`: The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables is for that. Networks in parliament's process have it."
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `other-part`: The port is of another part of the site than the plug.\n- `unknown-port`: The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables is for that. Networks in parliament's process have it."
           },
           "413": {
             "content": {
@@ -5119,6 +5141,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -5126,7 +5149,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -5270,6 +5293,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -5277,7 +5301,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -5782,6 +5806,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "network-down",
                         "no-api",
@@ -5795,7 +5820,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `no-api`: The network serves no API, or its enclosure has no power.\n- `no-fault`: The network has no fault of the kind.\n- `no-manager`: The network's subnet manager does not run.\n- `no-partition`: The network has no partition of the P_Key in `of`.\n- `no-switch`: The network has no switch of the name in `of` that has power."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `no-api`: The network serves no API, or its enclosure has no power.\n- `no-fault`: The network has no fault of the kind.\n- `no-manager`: The network's subnet manager does not run.\n- `no-partition`: The network has no partition of the P_Key in `of`.\n- `no-switch`: The network has no switch of the name in `of` that has power."
           },
           "413": {
             "content": {
@@ -5955,6 +5980,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "network-down",
                         "no-limit"
                       ]
@@ -5963,7 +5989,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `network-down`: The network is not up.\n- `no-limit`: No cable of the network has a limit."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `network-down`: The network is not up.\n- `no-limit`: No cable of the network has a limit."
           },
           "413": {
             "content": {
@@ -6116,6 +6142,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "not-ended"
                       ]
                     }
@@ -6123,7 +6150,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `not-ended`: What the network ran has not ended yet. Ask again."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `not-ended`: What the network ran has not ended yet. Ask again."
           },
           "413": {
             "content": {
@@ -6771,6 +6798,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "no-plant",
                         "node-says-that",
@@ -6782,7 +6810,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-plant`: The site file names no plant.\n- `node-says-that`: The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.\n- `restoring`: The site is to become a snapshot, which has the plant as it was then. Ask again once it is that.\n- `site-says-that`: The site says whether a bus is up or an enclosure has power, and the plant follows. `detail` names the call."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-plant`: The site file names no plant.\n- `node-says-that`: The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.\n- `restoring`: The site is to become a snapshot, which has the plant as it was then. Ask again once it is that.\n- `site-says-that`: The site says whether a bus is up or an enclosure has power, and the plant follows. `detail` names the call."
           },
           "413": {
             "content": {
@@ -6943,6 +6971,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "network-down",
                         "network-unknown",
@@ -6965,7 +6994,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `network-unknown`: The flightpath beside the site, which runs the networks, does not answer.\n- `networks-not-restored`: The site is the snapshot's and goes on, but its networks did not become that, as what runs them failed or hung. They may be so in part, or later. Restore once more when they are up.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `not-restored`: A node did not stand still, or refuses its part for the reason there, and no node was changed. `detail` may have the versions of tyto.\n- `other-accounts`: The snapshot is of a site with other accounts.\n- `other-name`: The snapshot is of a site with another name.\n- `other-networks`: The snapshot has a network that does not run, or that does not take its state.\n- `other-plant`: The snapshot is of a site with another plant, or with none, or this one has none.\n- `other-roost`: The snapshot is of a site with another roost.\n- `other-site`: The snapshot is of a site with another file.\n- `plant-unknown`: The updraft beside the site, which works the plant out, does not answer.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC.\n- `site-stands`: The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale that it had. It goes on by a scale, or by another restore."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `network-unknown`: The flightpath beside the site, which runs the networks, does not answer.\n- `networks-not-restored`: The site is the snapshot's and goes on, but its networks did not become that, as what runs them failed or hung. They may be so in part, or later. Restore once more when they are up.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `not-restored`: A node did not stand still, or refuses its part for the reason there, and no node was changed. `detail` may have the versions of tyto.\n- `other-accounts`: The snapshot is of a site with other accounts.\n- `other-name`: The snapshot is of a site with another name.\n- `other-networks`: The snapshot has a network that does not run, or that does not take its state.\n- `other-plant`: The snapshot is of a site with another plant, or with none, or this one has none.\n- `other-roost`: The snapshot is of a site with another roost.\n- `other-site`: The snapshot is of a site with another file.\n- `plant-unknown`: The updraft beside the site, which works the plant out, does not answer.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC.\n- `site-stands`: The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale that it had. It goes on by a scale, or by another restore."
           },
           "413": {
             "content": {
@@ -7166,9 +7195,11 @@
                     "reason": {
                       "enum": [
                         "conflict",
+                        "driven",
                         "half-restored",
                         "held-by-another",
                         "no-feed",
+                        "other-part",
                         "site-holds",
                         "unknown-port"
                       ]
@@ -7177,7 +7208,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.\n- `site-holds`: The site does that itself. `enclosures` has the call to use.\n- `unknown-port`: The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables is for that. Networks in parliament's process have it."
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.\n- `other-part`: The port is of another part of the site than the plug.\n- `site-holds`: The site does that itself. `enclosures` has the call to use.\n- `unknown-port`: The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables is for that. Networks in parliament's process have it."
           },
           "413": {
             "content": {
@@ -7313,6 +7344,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "not-pending"
                       ]
                     }
@@ -7320,7 +7352,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `not-pending`: The act is under way, was done or was taken back, or is the end of a move of plugs, which cannot be."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `not-pending`: The act is under way, was done or was taken back, or is the end of a move of plugs, which cannot be."
           },
           "413": {
             "content": {
@@ -7496,6 +7528,7 @@
                     "reason": {
                       "enum": [
                         "act-scheduled",
+                        "driven",
                         "exists",
                         "half-restored",
                         "network-unknown",
@@ -7509,7 +7542,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `act-scheduled`: Somebody put an act into a node's schedule, which no snapshot has: `pending`.\n- `exists`: There is a file of that name.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-unknown`: The flightpath beside the site, which runs the networks, does not answer.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `plant-unknown`: The updraft beside the site, which works the plant out, does not answer.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC."
+            "description": "Conflict, with one of these reasons:\n\n- `act-scheduled`: Somebody put an act into a node's schedule, which no snapshot has: `pending`.\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `exists`: There is a file of that name.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-unknown`: The flightpath beside the site, which runs the networks, does not answer.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `plant-unknown`: The updraft beside the site, which works the plant out, does not answer.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC."
           },
           "413": {
             "content": {

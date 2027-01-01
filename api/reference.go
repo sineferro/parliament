@@ -21,6 +21,7 @@ import (
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -54,7 +55,7 @@ func (s *server) api() *operator.API {
 		Info: huma.Info{Title: "parliament operator API", Version: "v0", Description: aboutAPI},
 		Token: "The token of the file that `serve` names as `tokenFile`, or one of `--read-token-file` for the calls whose " +
 			"`" + forReaders + "` is true.",
-		Groups: groups, Calls: s.calls(), ReadOnly: reasonTexts[operator.ReadOnly],
+		Groups: groups, Calls: s.drivenCalls(s.calls()), ReadOnly: reasonTexts[operator.ReadOnly],
 		Names: names, Words: words, Mend: mend(),
 		Refusal: refusal{}, Refuse: s.refuse,
 		Write: func(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) },
@@ -99,7 +100,9 @@ var words = map[string][]string{
 		facts.CauseUnread, facts.CausePower},
 	"Event.kind": slices.Sorted(maps.Keys(events.Kinds)),
 	"Node.state": {reconcile.Absent, reconcile.Joining, reconcile.Joined, reconcile.Lost,
-		reconcile.TokenRefused},
+		reconcile.TokenRefused, reconcile.Unknown},
+	"Part.state":             {reconcile.Joining, reconcile.Joined, reconcile.Unknown},
+	"Part.why":               beside.Words,
 	"Network.kind":           {fabrics.Ethernet, fabrics.Infiniband, fabrics.NVLink},
 	"Network.reason":         fabrics.Reasons,
 	"Network.phase":          {fabrics.Down, fabrics.Starting, fabrics.Up, fabrics.Failed, fabrics.Unknown},

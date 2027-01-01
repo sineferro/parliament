@@ -3,6 +3,7 @@
 package site
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -56,7 +57,23 @@ func (s *Site) Cut(parts map[string][]string) (*Parts, error) {
 	for _, name := range slices.Sorted(maps.Keys(left)) {
 		return nil, fmt.Errorf("%s: %w: there is no enclosure in it", name, ErrParts)
 	}
+	for _, name := range append([]string{""}, p.names...) {
+		if err := p.Site(name).Fits(); err != nil {
+			return nil, fmt.Errorf("%s: %w: %w", cmp.Or(name, "what is in no part"), ErrParts, err)
+		}
+	}
 	return p, p.buses()
+}
+
+// ErrSize is more enclosures than one program runs.
+var ErrSize = fmt.Errorf("more than %d enclosures, which takes parts", MaxEnclosures)
+
+// Fits says whether one program can run the site.
+func (s *Site) Fits() error {
+	if len(s.Enclosures) > MaxEnclosures {
+		return ErrSize
+	}
+	return nil
 }
 
 // buses has each bus be in one part with all that is on it, as what a bus gives is worked out in one place.

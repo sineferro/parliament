@@ -356,7 +356,7 @@ func TestReadRefuses(t *testing.T) {
 		{"units fewer than names", enclosure(`"e{1..3}": {kind: k, at: "r1/{3..4}"}`), ErrForm, "pair up"},
 		{"units for one name", enclosure(`e1: {kind: k, at: "r1/{3..4}"}`), ErrForm,
 			`"r1/{3..4}" has a range, and "e1" has none`},
-		{"too many enclosures", enclosure(fmt.Sprintf(`"e{1..%d}": {kind: k, at: r1}`, MaxEnclosures-2)), ErrForm, "enclosures"},
+		{"too many enclosures", enclosure(fmt.Sprintf(`"e{1..%d}": {kind: k, at: r1}`, MaxOfParts-2)), ErrForm, "enclosures"},
 		{"a range too long", enclosure(`"e{1..9000000000000000000}": {kind: k, at: r1}`), ErrForm, "more than"},
 
 		{"a range one too long", kind(fmt.Sprintf(`platform: demo, leaks: ["l{1..2,1..%d}"]`, MaxLinks-1)), ErrForm, "more than"},
@@ -612,7 +612,7 @@ enclosures: {t: {kind: k, at: r1}, "c{1..2}": {kind: k, in: t, part: "s{1..2}"}}
 		if s == nil || err != nil {
 			return
 		}
-		if len(s.Enclosures) > MaxEnclosures || len(s.Links) > MaxLinks {
+		if len(s.Enclosures) > MaxOfParts || len(s.Links) > MaxLinks {
 			t.Errorf("%d enclosures and %d links", len(s.Enclosures), len(s.Links))
 		}
 		for name, e := range s.Enclosures {

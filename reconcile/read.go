@@ -329,6 +329,7 @@ func (k *Keeper) returned(n *node, r reading, now time.Time) {
 		k.log.Append(e)
 	}
 	if e.Value == NewRun && !n.asked {
+		k.below.changed(n.enclosure)
 		k.troubles.newRuns[n.enclosure] = k.log.Append(events.Event{At: now, Kind: events.NewRun, Enclosure: n.enclosure})
 	}
 	if e.Value == NewLife && n.levels == 0 && n.shownBy > n.leveled && k.half == nil {

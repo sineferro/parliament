@@ -22,6 +22,7 @@ import (
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/timing"
@@ -95,7 +96,7 @@ type wire struct {
 	refuse []error // what Check gives beside what the part says
 }
 
-func (w *wire) at(ctx context.Context) (*Part, error) {
+func (w *wire) at(ctx context.Context) (*place, error) {
 	w.mu.Lock()
 	to, hang := w.to, w.hang
 	w.mu.Unlock()
@@ -106,7 +107,7 @@ func (w *wire) at(ctx context.Context) (*Part, error) {
 	if to == nil {
 		return nil, fmt.Errorf("%w: it is gone", client.ErrNoAnswer)
 	}
-	return to.part, nil
+	return to, nil
 }
 
 func sent[T any](v T) (got T) {
@@ -125,7 +126,7 @@ func (w *wire) Tell(ctx context.Context, word reconcile.Word) error {
 	if err != nil {
 		return err
 	}
-	err = to.Tell(sent(word))
+	err = to.part.Tell(sent(word))
 	if wrong, is := errors.AsType[driven.WrongNumber](err); is {
 		return &client.Refusal{Reason: driven.OutOfStep, Expected: wrong.Expected}
 	}
@@ -144,9 +145,49 @@ func (w *wire) News(ctx context.Context, since reconcile.Mark, told uint64, wait
 	if err != nil {
 		return reconcile.Report{}, err
 	}
-	r := sent(to.News(ctx, since, told, wait))
+	r := sent(to.part.News(ctx, since, told, wait))
 	_, err = w.at(ctx)
 	return r, err
+}
+
+func (w *wire) Node(ctx context.Context, c NodeCall) (NodeAnswer, error) {
+	to, err := w.at(ctx)
+	if err != nil {
+		return NodeAnswer{}, err
+	}
+	return sent(to.part.Node(ctx, sent(c))), nil
+}
+
+func (w *wire) Know(ctx context.Context, o reconcile.Operator) (reconcile.Known, error) {
+	to, err := w.at(ctx)
+	if err != nil {
+		return reconcile.Known{}, err
+	}
+	return sent(to.part.Know(ctx, sent(o))), nil
+}
+
+func (w *wire) Start(context.Context, string) error { return nil }
+
+func (w *wire) Clocks(context.Context, bool) (json.RawMessage, error) { return nil, nil }
+
+func (w *wire) Records(ctx context.Context) ([]fleet.Record, error) {
+	to, err := w.at(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var all []fleet.Record
+	for name := range to.site.Enclosures {
+		all = append(all, fleet.Record{Name: name, Incarnation: 1})
+	}
+	return all, nil
+}
+
+func (w *wire) Give(ctx context.Context, g reconcile.Given) (reconcile.GivenOutcome, error) {
+	to, err := w.at(ctx)
+	if err != nil {
+		return reconcile.GivenOutcome{}, err
+	}
+	return sent(to.part.Give(ctx, sent(g))), nil
 }
 
 func (w *wire) Check(ctx context.Context) (all []error, err error) {
@@ -154,7 +195,7 @@ func (w *wire) Check(ctx context.Context) (all []error, err error) {
 	if err != nil {
 		return nil, err
 	}
-	no, err := to.Check(ctx)
+	no, err := to.part.Check(ctx)
 	all = slices.Clone(w.refuse)
 	for _, no := range no {
 		all = append(all, no)
@@ -192,6 +233,7 @@ func (w *world) beginPart(name string) {
 	p := w.begin(w.cut.Site(name), func(ctx context.Context, p *place) {
 		if p.part.Begun(ctx) == nil {
 			w.join(ctx, p)
+			p.part.Up()
 		}
 	}, func(p *place) { p.part = NewPart(clock.Real(), p.keeper, p.timing) })
 	to.mu.Lock()

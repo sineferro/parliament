@@ -3,6 +3,7 @@
 package api
 
 import (
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/parliament/reconcile"
@@ -19,7 +20,9 @@ var reasonTexts = map[string]string{
 	"conflict": "The port has the plug of a link's first end, which never moves.",
 	unknownPort: "The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables " +
 		"is for that. Networks in parliament's process have it.",
-	"stopping": "The site is being stopped.",
+	"stopping":    "The site is being stopped.",
+	driven.Driven: "This is a part of a site, which the parliament above it drives. Ask that.",
+	otherPart:     "The port is of another part of the site than the plug.",
 	noFeed: "The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is " +
 		"gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.",
 

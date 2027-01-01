@@ -3,11 +3,14 @@
 package reconcile
 
 import (
+	"context"
 	"math"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -21,6 +24,12 @@ type Parts interface {
 	Say(part string, w Word) <-chan struct{}
 	// Lead is how far ahead of its instant a word has to be said for every node to be in time, by the base clock.
 	Lead() time.Duration
+	// Node is that of an enclosure of a part, as the part reaches it.
+	Node(part, enclosure string) nodeapi.Node
+	// Know has a part do KnowFor.
+	Know(ctx context.Context, part string, o Operator) (Known, error)
+	// Give has a part do GiveFor. An error is a part that did not answer, and yet it may have been done.
+	Give(ctx context.Context, part string, g Given) (GivenOutcome, error)
 }
 
 // above is what the keeper of a site knows of its parts. Keeper.mu guards it. The methods of a nil one find nothing.
@@ -28,10 +37,12 @@ type above struct {
 	to    Parts
 	parts map[string]*part
 	all   map[string]*remote // by enclosure of a part
+	begun bool               // the site's own nodes were added, and it has no others
 }
 
 type part struct {
 	Part
+	name       string
 	of         *facts.Part
 	enclosures []string
 	said       *facts.Told // what it was told last, nil while it is not to be told
@@ -39,6 +50,36 @@ type part struct {
 	given      Inputs      // what it was told of these
 	mark       Mark        // of the last Report
 	heard      time.Time   // when that came, in site time
+	doubts     []doubt     // that were told of its nodes and not accepted, in their order
+}
+
+// doubt is an event of a part, and what number that has here and there.
+type doubt struct {
+	here, there          uint64
+	kind, enclosure, key string
+}
+
+// accept is Keeper.Accept for the nodes of parts. What is accepted is not shown any more before the part says so.
+func (a *above) accept(since uint64) {
+	if a == nil {
+		return
+	}
+	for name, p := range a.parts {
+		n := 0
+		for ; n < len(p.doubts) && p.doubts[n].here <= since; n++ {
+			d := p.doubts[n]
+			r := a.all[d.enclosure]
+			if d.kind == events.NewRun {
+				r.Is.NewRun = false
+			} else {
+				r.Is.Failed = slices.DeleteFunc(slices.Clone(r.Is.Failed), func(key string) bool { return key == d.key })
+			}
+		}
+		if n > 0 {
+			a.to.Say(name, Word{Accept: p.doubts[n-1].there})
+			p.doubts = p.doubts[n:]
+		}
+	}
 }
 
 // remote is an enclosure of a part.
@@ -54,7 +95,7 @@ func (k *Keeper) Cut(parts *site.Parts, to Parts) {
 	k.above = &above{to: to, parts: map[string]*part{}, all: map[string]*remote{}}
 	for _, name := range parts.Names() {
 		s := parts.Site(name)
-		p := &part{Part: Part{State: Joining}, of: facts.PartOf(s)}
+		p := &part{Part: Part{State: Joining}, name: name, of: facts.PartOf(s)}
 		for enclosure := range s.Enclosures {
 			p.enclosures = append(p.enclosures, enclosure)
 			k.above.all[enclosure] = &remote{Machine: Machine{Is: Enclosure{State: Absent}}, in: p}
@@ -127,13 +168,18 @@ func (r *remote) shown() Enclosure {
 	return e
 }
 
+// NodeOf is the node of an enclosure that is to be asked, wherever it is, nil where it does not answer.
+func (k *Keeper) NodeOf(enclosure string) nodeapi.Node {
+	return k.joinedOf([]string{enclosure})[enclosure]
+}
+
 // knows says whether it is known how an enclosure is, if only that it has no node that answers. It requires k.mu.
 func (k *Keeper) knows(enclosure string) bool {
 	if r := k.above.of(enclosure); r != nil {
 		return r.reads != nil || r.gone || r.in.State == Unknown
 	}
 	n := k.nodes[enclosure]
-	return n == nil || n.known || n.lost
+	return n == nil && k.above.begun || n != nil && (n.known || n.lost)
 }
 
 // sayFacts notes for each part what its facts have become, by an act or by what was read, which sayAt then says. It requires
@@ -218,7 +264,7 @@ func (k *Keeper) Meet(name string, say func(Word)) {
 	p := k.above.parts[name]
 	is := p.of.Of(k.model, k.model.Save(), k.knows)
 	p.said, p.due, p.given = &is, nil, k.inputsOf(p)
-	anew := &Anew{Runs: map[string]string{}}
+	anew := &Anew{Site: k.log.Run(), Runs: map[string]string{}}
 	for _, enclosure := range p.enclosures {
 		if seed := k.troubles.runs[enclosure]; seed != "" {
 			anew.Runs[enclosure] = seed
@@ -245,6 +291,7 @@ func (k *Keeper) Hear(name string, r Report) {
 	}
 	p.Part, p.heard = Part{State: Joined}, now
 	if p.mark.Run != "" && p.mark.Run != r.Next.Run {
+		p.doubts = nil // which that had
 		// The nodes that it started ended with it, and it reads any other anew.
 		for _, enclosure := range p.enclosures {
 			if k.above.all[enclosure].reads != nil {
@@ -255,7 +302,12 @@ func (k *Keeper) Hear(name string, r Report) {
 	p.mark = r.Next
 	evs := r.Events
 	tell := func(n int) {
-		k.log.Append(evs[:n]...)
+		for _, e := range evs[:n] {
+			there, here := e.Seq, k.log.Append(e)
+			if k.above.all[e.Enclosure] != nil && (e.Kind == events.NewRun || e.Kind == events.NodeFailed) {
+				p.doubts = append(p.doubts, doubt{here, there, e.Kind, e.Enclosure, e.Key})
+			}
+		}
 		evs = evs[n:]
 	}
 	for _, l := range r.Learnt {
@@ -323,6 +375,10 @@ func (k *Keeper) Lose(name, why string, err error) {
 	}
 	if p.State != Unknown {
 		p.Since = now
+	}
+	if p.State == Joining { // one that is yet to start, or that nobody started
+		p.Why = why
+		return
 	}
 	p.State, p.Why = Unknown, why
 	k.unsent = true // those at the other ends of its links wait for it no longer

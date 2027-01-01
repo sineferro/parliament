@@ -9,13 +9,16 @@ package parts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/sineferro/libhootl/api/client"
 	"github.com/sineferro/libhootl/clock"
 
+	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/timing"
@@ -30,6 +33,15 @@ type Program interface {
 	News(ctx context.Context, since reconcile.Mark, told uint64, wait time.Duration) (reconcile.Report, error)
 	// Check is timing.Parts' Check for the nodes of the part.
 	Check(ctx context.Context) ([]error, error)
+	// Node is Part's Node, Know Keeper.KnowFor and Give Keeper.GiveFor.
+	Know(ctx context.Context, o reconcile.Operator) (reconcile.Known, error)
+	Node(ctx context.Context, c NodeCall) (NodeAnswer, error)
+	Give(ctx context.Context, g reconcile.Given) (reconcile.GivenOutcome, error)
+	// Start has the node of an enclosure run, and Records says how each is reached.
+	Start(ctx context.Context, enclosure string) error
+	Records(ctx context.Context) ([]fleet.Record, error)
+	// Clocks is what the API of the part says of its controllers' clocks, for a reader as such may be told.
+	Clocks(ctx context.Context, reader bool) (json.RawMessage, error)
 }
 
 const (
@@ -47,6 +59,9 @@ type Parts struct {
 
 	mu   sync.Mutex // of line, and held while it is said
 	line timing.Line
+
+	// Reached is called once Records has something else. It is for before Run.
+	Reached func()
 }
 
 // session is what goes on with one part.
@@ -62,7 +77,8 @@ type session struct {
 	told    []*word // whose nodes may not be
 	steps   beside.Steps
 	lead    time.Duration
-	settled chan struct{} // closed once the part was heard, or was not
+	records []fleet.Record
+	settled chan struct{} // closed once the nodes of the part are up
 	once    sync.Once
 }
 
@@ -82,7 +98,7 @@ func (w *word) end() {
 
 // New is for the programs of parts, by name. Each has limit to answer.
 func New(base clock.Clock, limit time.Duration, programs map[string]Program) *Parts {
-	p := &Parts{base: base, limit: limit, all: map[string]*session{}}
+	p := &Parts{base: base, limit: limit, all: map[string]*session{}, Reached: func() {}}
 	for name, program := range programs {
 		p.all[name] = &session{name: name, program: program, wake: make(chan struct{}, 1), settled: make(chan struct{})}
 	}
@@ -97,7 +113,6 @@ func (p *Parts) Run(ctx context.Context, keeper *reconcile.Keeper) {
 			beside.Keep(ctx, p.base, func(ctx context.Context) error { return p.hold(ctx, keeper, s) }, func(err error) {
 				s.close()
 				keeper.Lose(s.name, beside.Why(err), err)
-				s.once.Do(func() { close(s.settled) })
 			})
 			s.close()
 		})
@@ -105,7 +120,7 @@ func (p *Parts) Run(ctx context.Context, keeper *reconcile.Keeper) {
 	wg.Wait()
 }
 
-// Settled waits until each part was heard, or it is known why not.
+// Settled waits until each part was heard, and its nodes are up as far as they come up.
 func (p *Parts) Settled(ctx context.Context) error {
 	for _, s := range p.all {
 		select {
@@ -159,6 +174,16 @@ func (p *Parts) Check(ctx context.Context) (all []error) {
 	}
 	wg.Wait()
 	return all
+}
+
+// Know is that of reconcile.Parts.
+func (p *Parts) Know(ctx context.Context, part string, o reconcile.Operator) (reconcile.Known, error) {
+	return p.all[part].program.Know(ctx, o)
+}
+
+// Give is that of reconcile.Parts.
+func (p *Parts) Give(ctx context.Context, part string, g reconcile.Given) (reconcile.GivenOutcome, error) {
+	return p.all[part].program.Give(ctx, g)
 }
 
 func (s *session) isMet() bool {
@@ -315,9 +340,71 @@ func (p *Parts) hear(ctx context.Context, keeper *reconcile.Keeper, s *session) 
 		keeper.Hear(s.name, r)
 		s.isTold(told)
 		if !r.More {
-			s.once.Do(func() { close(s.settled) })
+			if err := p.ask(ctx, func(ctx context.Context) error { return s.read(ctx, r.Machines, p.Reached) }); err != nil {
+				return err
+			}
+			if r.Next.Up {
+				s.once.Do(func() { close(s.settled) })
+			}
 		}
 	}
+}
+
+// read reads how the enclosures are reached, where that is not known or some began another run.
+func (s *session) read(ctx context.Context, changed map[string]reconcile.Machine, reached func()) error {
+	s.mu.Lock()
+	same := s.records != nil && !slices.ContainsFunc(s.records, func(r fleet.Record) bool {
+		m, is := changed[r.Name]
+		return is && m.Is.Incarnation != r.Incarnation
+	})
+	s.mu.Unlock()
+	if same {
+		return nil
+	}
+	records, err := s.program.Records(ctx)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.records = append([]fleet.Record{}, records...)
+	s.mu.Unlock()
+	reached()
+	return nil
+}
+
+// Records is how the enclosures of all parts are reached, as far as the parts said so.
+func (p *Parts) Records() (all []fleet.Record) {
+	for _, s := range p.all {
+		s.mu.Lock()
+		all = append(all, s.records...)
+		s.mu.Unlock()
+	}
+	return all
+}
+
+// Clocks is that of each part, by its name, nil for one that does not answer.
+func (p *Parts) Clocks(ctx context.Context, reader bool) map[string]json.RawMessage {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	all := map[string]json.RawMessage{}
+	for name, s := range p.all {
+		wg.Go(func() {
+			var is json.RawMessage
+			if s.isMet() {
+				is, _ = s.program.Clocks(ctx, reader)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			all[name] = is
+		})
+	}
+	wg.Wait()
+	return all
+}
+
+// Start has the node of an enclosure of a part run.
+func (p *Parts) Start(ctx context.Context, part, enclosure string) error {
+	return p.all[part].program.Start(ctx, enclosure)
 }
 
 // isTold is for the words up to a number.

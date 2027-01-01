@@ -52,6 +52,10 @@ type Config struct {
 
 	// Updraft is where one runs that works the plant of the site out, nil for none. This package does nothing with it.
 	Updraft *beside.Place
+	// Parts is the parts of the site that other parliaments run, nil for a site that is not cut.
+	Parts *Parts
+
+	file file // until it is fitted to the site
 }
 
 // Runs says whether there are any networks.
@@ -80,6 +84,7 @@ type file struct {
 	Networks   map[string]fileKeys `yaml:"networks"`
 	Flightpath *beside.Settings    `yaml:"flightpath"`
 	Updraft    *beside.Settings    `yaml:"updraft"`
+	Parts      map[string]partKeys `yaml:"parts"`
 }
 
 // fileKeys has what flightpath takes of each kind, by flightpath's names, so that a setting has one meaning, one default and one
@@ -155,18 +160,25 @@ func read(r io.Reader, b *reader) (*Config, error) {
 		return nil, err
 	}
 	c := &Config{restart: defaultRestart, networks: map[string]configured{}, beside: f.Flightpath,
-		dir: b.dir, insecure: b.insecure}
+		dir: b.dir, insecure: b.insecure, file: f}
 	switch {
 	case f.Flightpath != nil && f.Networks != nil:
 		b.broken("networks", "the flightpath beside the site has files of its own for them")
 	case f.Flightpath != nil:
 		b.readBeside("flightpath", *f.Flightpath)
-	case f.Updraft == nil && len(f.Networks) == 0:
-		b.broken("networks", "there are none, and no flightpath and no updraft")
+	case f.Updraft == nil && len(f.Networks) == 0 && len(f.Parts) == 0:
+		b.broken("networks", "there are none, and no flightpath, no updraft and no parts")
 	}
 	if f.Updraft != nil {
 		b.readBeside("updraft", *f.Updraft)
 		c.Updraft = &beside.Place{Settings: *f.Updraft, Dir: b.dir, Insecure: b.insecure}
+	}
+	if len(f.Parts) > 0 {
+		c.Parts = &Parts{At: map[string]beside.Place{}}
+	}
+	for _, name := range sortedKeys(f.Parts) {
+		b.readBeside("parts."+name, f.Parts[name].Settings)
+		c.Parts.At[name] = beside.Place{Settings: f.Parts[name].Settings, Dir: b.dir, Insecure: b.insecure}
 	}
 	if f.Restart != nil {
 		if c.restart = *f.Restart; c.restart < 0 {

@@ -70,4 +70,5 @@ func (k *Keeper) mark(enclosure, what string, seq uint64) {
 		k.troubles.failures[enclosure] = map[string]uint64{}
 	}
 	k.troubles.failures[enclosure][what] = seq
+	k.below.changed(enclosure)
 }

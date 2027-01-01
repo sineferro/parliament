@@ -31,6 +31,9 @@ type below struct {
 	shown   map[string]shown
 	changes uint64          // counts those that were
 	last    uint64          // the number of the last Word
+	site    string          // the run of the site that said it
+	said    bool            // there was a Report
+	up      bool            // Mark's
 	open    map[uint64]bool // those whose nodes are yet to be told
 }
 
@@ -48,6 +51,14 @@ func (k *Keeper) Below(follow func(l timing.Line, anew bool) (nodes func(context
 	for name := range k.site.Enclosures {
 		k.below.stale[name] = true
 	}
+}
+
+// Up says that every node of a part was read as it began, or did not answer.
+func (k *Keeper) Up() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.below.up = true
+	poke(k.below.wake)
 }
 
 // changed is for an enclosure whose Machine may be another.
@@ -77,7 +88,11 @@ func (k *Keeper) Told(w Word) error {
 	}
 	if w.Line != nil {
 		k.gate.newest = time.Time{} // as after SetScale
-		k.turns = append(k.turns, k.below.follow(*w.Line, w.Anew != nil))
+		another := w.Anew != nil && w.Anew.Site != k.below.site
+		if another {
+			k.below.site = w.Anew.Site
+		}
+		k.turns = append(k.turns, k.below.follow(*w.Line, another))
 		poke(k.stir)
 	}
 	if w.At.IsZero() {
@@ -92,6 +107,10 @@ func (k *Keeper) Told(w Word) error {
 		}
 		k.settle(changes, instant{at: at}, said.By)
 	}
+	if w.Accept > 0 {
+		k.log.Accept(k.timing.Now(), w.Accept)
+		k.accepted(w.Accept)
+	}
 	if w.Anew != nil {
 		k.inputs = w.Inputs
 		for name, seed := range w.Anew.Runs {
@@ -100,8 +119,10 @@ func (k *Keeper) Told(w Word) error {
 			}
 		}
 	} else if len(w.Inputs) > 0 {
-		k.inputs = maps.Clone(k.inputs)
-		maps.Copy(k.inputs, w.Inputs)
+		all := map[string][]Input{} // as there may be none yet
+		maps.Copy(all, k.inputs)
+		maps.Copy(all, w.Inputs)
+		k.inputs = all
 	}
 	k.below.last = w.Number
 	poke(k.moved)
@@ -167,8 +188,9 @@ func (k *Keeper) report(since Mark) (r Report, is bool) {
 		since = Mark{Run: run}
 	}
 	learnt, all := b.learnt.After(since.Learnt, mostSaid), k.log.After(since.Events, mostSaid)
-	r = Report{Next: Mark{since.Run, all.Next, learnt.Next, since.Machines}, Events: all.Events, Learnt: learnt.Events}
-	r.Whole = !all.Whole || !learnt.Whole
+	r = Report{Next: Mark{Run: since.Run, Events: all.Next, Learnt: learnt.Next}, Events: all.Events, Learnt: learnt.Events}
+	r.Whole = !all.Whole || !learnt.Whole || since.Machines == 0 && b.said // for another run of the site
+	b.said = true
 	if r.Whole {
 		since.Machines = 0
 		r.Next.Events, r.Next.Learnt = k.log.Last(), b.learnt.Last()
@@ -191,14 +213,14 @@ func (k *Keeper) report(since Mark) (r Report, is bool) {
 		}
 	}
 	r.Next.Machines = b.changes
-	r.Told = b.last
+	r.Told, r.Next.Up = b.last, b.up
 	for number := range b.open {
 		r.Told = min(r.Told, number-1)
 	}
 	if scale := k.timing.Scale(); scale > 0 {
 		r.Lead = duration.Of(time.Duration(float64(k.lead()) / scale))
 	}
-	return r, r.Whole || len(r.Events) > 0 || len(r.Learnt) > 0 || len(r.Machines) > 0
+	return r, b.up && !since.Up || r.Whole || len(r.Events) > 0 || len(r.Learnt) > 0 || len(r.Machines) > 0
 }
 
 func compare(a, b uint64) int {
