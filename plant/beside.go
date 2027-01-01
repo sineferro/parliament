@@ -24,7 +24,6 @@ const (
 	answering = 15 * time.Second
 	showing   = time.Second      // what it has to say how the plant is, for who asks. Else that is shown as it was last seen
 	loading   = time.Minute      // what it has to take a plant
-	restoring = 30 * time.Second // what it has to become a snapshot
 	beating   = 3 * time.Second  // after which it hears that the site is there, if no step is due
 	keeping   = 30 * time.Second // between two of its snapshots by which the plant is made again, if nothing happens
 	awaiting  = 30 * time.Second // of the site, in which an act comes to what the updraft said that it would
@@ -91,12 +90,32 @@ func (p *Plant) session(ctx context.Context) error {
 	if ctx.Err() != nil { // so that the next run goes on from here
 		ctx, cancel := p.limited(context.WithoutCancel(ctx), answering)
 		defer cancel()
-		if p.turn.Take(ctx) == nil {
+		if p.take(ctx) == nil {
 			p.remember(ctx, true) //nolint:errcheck // it has what it had before, then
 			p.turn.Give()
 		}
 	}
 	return err
+}
+
+// Await waits until an updraft beside the site has the plant, for some time. It is for before Run.
+func (p *Plant) Await(ctx context.Context) {
+	if p.Beside == nil {
+		return
+	}
+	ctx, there := p.limited(ctx, beside.Arriving)
+	defer there()
+	beside.Keep(ctx, p.Base, func(ctx context.Context) (err error) {
+		if sim := p.sim; sim == nil {
+			err = p.meet(ctx)
+		} else if err = p.beat(ctx); err != nil {
+			sim.Close()
+		}
+		if err == nil {
+			there()
+		}
+		return err
+	}, p.lose)
 }
 
 // meet has an updraft have the plant as it was last known. One that only did not answer for a while has it, and a step that it

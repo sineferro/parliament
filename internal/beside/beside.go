@@ -32,6 +32,9 @@ type Settings struct {
 
 const maxCA = 1 << 20
 
+// Arriving is how long of the base clock a simulator has to be there, for a site that cannot begin without it.
+const Arriving = 30 * time.Second
+
 // What is wrong with Settings.
 var (
 	errAddress = errors.New("it is unix:/path, https://host:port, or http://host:port of loopback, as nothing else hides a token")

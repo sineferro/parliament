@@ -199,7 +199,7 @@ func (r *rig) saves() []byte {
 
 func (r *rig) suits(state []byte) bool { return r.p.Suits(r.Context(), state) == nil }
 
-func (r *rig) becomes(state []byte) (undo func()) {
+func (r *rig) becomes(state []byte) (undo func(context.Context)) {
 	r.Helper()
 	undo, err := r.p.Become(r.Context(), state)
 	if err != nil {
@@ -1491,7 +1491,7 @@ func TestStateAndBack(t *testing.T) {
 	if is := r.p.Status().Plant; is.Seconds != was.Seconds+1 || is.Rooms["hall"].AirHandlers["unit-2"].Flow == 0 {
 		t.Error("it does not go on from what it became")
 	}
-	undo()
+	undo(t.Context())
 	if is := r.p.Status().Plant; is.Seconds != later.Seconds {
 		t.Errorf("it is at %v s, want %v", is.Seconds, later.Seconds)
 	}

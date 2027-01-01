@@ -24,7 +24,7 @@ func (p *Part) state() []byte {
 	return p.State
 }
 
-// Networks is the networks that run over the site's cables.
+// Networks is the networks that run over the site's cables. Each call is over with its ctx, whatever they hang at.
 type Networks interface {
 	// Ready waits until they have what the site has by now, so that Save need not.
 	Ready(ctx context.Context) error
@@ -33,9 +33,9 @@ type Networks interface {
 	// Suits gives why these cannot become those of a snapshot, by what Save gave and the acts that wait. state is nil for a
 	// snapshot of a site without networks.
 	Suits(ctx context.Context, state []byte, waiting []reconcile.Left) error
-	// Become has them be those of a snapshot that Suits, over cables and power that are its already. Who implements it tells of
-	// it where that fails, as the site is the snapshot by then.
-	Become(ctx context.Context, state []byte)
+	// Become has them be those of a snapshot that Suits, over cables and power that are its already. After an error they may be
+	// so in part, or later. Who implements it tells of that, as the site is the snapshot by then.
+	Become(ctx context.Context, state []byte) error
 }
 
 // Why there is nothing to save, or to become. Any other error is of a snapshot that does not suit.
@@ -59,4 +59,4 @@ func (none) Suits(_ context.Context, state []byte, waiting []reconcile.Left) err
 	return nil
 }
 
-func (none) Become(context.Context, []byte) {}
+func (none) Become(context.Context, []byte) error { return nil }

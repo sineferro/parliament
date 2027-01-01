@@ -84,7 +84,7 @@ var (
 			"409 not-restored", "409 other-accounts", "409 other-name",
 			"409 network-unknown", "409 other-networks", "409 other-plant", "409 other-roost",
 			"409 plant-unknown", "409 scale-refused",
-			"409 site-stands"},
+			"409 site-stands", "409 networks-not-restored"},
 	}
 )
 

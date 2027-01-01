@@ -66,7 +66,7 @@ const (
 	answering = 5 * time.Second  // what a call has that waits for no network
 	settling  = time.Minute      // what the facts have, as each network may take its time, and a hold has them wait
 	starting  = time.Minute      // what a network has to start
-	restoring = 30 * time.Second // what a snapshot has to come to be
+	holds     = 30 * time.Second // what a hold has to come to be, as one that came after all has to be let go
 	listening = 30 * time.Second // how long a question for changes is held
 	beating   = 3 * time.Second  // between two lines of time, by which a simulator knows that the site is there
 	closing   = 30 * time.Second // what a network has to end
@@ -145,8 +145,9 @@ type Networks struct {
 	run     string
 	next    uint64 // the last event that the log was told of
 
-	mu      sync.Mutex // never held over a call to the simulator
-	now     simulator  // nil while nothing is known
+	mu      sync.Mutex      // never held over a call to the simulator
+	now     simulator       // nil while nothing is known
+	during  context.Context // the session's
 	is      map[string]Status
 	changed chan struct{}  // closed once is may be another
 	acts    map[string]act // by the key of the fault
@@ -171,8 +172,9 @@ type known struct {
 // Open has networks that Start runs. The error is of one in this process that can never run as it is configured, or of an address
 // or a directory that another program has. A flightpath beside it that is not there is no error, and is waited for a moment.
 func Open(ctx context.Context, c *Config, s Site) (*Networks, error) {
-	n := &Networks{site: s, restart: c.restart, begun: make(chan struct{}), sending: beside.NewTurn(), reading: beside.NewTurn(),
-		bmcs: map[string]known{}, is: map[string]Status{}, changed: make(chan struct{}), acts: map[string]act{}}
+	n := &Networks{site: s, restart: c.restart, begun: make(chan struct{}), during: context.Background(),
+		sending: beside.NewTurn(), reading: beside.NewTurn(), bmcs: map[string]known{}, is: map[string]Status{},
+		changed: make(chan struct{}), acts: map[string]act{}}
 	for _, name := range sortedKeys(c.networks) {
 		of := c.networks[name]
 		n.nets = append(n.nets, of)
@@ -235,6 +237,25 @@ func (n *Networks) Run(ctx context.Context) {
 // Start has them run, each again and again until it is up.
 func (n *Networks) Start() { close(n.begun) }
 
+// Await waits for some time until it is known how the networks are.
+func (n *Networks) Await(ctx context.Context) {
+	ctx, cancel := n.limited(ctx, beside.Arriving)
+	defer cancel()
+	for {
+		n.mu.Lock()
+		now, changed := n.now, n.changed
+		n.mu.Unlock()
+		if now != nil {
+			return
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 // session is from where the simulator was told all, until nothing is known of it.
 func (n *Networks) session(ctx context.Context) error {
 	sim := n.met
@@ -245,6 +266,11 @@ func (n *Networks) session(ctx context.Context) error {
 		}
 	}
 	defer sim.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	n.mu.Lock()
+	n.during = ctx
+	n.mu.Unlock()
 	return beside.Together(ctx,
 		func(ctx context.Context) error { return n.feed(ctx, sim) },
 		func(ctx context.Context) error { return n.beat(ctx, sim) },

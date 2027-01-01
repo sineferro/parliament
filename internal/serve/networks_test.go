@@ -83,8 +83,9 @@ func TestAFlightpathBeside(t *testing.T) {
 		t.Fatal(err)
 	}
 	var there atomic.Bool
+	var late atomic.Int32 // how many questions nobody hears yet
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !there.Load() {
+		if !there.Load() || late.Add(-1) >= 0 {
 			panic(http.ErrAbortHandler)
 		}
 		lan.ServeHTTP(w, r)
@@ -126,6 +127,18 @@ func TestAFlightpathBeside(t *testing.T) {
 	}
 	if got := d.networks().Networks[fake.Network].Faults; len(got) != 1 {
 		t.Errorf("restored, the faults are %+v", got)
+	}
+
+	d.act("networks/fault", `{"network": "`+fake.Network+`", "kind": "api-down", "on": false}`)
+	d.stop()
+	late.Store(3)
+	cfg.From = filepath.Join(dir, "snap")
+	d = drive(t, cfg)
+	if late.Load() >= 0 {
+		t.Error("it was there from the start")
+	}
+	if got := d.networks().Networks[fake.Network].Faults; len(got) != 1 {
+		t.Errorf("begun from a snapshot, the faults are %+v", got)
 	}
 }
 

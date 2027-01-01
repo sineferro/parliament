@@ -161,18 +161,23 @@ func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) 
 	taken := rand.Text()
 	var networks, plant []byte
 	unsaved, uncooled := ErrAway, ErrAway // until they say
-	if err := s.Networks.Ready(ctx); err != nil && ctx.Err() == nil {
-		return nil, unsavedFor(err, NetworkUnknown)
+	allowed := s.allowance()
+	var unready error
+	allowed.spend(ctx, func(ctx context.Context) { unready = s.Networks.Ready(ctx) })
+	if unready != nil && ctx.Err() == nil {
+		return nil, unsavedFor(unready, NetworkUnknown)
 	}
 	var step uint64
 	var doubts []string
 	shot, err := s.Keeper.Snapshot(ctx, nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}}, more,
 		func(ctx context.Context) {
 			step = s.Log.Last()
-			var both sync.WaitGroup
-			both.Go(func() { networks, unsaved = s.Networks.Save(ctx) })
-			both.Go(func() { plant, uncooled = s.Plant.Save(ctx) })
-			both.Wait()
+			allowed.spend(ctx, func(ctx context.Context) {
+				var both sync.WaitGroup
+				both.Go(func() { networks, unsaved = s.Networks.Save(ctx) })
+				both.Go(func() { plant, uncooled = s.Plant.Save(ctx) })
+				both.Wait()
+			})
 			doubts, _ = s.Log.Doubts()
 		})
 	if err != nil {
@@ -287,7 +292,8 @@ func pending(e nodeapi.Entry) bool { return e.State == nodeapi.Pending }
 
 // Restore makes the site what it was at a snapshot that Read gave, and has it go on at the scale that it has now. What it was
 // asked for since and has not come is forgotten. Where it does not reach every node the site is half restored: it stands, nothing
-// is told to its nodes, and another Restore is all that ends that.
+// is told to its nodes, and another Restore is all that ends that. Where the networks do not become what they were, the site goes
+// on all the same, and the error says so.
 func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	if err := s.begin(ctx); err != nil {
 		return err
@@ -300,7 +306,9 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 		return err
 	}
 	networks, plant := snap.Fabric.state(), snap.Heat.state()
-	switch err := s.Networks.Suits(ctx, networks, snap.Site.Waiting); {
+	allowed := s.allowance()
+	allowed.spend(ctx, func(ctx context.Context) { err = s.Networks.Suits(ctx, networks, snap.Site.Waiting) })
+	switch {
 	case errors.Is(err, ErrAway):
 		return &Error{Reason: NetworkUnknown}
 	case errors.Is(err, ErrDown):
@@ -308,7 +316,8 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	case err != nil:
 		return &Error{Reason: OtherNetworks}
 	}
-	switch err := s.Plant.Suits(ctx, plant); {
+	allowed.spend(ctx, func(ctx context.Context) { err = s.Plant.Suits(ctx, plant) })
+	switch {
 	case errors.Is(err, ErrAway):
 		return &Error{Reason: PlantUnknown}
 	case err != nil:
@@ -325,20 +334,28 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 		return err
 	}
 	s.stands = true
-	s.Keeper.Hold()
-	back, err := s.Plant.Become(ctx, plant)
-	var touched bool
+	resume := context.WithoutCancel(ctx) // the site is not to stand because its caller gave up
+	// Before the Hold, as the nodes are read and told for as long as an updraft hangs. The plant makes no step while the site
+	// stands.
+	var back func(context.Context)
+	allowed.spend(ctx, func(ctx context.Context) { back, err = s.Plant.Become(ctx, plant) })
 	if err != nil {
 		err = &Error{Reason: PlantUnknown}
-	} else if touched, err = s.become(ctx, snap, begun, nodes); err != nil && !touched {
-		back()
+		if half == nil {
+			return cmp.Or(err, s.goOn(resume))
+		}
+		return err
 	}
-	resume := context.WithoutCancel(ctx)           // the site is not to stand because its caller gave up
+	s.Keeper.Hold()
+	touched, err := s.become(ctx, snap, begun, nodes)
 	not := &Error{Enclosures: map[string]string{}} // for a site that ended meanwhile
 	if err == nil {
-		s.Networks.Become(resume, networks)
+		var unlike error
+		allowed.spend(resume, func(ctx context.Context) { unlike = s.Networks.Become(ctx, networks) })
 		if err = s.goOn(resume); errors.As(err, &not) {
 			not.Reason = SiteStands
+		} else if err == nil && unlike != nil {
+			err = &Error{Reason: NetworksNotRestored}
 		}
 		return err
 	}
@@ -347,6 +364,9 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 		half = not.Enclosures
 	}
 	s.Keeper.Release(half)
+	if !touched {
+		allowed.spend(resume, back)
+	}
 	if half == nil {
 		return cmp.Or(err, s.goOn(resume))
 	}

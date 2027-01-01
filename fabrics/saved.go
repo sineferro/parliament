@@ -23,10 +23,39 @@ func (n *Networks) Ready(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := n.send(ctx, sim, false); err != nil {
-		return away(err)
+	return away(n.sendAll(ctx, sim))
+}
+
+// patiently has call go on by itself once limit ends, until the session does, and gives the error of limit then.
+func patiently[T any](limit context.Context, n *Networks, call func(context.Context) (T, error)) (T, error) {
+	n.mu.Lock()
+	during := n.during
+	n.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.WithoutCancel(limit))
+	stop := context.AfterFunc(during, cancel)
+	type result struct {
+		is  T
+		err error
 	}
-	return nil
+	over := make(chan result, 1)
+	go func() {
+		defer cancel()
+		defer stop()
+		is, err := call(ctx)
+		over <- result{is, err}
+	}()
+	select {
+	case r := <-over:
+		return r.is, r.err
+	case <-limit.Done():
+		return *new(T), limit.Err()
+	}
+}
+
+// sendAll is send until limit ends. Facts that came half-way would have the simulator be out of step, so they go on.
+func (n *Networks) sendAll(limit context.Context, sim simulator) error {
+	_, err := patiently(limit, n, func(ctx context.Context) (struct{}, error) { return struct{}{}, n.send(ctx, sim, false) })
+	return err
 }
 
 // Save is a snapshot.Networks'. What runs them is told all facts of before the snapshot, and then held for as long as it takes.
@@ -37,41 +66,27 @@ func (n *Networks) Save(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	type part struct {
-		state []byte
-		err   error
+	state, err := patiently(ctx, n, func(going context.Context) ([]byte, error) { return n.save(going, ctx, sim) })
+	if err != nil {
+		return nil, away(err)
 	}
-	over := make(chan part, 1)
-	go func() {
-		state, err := n.save(ctx, sim)
-		over <- part{state, err}
-	}()
-	select {
-	case p := <-over:
-		if p.err != nil {
-			return nil, away(p.err)
-		}
-		return p.state, nil
-	case <-ctx.Done():
-		return nil, away(ctx.Err())
-	}
+	return state, nil
 }
 
 // save asks for no more once limit has ended.
-func (n *Networks) save(limit context.Context, sim simulator) ([]byte, error) {
-	ctx := context.WithoutCancel(limit)
+func (n *Networks) save(ctx, limit context.Context, sim simulator) ([]byte, error) {
 	if err := cmp.Or(n.send(ctx, sim, false), limit.Err()); err != nil {
 		return nil, err
 	}
-	hold, err := ask(ctx, n, restoring, sim.Hold)
+	hold, err := ask(ctx, n, holds, sim.Hold)
 	if err != nil {
 		return nil, err
 	}
-	s, err := ask(limit, n, restoring, func(ctx context.Context) (fabricapi.Snapshot, error) {
-		return sim.Snapshot(ctx, hold.ID)
-	})
+	s, err := sim.Snapshot(limit, hold.ID)
 	// Whatever came of it, and a hold that was over before then is no instant.
-	if not := n.tell(ctx, answering, func(ctx context.Context) error { return sim.Release(ctx, hold.ID) }); not != nil {
+	if not := n.tell(context.WithoutCancel(ctx), answering, func(ctx context.Context) error {
+		return sim.Release(ctx, hold.ID)
+	}); not != nil {
 		n.site.Logger.Warn("the networks were not let go after a snapshot, and go on by themselves", "error", not)
 		err = cmp.Or(err, not)
 	}
@@ -80,7 +95,7 @@ func (n *Networks) save(limit context.Context, sim simulator) ([]byte, error) {
 
 // away is snapshot.ErrAway for what is no refusal.
 func away(err error) error {
-	if reasonOf(err) == "" {
+	if err != nil && reasonOf(err) == "" {
 		return errors.Join(snapshot.ErrAway, err)
 	}
 	return err
@@ -113,14 +128,15 @@ func (n *Networks) Suits(ctx context.Context, state []byte, waiting []reconcile.
 
 // Become is a snapshot.Networks'. Where it fails the site has another instant than its networks, which is told of as their being
 // unknown.
-func (n *Networks) Become(ctx context.Context, state []byte) {
+func (n *Networks) Become(ctx context.Context, state []byte) error {
 	err := n.restore(ctx, state)
 	if err == nil {
-		return
+		return nil
 	}
 	n.site.Logger.Error("the networks are not as the snapshot", "error", err)
 	n.site.Log.Append(events.Event{At: n.site.Time.Now(), Kind: events.NetworkUnknown,
 		Value: snapshot.HalfRestored, Error: err.Error()})
+	return err
 }
 
 func (n *Networks) restore(ctx context.Context, state []byte) error {
@@ -128,13 +144,13 @@ func (n *Networks) restore(ctx context.Context, state []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := n.send(ctx, sim, false); err != nil {
+	if err := n.sendAll(ctx, sim); err != nil {
 		return err
 	}
 	if state == nil {
 		err = n.mendAll(ctx, sim)
 	} else {
-		_, err = ask(ctx, n, restoring, func(ctx context.Context) ([]string, error) { return sim.Restore(ctx, state) })
+		_, err = sim.Restore(ctx, state)
 	}
 	return errors.Join(err, n.look(ctx, sim))
 }

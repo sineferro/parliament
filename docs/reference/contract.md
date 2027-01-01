@@ -125,7 +125,7 @@ A name that tyto has a list of has a word of its own there, as `no-controller`. 
 | `past` | tyto does an act at once whose instant has passed |
 | `other-version`, `other-site`, `other-name`, `other-accounts`, `other-roost`, `other-networks`, `other-plant` | In tyto that is `not-snapshot`. The file is sound, and the word says what it wants: `other-version` is of a later release |
 | `exists`, `no-file` | tyto gives a snapshot as an answer, and writes and reads no file. `no-file` is 404: none can be read at that path, or made |
-| `other-run`, `site-holds`, `held-by-another`, `not-joined`, `not-exited`, `no-snapshot`, `not-restored`, `act-scheduled`, `half-restored`, `site-stands` | They are of a run that is accepted, and of what lies between a site and its nodes |
+| `other-run`, `site-holds`, `held-by-another`, `not-joined`, `not-exited`, `no-snapshot`, `not-restored`, `act-scheduled`, `half-restored`, `site-stands`, `networks-not-restored` | They are of a run that is accepted, and of what lies between a site and its nodes |
 | `unknown-port` | It is of a flightpath beside the site that does not have the switch which a plug is moved to |
 | `network-unknown`, `plant-unknown` | They are of a flightpath and an updraft beside the site that do not answer. Nothing was done |
 | `scale-refused` | tyto says why its own clock cannot be moved, as `host-vm-clock`. A site has that word for each node that refuses, in `enclosures` |

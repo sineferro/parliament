@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -136,6 +137,7 @@ type double struct {
 	*faked
 	stretched bool
 	gone      error // that every call gives
+	late      int   // how often it is not there yet
 	after     error // that the next step gives, though it was done
 	steps     []uint64
 	saved     int
@@ -165,6 +167,9 @@ func (d *double) restart() {
 func (d *double) Close() {}
 
 func (d *double) Status(ctx context.Context) (plantapi.Status, error) {
+	if d.late--; d.late >= 0 {
+		return plantapi.Status{}, client.ErrNoAnswer
+	}
 	if d.gone != nil {
 		return plantapi.Status{}, d.gone
 	}
@@ -262,7 +267,7 @@ func TestThePlantInEachForm(t *testing.T) {
 			if !r.p.Status().Plant.Feeds["whip-2"].Live {
 				t.Error("it is not what it was in the snapshot")
 			}
-			undo()
+			undo(t.Context())
 			if r.p.Status().Plant.Feeds["whip-2"].Live {
 				t.Error("it is not what it was before the restore")
 			}
@@ -519,6 +524,33 @@ func (u *unheard) Do(ctx context.Context, a plantapi.Act) (plantapi.Done, error)
 	return is, err
 }
 
+// Before its first step a site may wait for an updraft that is not there yet, or that has begun anew since it was met.
+func TestAwait(t *testing.T) {
+	for name, breaks := range map[string]func(*double){
+		"it comes late":  func(d *double) { d.late = 2 },
+		"it began anew":  (*double).restart,
+		"it never comes": func(d *double) { d.late = math.MaxInt },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, from := servers(t)
+			d := &double{TB: t}
+			r := rigBeside(t, s, from, d.dial)
+			base := clock.NewScaled(nil)
+			base.SetScale(100)
+			r.p.Base = base
+			breaks(d)
+			r.p.Await(t.Context())
+			comes := d.late < 1000
+			if is := r.p.Status().Unknown == ""; is != comes {
+				t.Errorf("it is known: %v", is)
+			}
+			if _, err := r.p.Save(t.Context()); (err == nil) != comes {
+				t.Errorf("a snapshot gives %v", err)
+			}
+		})
+	}
+}
+
 // A part of an updraft that dies leaves the machines what they were told. Once it is back the plant has what was done meanwhile.
 func TestAPartOfAnUpdraftThatDies(t *testing.T) {
 	file, at := filepath.Join(t.TempDir(), "token"), "unix:"+filepath.Join(t.TempDir(), "part")
@@ -645,6 +677,34 @@ func TestAFreeUpdraft(t *testing.T) {
 
 // A restore that fails after the plant's part has the plant be as before, also where updraft is gone by then.
 func TestARestoreThatIsUndoneWithoutAnUpdraft(t *testing.T) {
+	for _, known := range []bool{false, true} { // that it is gone
+		s, from := servers(t)
+		d := &double{TB: t}
+		r := rigBeside(t, s, from, d.dial)
+		r.goes(time.Second)
+		state := r.saves()
+		r.do("feed/off", "whip-3")
+		r.goes(time.Second)
+		undo := r.becomes(state)
+		r.p.sim = &lost{d}
+		if known {
+			r.p.lose(errors.New("nobody is there"))
+		}
+		undo(t.Context())
+		if !known {
+			r.p.lose(errors.New("nobody is there"))
+		}
+		r.found()
+		r.goes(time.Second)
+		if r.p.Status().Plant.Feeds["whip-3"].Live {
+			t.Errorf("known %v: the plant is that of the snapshot", known)
+		}
+	}
+}
+
+// A restore that fails is taken back in time, also while something else that updraft is asked hangs. The plant of before is there
+// once that is over, and no step is done to that of the snapshot.
+func TestARestoreThatIsUndoneWhileUpdraftHangs(t *testing.T) {
 	s, from := servers(t)
 	d := &double{TB: t}
 	r := rigBeside(t, s, from, d.dial)
@@ -653,9 +713,26 @@ func TestARestoreThatIsUndoneWithoutAnUpdraft(t *testing.T) {
 	r.do("feed/off", "whip-3")
 	r.goes(time.Second)
 	undo := r.becomes(state)
-	r.p.sim = &lost{d}
-	undo()
-	r.p.lose(errors.New("nobody is there"))
+	if err := r.p.turn.Take(t.Context()); err != nil { // as a question that hangs does
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	undo(ctx)
+	r.p.turn.Give()
+	for r.p.turn.Take(t.Context()) == nil {
+		broken := r.p.broken
+		if r.p.turn.Give(); broken != nil {
+			break
+		}
+		runtime.Gosched()
+	}
+	r.now = r.now.Add(time.Second)
+	err := r.p.step(t.Context())
+	if err == nil {
+		t.Fatal("it goes on with the plant of the snapshot")
+	}
+	r.p.lose(err)
 	r.found()
 	r.goes(time.Second)
 	if r.p.Status().Plant.Feeds["whip-3"].Live {
@@ -692,6 +769,42 @@ func TestAnUpdraftThatIsLostAroundARestore(t *testing.T) {
 		if live := r.p.Status().Plant.Feeds["whip-3"].Live; live != done {
 			t.Errorf("restored %v: the feed is live %v", done, live)
 		}
+	}
+}
+
+// A restore that updraft does not answer leaves the plant as it was at that moment, and not as it was saved last.
+func TestARestoreThatIsRefusedLosesNoTime(t *testing.T) {
+	s, from := servers(t)
+	d := &double{TB: t}
+	r := rigBeside(t, s, from, d.dial)
+	r.goes(time.Second)
+	state := r.saves()
+	r.goes(20 * time.Second)
+	was := r.p.Status().Plant.Seconds
+	r.p.sim = &lost{d}
+	if _, err := r.p.Become(t.Context(), state); !errors.Is(err, ErrAway) {
+		t.Errorf("the restore gives %v", err)
+	}
+	r.p.lose(r.p.broken)
+	r.found()
+	if is := r.p.Status().Plant.Seconds; is != was {
+		t.Errorf("the plant was at %v s, and is at %v", was, is)
+	}
+}
+
+// What may have an act whose caller was told that it came to nothing is in no snapshot, and becomes none.
+func TestNoSnapshotOfAPlantThatIsNotKnown(t *testing.T) {
+	s, from := servers(t)
+	d := &unheard{double: &double{TB: t}, cut: 1, leaves: func() {}}
+	r := rigBeside(t, s, from, func(*Plan) (simulator, error) { d.dial(nil); return d, nil })
+	r.goes(time.Second)
+	state := r.saves()
+	if err := r.p.Do(t.Context(), Act{Do: "feed/off", Of: "whip-3"}); !errors.Is(err, ErrAway) {
+		t.Fatalf("the act gives %v", err)
+	}
+	_, err := r.p.Save(t.Context())
+	if _, as := r.p.Become(t.Context(), state); !errors.Is(err, ErrAway) || !errors.Is(as, ErrAway) {
+		t.Errorf("a snapshot gives %v, and a restore %v", err, as)
 	}
 }
 

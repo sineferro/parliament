@@ -77,9 +77,10 @@ func (n *lan) Suits(_ context.Context, state []byte, _ []reconcile.Left) error {
 	return n.refuses
 }
 
-func (n *lan) Become(_ context.Context, state []byte) {
+func (n *lan) Become(_ context.Context, state []byte) error {
 	s := n.rig.saved(state)
 	n.state, n.faults, n.became, n.scale = s.State, s.Faults, true, n.rig.Timing.Scale()
+	return nil
 }
 
 func (r *rig) saved(state []byte) (s saved) {

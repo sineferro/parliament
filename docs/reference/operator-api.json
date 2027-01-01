@@ -6794,7 +6794,7 @@
     },
     "/v0/restore": {
       "post": {
-        "description": "Makes the site what it was in a snapshot, and answers once it is. Site time goes on from where it is. But for [`half-restored`](../guides/operator.md#a-restore-that-does-not-reach-every-node), and `site-stands`, a refusal has changed nothing.",
+        "description": "Makes the site what it was in a snapshot, and answers once it is. Site time goes on from where it is. But for [`half-restored`](../guides/operator.md#a-restore-that-does-not-reach-every-node), `site-stands` and `networks-not-restored`, a refusal has changed nothing.",
         "operationId": "restore",
         "requestBody": {
           "content": {
@@ -6911,6 +6911,7 @@
                         "half-restored",
                         "network-down",
                         "network-unknown",
+                        "networks-not-restored",
                         "no-snapshot",
                         "not-joined",
                         "not-restored",
@@ -6929,7 +6930,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `network-unknown`: The flightpath beside the site, which runs the networks, does not answer.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `not-restored`: A node did not stand still, or refuses its part for the reason there, and no node was changed. `detail` may have the versions of tyto.\n- `other-accounts`: The snapshot is of a site with other accounts.\n- `other-name`: The snapshot is of a site with another name.\n- `other-networks`: The snapshot has a network that does not run, or that does not take its state.\n- `other-plant`: The snapshot is of a site with another plant, or with none, or this one has none.\n- `other-roost`: The snapshot is of a site with another roost.\n- `other-site`: The snapshot is of a site with another file.\n- `plant-unknown`: The updraft beside the site, which works the plant out, does not answer.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC.\n- `site-stands`: The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale that it had. It goes on by a scale, or by another restore."
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `network-unknown`: The flightpath beside the site, which runs the networks, does not answer.\n- `networks-not-restored`: The site is the snapshot's and goes on, but its networks did not become that, as what runs them failed or hung. They may be so in part, or later. Restore once more when they are up.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `not-restored`: A node did not stand still, or refuses its part for the reason there, and no node was changed. `detail` may have the versions of tyto.\n- `other-accounts`: The snapshot is of a site with other accounts.\n- `other-name`: The snapshot is of a site with another name.\n- `other-networks`: The snapshot has a network that does not run, or that does not take its state.\n- `other-plant`: The snapshot is of a site with another plant, or with none, or this one has none.\n- `other-roost`: The snapshot is of a site with another roost.\n- `other-site`: The snapshot is of a site with another file.\n- `plant-unknown`: The updraft beside the site, which works the plant out, does not answer.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC.\n- `site-stands`: The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale that it had. It goes on by a scale, or by another restore."
           },
           "413": {
             "content": {

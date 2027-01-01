@@ -1497,7 +1497,8 @@ started, but for another roost and other networks, which only the running site c
 file, the code is 10.
 
 With `--from` the API answers before the site is the snapshot. The status has `restoring` in `why` until then, and what is asked
-for meanwhile is lost with the restore.
+for meanwhile is lost with the restore. A flightpath or an updraft beside the site has 30 s to be there. After that the program
+ends with 10, as `network-unknown` or `plant-unknown`.
 
 There is a snapshot only if every node took its own at the instant. Where one was late, as on a busy machine, parliament has all
 take another, up to four in all, and tells the nodes earlier each time. So a node that takes up to a second to reach is no
@@ -1508,8 +1509,11 @@ of that node alone.
 
 A refusal has the enclosures that are the cause under `enclosures`, each with a word: its state, the node's own reason,
 `no-answer`, `token-refused`, or one that [the reference](../reference/operator-api.json) gives with the reason. But for
-`half-restored` and `site-stands`, nothing was changed, and the site goes on at its scale. What was half restored already stays so
-after any of them.
+`half-restored`, `site-stands` and `networks-not-restored`, nothing was changed, and the site goes on at its scale. What was half
+restored already stays so after any of them.
+
+After `networks-not-restored` the site is the snapshot and goes on, but for its [networks](flightpath-beside.md#snapshots). They
+failed, or did not become the snapshot in the 10 s that a restore waits for what runs beside the nodes.
 
 After `site-stands` the site is the snapshot, whole, but nodes did not take the scale that it had, so it stands at 0. It goes on
 by `POST clock/scale`, or by another restore, once they take it.

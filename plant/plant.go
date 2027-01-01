@@ -1067,7 +1067,7 @@ func (p *Plan) Unmoving() []string { return p.model.Unmoving() }
 
 // Save is a snapshot.Plant's.
 func (p *Plant) Save(ctx context.Context) ([]byte, error) {
-	if err := p.turn.Take(ctx); err != nil {
+	if err := p.take(ctx); err != nil {
 		return nil, errors.Join(ErrAway, err)
 	}
 	defer p.turn.Give()
@@ -1133,24 +1133,31 @@ func (p *Plant) read(state []byte) (own []byte, was seen, err error) {
 }
 
 // Become is a snapshot.Plant's. The plant goes on from the site's time of now.
-func (p *Plant) Become(ctx context.Context, state []byte) (undo func(), err error) {
-	ctx, cancel := p.limited(ctx, restoring)
-	defer cancel()
-	if err := p.turn.Take(ctx); err != nil {
+func (p *Plant) Become(ctx context.Context, state []byte) (undo func(context.Context), err error) {
+	if err := p.take(ctx); err != nil {
 		return nil, errors.Join(ErrAway, err)
 	}
 	defer p.turn.Give()
 	was, err := p.save(ctx)
-	if err == nil {
-		err = p.become(ctx, state)
-	}
 	if err != nil {
 		return nil, err
 	}
-	return func() {
-		ctx, cancel := p.limited(context.WithoutCancel(ctx), restoring)
-		defer cancel()
-		p.turn.Take(context.WithoutCancel(ctx)) //nolint:errcheck // that does not end
+	if err := p.become(ctx, state); err != nil {
+		if errors.Is(err, ErrAway) { // it may have become that
+			p.owe(was)
+		}
+		return nil, err
+	}
+	return func(ctx context.Context) {
+		if p.turn.Take(ctx) != nil {
+			// Whoever has it gives up in time, and this is the next. Until then nothing of the plant goes on.
+			go func() {
+				p.turn.Take(context.WithoutCancel(ctx)) //nolint:errcheck // that does not end
+				defer p.turn.Give()
+				p.owe(was)
+			}()
+			return
+		}
 		defer p.turn.Give()
 		if err := p.become(ctx, was); err != nil {
 			p.Logger.Error("the plant is not as before the restore that failed", "error", err)
@@ -1168,6 +1175,7 @@ func (p *Plant) owe(state []byte) {
 	p.mu.Lock()
 	p.last = memory{snapshot: own, seen: was}
 	p.mu.Unlock()
+	p.link.run = "" // as one that is there already has the plant of the restore
 	p.breaks(beside.ErrRestarted)
 }
 

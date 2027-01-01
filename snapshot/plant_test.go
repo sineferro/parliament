@@ -26,13 +26,13 @@ func (b *boiler) Suits(_ context.Context, state []byte) error {
 	}
 	return b.refuses
 }
-func (b *boiler) Become(_ context.Context, state []byte) (undo func(), err error) {
+func (b *boiler) Become(_ context.Context, state []byte) (undo func(context.Context), err error) {
 	if b.dies {
 		return nil, ErrAway
 	}
 	was := b.is
 	b.is = string(state)
-	return func() { b.is = was }, nil
+	return func(context.Context) { b.is = was }, nil
 }
 
 func TestThePlantIsRestored(t *testing.T) {

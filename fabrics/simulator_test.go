@@ -257,9 +257,9 @@ func TestEveryFormRunsTheNetworks(t *testing.T) {
 			l.until(next, events.NetworkFault, f.fault.Key(f.network), "off")
 			if f.snapshots {
 				l.must(l.Suits(t.Context(), part, nil))
-				l.Become(t.Context(), part)
+				l.must(l.Become(t.Context(), part))
 				l.eventually("as the snapshot", func() bool { return slices.Equal(has(), []reconcile.Fault{f.fault}) })
-				l.Become(t.Context(), nil)
+				l.must(l.Become(t.Context(), nil))
 				l.eventually("without faults", func() bool { return len(has()) == 0 })
 			}
 			if err := l.Suits(t.Context(), []byte("no snapshot"), nil); err == nil || errors.Is(err, snapshot.ErrAway) {
@@ -442,7 +442,7 @@ func TestWhatIsAskedInWhichOrder(t *testing.T) {
 	a.must(err)
 	check("for a snapshot", "facts", "hold", "snapshot", "release")
 	a.pull(1, false)
-	a.Become(t.Context(), part)
+	a.must(a.Become(t.Context(), part))
 	check("for a restore", "facts", "restore")
 }
 
@@ -496,6 +496,53 @@ func TestNetworksThatDoNotBecomeASnapshot(t *testing.T) {
 	part, err := f.Save(t.Context())
 	f.must(err)
 	f.become(gone)
-	f.Become(t.Context(), part)
+	if f.Become(t.Context(), part) == nil {
+		t.Error("nothing says so")
+	}
 	f.until(0, events.NetworkUnknown, "", snapshot.HalfRestored)
+}
+
+// hanging is a simulator that takes facts only once goes is closed.
+type hanging struct {
+	simulator
+	in   chan struct{}
+	goes chan struct{}
+}
+
+func (h *hanging) SetFacts(ctx context.Context, f fabricapi.SetFacts) (fabricapi.Set, error) {
+	h.in <- struct{}{}
+	select {
+	case <-h.goes:
+		return h.simulator.SetFacts(ctx, f)
+	case <-ctx.Done():
+		return fabricapi.Set{}, ctx.Err()
+	}
+}
+
+// Facts that hang hold up neither a snapshot nor a restore for longer than these have, and come all the same.
+func TestFactsThatHang(t *testing.T) {
+	for name, call := range map[string]func(*alone, context.Context) error{
+		"before a snapshot": func(a *alone, ctx context.Context) error { return a.Ready(ctx) },
+		"in a restore":      func(a *alone, ctx context.Context) error { return a.Become(ctx, nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newAlone(t, lan)
+			h := &hanging{a.embedded, make(chan struct{}, 1), make(chan struct{})}
+			a.now = h
+			a.pull(1, true)
+			ctx, cancel := context.WithCancel(t.Context())
+			over := make(chan error, 1)
+			go func() { over <- call(a, ctx) }()
+			<-h.in
+			cancel()
+			if err := <-over; !errors.Is(err, context.Canceled) {
+				t.Errorf("it gives %v", err)
+			}
+			close(h.goes)
+			a.must(a.send(t.Context(), h, false)) // after that one, and has nothing more to say
+			if len(h.in) > 0 {
+				t.Error("the facts are told twice")
+			}
+		})
+	}
 }

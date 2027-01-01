@@ -91,9 +91,12 @@ each has that as `trouble`.
 
 Parliament holds the networks still while it takes their part, at the instant of the machines' snapshots. The acts of the site
 wait for it, so a snapshot is given up as `network-unknown` if that takes more than 5 seconds, and the site goes on. What
+flightpath has to be told before takes no act's time, and has 10 seconds together with that. What
 flightpath gives is in parliament's file, and only a flightpath takes it back: a snapshot of networks in the process is not one of
 a flightpath beside it. Flightpath refuses faults for a network that is not up, and the restore is then refused as `network-down`,
 before anything was changed.
 
-If flightpath is lost in the middle of a restore, the machines are those of the snapshot and the networks may not be. There is a
-`network-unknown` event with the value `half-restored`. Restore once more when the networks are up.
+If flightpath is lost or hangs in the middle of a restore, the site waits 10 seconds for it at most and then goes on. The machines
+are those of the snapshot, and the networks may be so in part, or later. The restore is answered with `networks-not-restored`, and
+there is a `network-unknown` event with the value `half-restored`. With `--from` the program ends with that. Restore once more
+when the networks are up.

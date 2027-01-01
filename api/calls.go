@@ -449,15 +449,15 @@ func (s *server) calls() []operator.Call {
 		{
 			Method: "POST", Path: "/v0/restore", ID: "restore", Group: groupSnapshots, Summary: "Become a snapshot",
 			Text: "Makes the site what it was in a snapshot, and answers once it is. Site time goes on from where it is. But " +
-				"for [`half-restored`](../guides/operator.md#a-restore-that-does-not-reach-every-node), and " +
-				"`site-stands`, a refusal has changed nothing.",
+				"for [`half-restored`](../guides/operator.md#a-restore-that-does-not-reach-every-node), " +
+				"`site-stands` and `networks-not-restored`, a refusal has changed nothing.",
 			Example: `{"file": "/home/me/all-up"}`,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body", snapshot.NotSnapshot, snapshot.OtherVersion},
 				http.StatusNotFound:   {"no-file"},
 				http.StatusConflict: {snapshot.OtherSite, snapshot.OtherName, snapshot.OtherAccounts, snapshot.OtherRoost,
 					snapshot.NotJoined, snapshot.NoSnapshot, snapshot.ScaleRefused, snapshot.NotRestored, snapshot.HalfRestored,
-					snapshot.SiteStands, snapshot.OtherNetworks, snapshot.OtherPlant,
+					snapshot.SiteStands, snapshot.NetworksNotRestored, snapshot.OtherNetworks, snapshot.OtherPlant,
 					snapshot.NetworkUnknown, snapshot.NetworkDown, snapshot.PlantUnknown},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{"bad-body": "`file` is not there, or no whole path."}),

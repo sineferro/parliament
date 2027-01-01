@@ -298,6 +298,7 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 			return err
 		}
 		if from != nil {
+			s.await(ctx)
 			if err := s.snapshots.Restore(ctx, from); err != nil {
 				return fromFile(cfg.From, err)
 			}
@@ -342,6 +343,19 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		err = nil
 	}
 	return cmp.Or(err, unkept)
+}
+
+// await waits for what runs the networks and the plant, which may have been started together with the site. Where it does not
+// come the restore says so.
+func (s *running) await(ctx context.Context) {
+	var both sync.WaitGroup
+	defer both.Wait()
+	if s.networks != nil {
+		both.Go(func() { s.networks.Await(ctx) })
+	}
+	if s.plant != nil {
+		both.Go(func() { s.plant.Await(ctx) })
+	}
 }
 
 // stays tells that what a file has is no longer what goes by it.

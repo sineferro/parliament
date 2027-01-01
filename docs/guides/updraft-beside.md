@@ -61,7 +61,8 @@ switched off because updraft is gone. Parliament asks it again each second until
   The event of that name is told once for each reason.
 - **Acts on the plant** answer 502 `no-answer`, and come to nothing. One that updraft may have done, as only its answer is
   missing, is taken back with the rest: updraft gets its last snapshot again, and the acts since then.
-- **Snapshots and restores** are refused as `plant-unknown`, and nothing was changed.
+- **Snapshots and restores** are refused as `plant-unknown`, and nothing was changed. A plant that may have become the snapshot
+  all the same is made what it was at that moment, before its next step.
 - **Feeds, loops and machines** are acts of the site as ever. Updraft hears of them once it is back.
 
 | `unknown` | What happened |
@@ -93,5 +94,5 @@ to give one. Only an updraft takes the plant's
 part back: one of a plant in parliament's process is not one of an updraft beside it, and such a restore is refused as
 `other-plant`. That is found out before anything is changed.
 
-The plant is restored first. If updraft is lost in the middle of that, the restore is refused as `plant-unknown`, no machine was
-touched, and updraft gets the plant of before once it is back.
+The plant is restored first. If updraft is lost in the middle of that, or hangs for 10 seconds, the restore is refused as
+`plant-unknown`, no machine was touched, and updraft gets the plant of before once it is back.

@@ -59,6 +59,8 @@ var reasonTexts = map[string]string{
 	snapshot.ActScheduled: "Somebody put an act into a node's schedule, which no snapshot has: `pending`.",
 	snapshot.SiteStands: "The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale " +
 		"that it had. It goes on by a scale, or by another restore.",
+	snapshot.NetworksNotRestored: "The site is the snapshot's and goes on, but its networks did not become that, as what runs " +
+		"them failed or hung. They may be so in part, or later. Restore once more when they are up.",
 	snapshot.HalfRestored: "A restore did not reach every node. Until another does, the site takes no act, scale or " +
 		"snapshot.",
 	snapshot.NotRestored: "A node did not stand still, or refuses its part for the reason there, and no node was changed. " +
