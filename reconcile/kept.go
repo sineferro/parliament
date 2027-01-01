@@ -118,6 +118,13 @@ func (k *Keeper) kept() Kept {
 			s.Facts.Gone[name] = n.held
 		}
 	}
+	for name, r := range k.above.machines() {
+		if r.reads != nil && !r.gone {
+			held := maps.Clone(r.reads)
+			delete(held, k.site.Kinds[k.site.Enclosures[name].Kind].Load)
+			s.Facts.Gone[name] = held
+		}
+	}
 	s.Doubts, s.Before = k.log.Doubts()
 	return s
 }

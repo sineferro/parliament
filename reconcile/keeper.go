@@ -81,6 +81,8 @@ var (
 	ErrEnded  = errors.New("reconcile: the site no longer runs")
 	ErrNoAct  = errors.New("reconcile: there was no such act")
 	ErrOver   = errors.New("reconcile: the act does not wait any more, or is the end of a move")
+	// ErrOtherPart is a plug that is to go to a port of another part of the site.
+	ErrOtherPart = errors.New("reconcile: the port is of another part of the site")
 )
 
 // Keeper owns the model of a site's facts and follows its nodes. It is safe for concurrent use.
@@ -139,6 +141,10 @@ type Keeper struct {
 	parting bool              // the nodes are being given their parts of a snapshot
 	half    map[string]string // what is wrong with each node that a restore did not reach, for which all are only read, or nil
 	lines   lines
+
+	above *above                  // of a site that is cut into parts, nil for any other
+	below *below                  // of a part of one, nil for any other
+	turns []func(context.Context) // what brings the nodes of a part to each line that it was told
 
 	troubles troubles
 
@@ -208,7 +214,10 @@ func (k *Keeper) Run(ctx context.Context) {
 	defer wg.Wait()
 	tell := func(all []changed) {
 		for _, c := range all {
-			wg.Go(func() { k.together(ctx, c.at, c.all, nil) })
+			wg.Go(func() {
+				k.together(ctx, c.at, c.all, nil)
+				k.wordOver(c.word)
+			})
 		}
 	}
 	defer func() {
@@ -218,13 +227,27 @@ func (k *Keeper) Run(ctx context.Context) {
 		k.mu.Unlock()
 		tell(left) // which gives them up
 	}()
+	turned := make(chan struct{}) // once the nodes go by all lines that came before
+	close(turned)
 	wg.Go(func() { k.storeChanges(ctx) })
 	wg.Go(func() { k.watchMoves(ctx) })
 	for ctx.Err() == nil {
 		k.mu.Lock()
-		starting, changed := k.starting, k.changed
-		k.starting, k.changed = nil, nil
+		starting, changed, turns := k.starting, k.changed, k.turns
+		k.starting, k.changed, k.turns = nil, nil, nil
 		k.mu.Unlock()
+		if len(turns) > 0 {
+			before := turned
+			after := make(chan struct{})
+			turned = after
+			wg.Go(func() {
+				defer close(after)
+				<-before
+				for _, turn := range turns {
+					turn(ctx)
+				}
+			})
+		}
 		tell(changed)
 		for _, n := range starting {
 			wg.Go(func() { k.follow(ctx, n) })

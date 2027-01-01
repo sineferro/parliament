@@ -136,7 +136,10 @@ func (m *Model) plug(plugs []Plug) error {
 		if !ok {
 			return ErrUnknown
 		}
-		port, err := m.port(p.In, m.cables[i].B)
+		port, err := m.cables[i].B, error(nil)
+		if m.has(port.Enclosure) { // else where it is matters to another part
+			port, err = m.port(p.In, port)
+		}
 		if err != nil {
 			return err
 		}

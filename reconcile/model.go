@@ -61,7 +61,9 @@ func (k *Keeper) settleBy(changes []facts.Change, when func(facts.Change) instan
 	poke(k.dirt)
 	poke(k.moved)
 	k.recable()
+	k.unsent = k.unsent || k.above.cut()
 	for _, name := range touched {
+		k.below.changed(name)
 		before := k.wants[name]
 		k.wants[name] = k.targets(name)
 		n := k.nodes[name]
@@ -147,12 +149,22 @@ func (k *Keeper) perstKey(enclosure string) string {
 
 // learn gives the model what the node holds. What follows is told by Run, to every node at one instant. It requires k.mu.
 func (k *Keeper) learn(n *node, when instant) {
-	holds := n.readingOf(k.keys[n.enclosure])
-	kind := k.site.Kinds[k.site.Enclosures[n.enclosure].Kind]
+	holds, had := n.readingOf(k.keys[n.enclosure]), n.modelled
+	if !sameBut(had, holds, k.site.Kinds[k.site.Enclosures[n.enclosure].Kind].Load) {
+		n.held = nil
+	}
+	n.modelled = holds
+	k.learnt(n.enclosure, had, holds, when)
+}
+
+// learnt is learn for an enclosure that held something else before. It requires k.mu.
+func (k *Keeper) learnt(enclosure string, had, holds facts.Reading, when instant) {
+	k.journal(Learnt{Enclosure: enclosure, Reads: holds}, when)
+	kind := k.site.Kinds[k.site.Enclosures[enclosure].Kind]
 	differs := func(states site.States) bool {
 		for _, texts := range states {
 			for key := range texts {
-				if holds[key] != n.modelled[key] {
+				if holds[key] != had[key] {
 					return true
 				}
 			}
@@ -164,22 +176,18 @@ func (k *Keeper) learn(n *node, when instant) {
 		powered = powered || differs(own)
 	}
 	delivers := differs(kind.Delivers)
-	if _, again := k.news[n.enclosure]; delivers && again {
+	if _, again := k.news[enclosure]; delivers && again {
 		k.settleReadings() // or what it said before would never have been
 	}
 	if delivers || powered {
-		k.powerAt[n.enclosure] = when
+		k.powerAt[enclosure] = when
 		poke(k.dirt)
 		k.recable()
 	}
-	if !sameBut(n.modelled, holds, kind.Load) {
-		n.held = nil
-	}
-	n.modelled = holds
-	changes, _ := k.model.Read(n.enclosure, holds) // the site has it
+	changes, _ := k.model.Read(enclosure, holds) // the site has it
 	k.settle(changes, when, 0)
 	if delivers {
-		k.news[n.enclosure] = when
+		k.news[enclosure] = when
 		poke(k.stir)
 	}
 }
@@ -208,6 +216,7 @@ func sameBut(a, b facts.Reading, but string) bool {
 
 // drop requires k.mu.
 func (k *Keeper) drop(enclosure string, now time.Time) {
+	k.journal(Learnt{Enclosure: enclosure, Gone: true}, instant{at: now})
 	poke(k.dirt)
 	poke(k.moved)
 	k.recable()

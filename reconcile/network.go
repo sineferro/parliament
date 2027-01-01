@@ -229,6 +229,8 @@ func (k *Keeper) Cables() (Cables, <-chan struct{}) {
 		e := Powered{On: k.model.Powered(name)}
 		if n := k.nodes[name]; n != nil {
 			e.Incarnation, e.Life, e.Hardware = n.incarnation, n.life, n.hardware
+		} else if r := k.above.of(name); r != nil {
+			e.Incarnation, e.Life, e.Hardware = r.Is.Incarnation, r.Is.Life, r.Hardware
 		}
 		if had, is := all[name]; !is || had != e {
 			if !copied {

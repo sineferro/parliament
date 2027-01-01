@@ -72,6 +72,9 @@ const (
 	PlantLate    = "plant-late"
 	PlantStands  = "plant-stands"
 	PlantUnknown = "plant-unknown"
+
+	PartUnknown = "part-unknown"
+	PartBack    = "part-back"
 )
 
 // Kinds is every kind of an Event, and what it says to a reader of the operator API.
@@ -121,5 +124,9 @@ var Kinds = map[string]string{
 	PlantStands: "The plant could not be worked out, and stands still until it can. `error` has why for people.",
 	PlantUnknown: "Nothing is heard of the plant, as the updraft beside the site is gone or does not go by it. The machines " +
 		"keep what they were told last. The value is why, in the words of `unknown` of the plant, and `error` has it for people.",
+	PartUnknown: "Nothing is heard of a part of the site that another program runs. Its machines go on, and what was " +
+		"last heard of them stands. The key is its name, the value why, in the words of `why` of `parts` in the status, " +
+		"and `error` has it for people.",
+	PartBack: "A part of the site is heard of again, and was told what it missed. The key is its name.",
 	Accepted: "An operator took the site as it is. The value is the doubts that this ended.",
 }

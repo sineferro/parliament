@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+package parts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/sineferro/libhootl/api/client"
+	"github.com/sineferro/libhootl/api/driven"
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/tyto/nodeapi"
+	"github.com/sineferro/tyto/nodeapi/fake"
+
+	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/site"
+	"github.com/sineferro/parliament/timing"
+)
+
+// three is three racks of a shelf, its bus and two trays, with a cable between the trays of each, and from each rack to the next.
+func three() *site.Site {
+	s := &site.Site{
+		Scale: 1, Places: map[string]site.Place{}, Buses: map[string]site.Bus{}, Enclosures: map[string]site.Enclosure{},
+		Kinds: map[string]site.Kind{
+			"tray": {Feed: "feed-a", Powered: site.States{{fake.HostPower: "on"}}, Load: "load",
+				Ports: map[string]int{"nv0": 2, "nv1": 2, "nv2": 2}},
+			"shelf": {Delivers: site.States{{fake.NodePower: "main"}}, Feed: "feed-a"},
+		},
+		Feeds: map[string]site.Feed{"whip-1": {}, "whip-2": {}, "whip-3": {}},
+	}
+	end := func(tray, port string) site.End { return site.End{Enclosure: tray, Component: port, Width: 2} }
+	for i := range 3 {
+		n := fmt.Sprint(i + 1)
+		at := site.Position{Place: "r" + n}
+		s.Places[at.Place] = site.Place{Kind: "rack"}
+		s.Buses["bar-"+n] = site.Bus{From: []string{"shelf-" + n}, Need: 1}
+		s.Enclosures["shelf-"+n] = site.Enclosure{Kind: "shelf", At: at, From: []string{"whip-" + n}, Need: 1}
+		for _, tray := range []string{"a-", "b-"} {
+			s.Enclosures[tray+n] = site.Enclosure{Kind: "tray", At: at, From: []string{"bar-" + n}, Need: 1}
+		}
+		s.Links = append(s.Links, site.Link{A: end("a-"+n, "nv0"), B: end("b-"+n, "nv0"), Path: "cartridge-" + n})
+		if i < 2 {
+			s.Links = append(s.Links, site.Link{A: end("b-"+n, "nv1"), B: end(fmt.Sprintf("a-%d", i+2), "nv1")})
+		}
+	}
+	return s
+}
+
+func node(s *site.Site, name string) *fake.Node {
+	c := fake.Config{Feed: "feed-a", Seed: "seed-" + name}
+	if s.Enclosures[name].Kind == "tray" {
+		c.Load, c.Links = "load", map[string]int{"nv0": 2, "nv1": 2, "nv2": 2}
+	}
+	return fake.New(clock.Real(), c)
+}
+
+// place is one keeper with what it needs, as one program has it.
+type place struct {
+	site   *site.Site
+	keeper *reconcile.Keeper
+	timing *timing.Timing
+	log    *events.Log
+	part   *Part // nil for the site itself
+	end    func()
+}
+
+// world is a site that runs, whole or in parts.
+type world struct {
+	*testing.T
+	place
+	nodes map[string]*fake.Node
+	cut   *site.Parts
+	parts *Parts
+	to    map[string]*wire
+}
+
+// wire is a Program whose part is in this process. What goes over it goes as JSON.
+type wire struct {
+	mu   sync.Mutex
+	to   *place // nil for one that is gone
+	hang bool
+	lose int // the answers that are lost of the next words
+	tell []reconcile.Word
+
+	refuse []error // what Check gives beside what the part says
+}
+
+func (w *wire) at(ctx context.Context) (*Part, error) {
+	w.mu.Lock()
+	to, hang := w.to, w.hang
+	w.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+		return nil, fmt.Errorf("%w: it hangs", client.ErrNoAnswer)
+	}
+	if to == nil {
+		return nil, fmt.Errorf("%w: it is gone", client.ErrNoAnswer)
+	}
+	return to.part, nil
+}
+
+func sent[T any](v T) (got T) {
+	text, err := json.Marshal(v)
+	if err == nil {
+		err = json.Unmarshal(text, &got)
+	}
+	if err != nil {
+		panic(err)
+	}
+	return got
+}
+
+func (w *wire) Tell(ctx context.Context, word reconcile.Word) error {
+	to, err := w.at(ctx)
+	if err != nil {
+		return err
+	}
+	err = to.Tell(sent(word))
+	if wrong, is := errors.AsType[driven.WrongNumber](err); is {
+		return &client.Refusal{Reason: driven.OutOfStep, Expected: wrong.Expected}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.tell = append(w.tell, word)
+	if w.lose > 0 {
+		w.lose--
+		return client.ErrNoAnswer
+	}
+	return err
+}
+
+func (w *wire) News(ctx context.Context, since reconcile.Mark, told uint64, wait time.Duration) (reconcile.Report, error) {
+	to, err := w.at(ctx)
+	if err != nil {
+		return reconcile.Report{}, err
+	}
+	r := sent(to.News(ctx, since, told, wait))
+	_, err = w.at(ctx)
+	return r, err
+}
+
+func (w *wire) Check(ctx context.Context) (all []error, err error) {
+	to, err := w.at(ctx)
+	if err != nil {
+		return nil, err
+	}
+	no, err := to.Check(ctx)
+	all = slices.Clone(w.refuse)
+	for _, no := range no {
+		all = append(all, no)
+	}
+	return all, err
+}
+
+func (w *world) begin(s *site.Site, run func(context.Context, *place), change func(*place)) *place {
+	log := events.New(100_000)
+	t := timing.New(clock.Real(), s.Start, s.Scale, func(e events.Event) { log.Append(e) })
+	p := &place{site: s, timing: t, log: log, keeper: reconcile.New(s, facts.New(s), t, log, clock.Real(), reconcile.Pace{})}
+	change(p)
+	ctx, cancel := context.WithCancel(w.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { p.keeper.Run(ctx) })
+	wg.Go(func() { run(ctx, p) })
+	p.end = func() { cancel(); wg.Wait() }
+	return p
+}
+
+// join has the nodes of a place join it.
+func (w *world) join(ctx context.Context, p *place) {
+	var all []reconcile.Newcomer
+	for _, name := range slices.Sorted(maps.Keys(p.site.Enclosures)) {
+		all = append(all, reconcile.Newcomer{Enclosure: name, API: nodeapi.Node(w.nodes[name]), Incarnation: 1})
+	}
+	if len(all) > 0 {
+		_ = p.keeper.Join(ctx, all...)
+	}
+}
+
+// beginPart runs the program of a part, which waits for the site.
+func (w *world) beginPart(name string) {
+	to := w.to[name]
+	p := w.begin(w.cut.Site(name), func(ctx context.Context, p *place) {
+		if p.part.Begun(ctx) == nil {
+			w.join(ctx, p)
+		}
+	}, func(p *place) { p.part = NewPart(clock.Real(), p.keeper, p.timing) })
+	to.mu.Lock()
+	to.to = p
+	to.mu.Unlock()
+}
+
+// kill ends the program of a part. Its nodes go on.
+func (w *world) kill(name string) {
+	to := w.to[name]
+	to.mu.Lock()
+	p := to.to
+	to.to = nil
+	to.mu.Unlock()
+	p.end()
+}
+
+func (w *world) rest(d time.Duration) {
+	time.Sleep(d)
+	synctest.Wait()
+}
+
+// run gives test a site at rest, which is cut by parts.
+func run(t *testing.T, parts map[string][]string, test func(*world)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		s := three()
+		cut, err := s.Cut(parts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := &world{T: t, nodes: map[string]*fake.Node{}, cut: cut, to: map[string]*wire{}}
+		for name := range s.Enclosures {
+			w.nodes[name] = node(s, name)
+		}
+		programs := map[string]Program{}
+		for _, name := range cut.Names() {
+			w.to[name] = &wire{}
+			programs[name] = w.to[name]
+		}
+		w.parts = New(clock.Real(), 5*time.Second, programs)
+		own := cut.Site("")
+		w.place = *w.begin(s, func(ctx context.Context, p *place) {
+			w.join(ctx, &place{site: own, keeper: p.keeper})
+			w.parts.Run(ctx, p.keeper)
+		}, func(p *place) {
+			if len(parts) > 0 {
+				p.keeper.Cut(cut, w.parts)
+				p.timing.Cut(w.parts)
+			}
+		})
+		for name := range parts {
+			w.beginPart(name)
+		}
+		w.rest(5 * time.Second)
+		test(w)
+		for name := range parts {
+			if w.to[name].to != nil {
+				w.kill(name)
+			}
+		}
+		w.end()
+	})
+}

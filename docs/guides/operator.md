@@ -1013,6 +1013,7 @@ one that is not up as `network-down`.
 | `network-down` | A [network that runs inside](#networks-inside) is not up | It is up |
 | `network-failed` | Such a network failed | It is accepted |
 | `network-unknown` | [Nothing is heard](flightpath-beside.md#when-it-is-lost) of the networks, or was for a while | They are known again, and it is accepted |
+| `part-unknown` | Nothing is heard of a part of the site that another program runs, or was for a while | It is known again, and it is accepted |
 | `plant-unknown` | [Nothing is heard](updraft-beside.md#when-it-is-lost) of the plant, or was for a while | It is known again, and it is accepted |
 | `plant-old` | A [part of the updraft](updraft-beside.md#when-it-is-lost) beside the site does not answer, so what it has stands as it was last known | It is back |
 | `network-trouble` | Something went wrong by itself in such a network, and is tried again | It is over |

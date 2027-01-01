@@ -264,6 +264,7 @@ func (k *Keeper) take(n *node, r reading) []order {
 	n.shownBy = n.reads
 	if k.model.Outdated(n.enclosure) && k.tookAC(n) {
 		poke(k.dirt)
+		k.journal(Learnt{Enclosure: n.enclosure, Confirmed: true}, shown)
 		k.settle(k.model.Confirm(n.enclosure), shown, 0)
 	}
 	if k.half == nil && !r.whole && len(r.changes) == 0 && n.calm == n.reads-1 {
@@ -274,6 +275,7 @@ func (k *Keeper) take(n *node, r reading) []order {
 		}
 		return orders
 	}
+	k.below.changed(n.enclosure)
 	return k.compare(n, now)
 }
 

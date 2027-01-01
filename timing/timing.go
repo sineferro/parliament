@@ -4,11 +4,9 @@
 package timing
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -69,9 +67,11 @@ type Timing struct {
 	base   clock.Clock
 	origin time.Time
 	tell   func(events.Event)
+	parts  Parts // nil for a site that has none
 
 	mu       sync.Mutex
 	course   course
+	least    time.Time // the time does not go back before it, as Follow says
 	members  map[string]*member
 	far      float64 // what it takes to reach the slowest member that answers, unless stale
 	stale    bool
@@ -127,7 +127,7 @@ func (t *Timing) now() float64 { return float64(t.base.Now().Sub(t.origin)) }
 func (t *Timing) Now() time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.course.site(t.now())
+	return maxTime(t.course.site(t.now()), t.least)
 }
 
 // Scale is how fast site time goes, 0 while it stands. While a pause ends it is the smallest scale there is, by which the nodes
@@ -341,48 +341,28 @@ func (t *Timing) SetScale(ctx context.Context, scale float64) error {
 	if scale != 0 && !(scale >= site.MinScale && scale <= site.MaxScale) {
 		return ErrScale
 	}
-	if err := t.await(ctx, func() (bool, float64) {
-		free := !t.changing
-		t.changing = true
-		return free, 0
-	}); err != nil {
+	if err := t.exclude(ctx); err != nil {
 		return err
 	}
-	defer func() {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		t.changing = false
-		t.signal()
-	}()
-	if err := t.await(ctx, func() (bool, float64) { return t.busy == 0, 0 }); err != nil {
-		return err
-	}
+	defer t.include()
 	old := t.Scale()
 	if scale == old {
 		return nil
 	}
 
-	t.mu.Lock()
-	all := slices.SortedFunc(maps.Values(t.members), func(a, b *member) int { return cmp.Compare(a.enclosure, b.enclosure) })
-	t.mu.Unlock()
-	errs := each.Of(all, len(all), func(m *member) error {
-		if err := t.settle(ctx, m); err != nil {
-			return err
-		}
-		// A node refuses the scale that it has where it would refuse any.
-		return t.do(ctx, m, ScaleAct(old))
-	})
+	all := t.joined()
+	var others []error // of the parts
+	var wg sync.WaitGroup
+	if t.parts != nil {
+		wg.Go(func() { others = t.parts.Check(ctx) })
+	}
+	errs := each.Of(all, len(all), func(m *member) error { return t.would(ctx, m, old) })
+	wg.Wait()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var refusals []error
-	for i, m := range all {
-		if no := new(nodeapi.Refusal); errors.As(errs[i], &no) {
-			refusals = append(refusals, &RefusedError{m.enclosure, no})
-		}
-	}
-	if len(refusals) > 0 {
-		return errors.Join(refusals...)
+	if err := errors.Join(append(refusals(all, errs), others...)...); err != nil {
+		return err
 	}
 	ctx = context.WithoutCancel(ctx)
 	turning := t.answering(all, errs, scale)
@@ -393,10 +373,53 @@ func (t *Timing) SetScale(ctx context.Context, scale float64) error {
 	}
 	t.mu.Lock()
 	at := t.now() + t.reach()
+	if t.parts != nil {
+		at = max(at, t.now()+float64(t.parts.Lead()))
+	}
 	t.mu.Unlock()
 	t.turnSite(at, scale)
 	t.answering(turning, each.Of(turning, len(turning), func(m *member) error { return t.turnNode(ctx, m, at, scale) }), scale)
 	return t.sleep(ctx, at)
+}
+
+// exclude waits until no change of scale and nothing that none may cross is under way, and holds both off until include.
+func (t *Timing) exclude(ctx context.Context) error {
+	if err := t.await(ctx, func() (bool, float64) {
+		free := !t.changing
+		t.changing = true
+		return free, 0
+	}); err != nil {
+		return err
+	}
+	if err := t.await(ctx, func() (bool, float64) { return t.busy == 0, 0 }); err != nil {
+		t.include()
+		return err
+	}
+	return nil
+}
+
+func (t *Timing) include() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.changing = false
+	t.signal()
+}
+
+// would asks a node whether it takes a change of scale: it refuses the scale that it has where it would refuse any.
+func (t *Timing) would(ctx context.Context, m *member, scale float64) error {
+	if err := t.settle(ctx, m); err != nil {
+		return err
+	}
+	return t.do(ctx, m, ScaleAct(scale))
+}
+
+func refusals(all []*member, errs []error) (no []error) {
+	for i, m := range all {
+		if refusal := new(nodeapi.Refusal); errors.As(errs[i], &refusal) {
+			no = append(no, &RefusedError{m.enclosure, refusal})
+		}
+	}
+	return no
 }
 
 // answering is those of ms that had no error. It tells of the others, which do not turn to scale.
@@ -419,9 +442,12 @@ func (t *Timing) answering(ms []*member, errs []error, scale float64) []*member 
 
 func (t *Timing) turnSite(b, scale float64) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.course = t.course.turn(b, scale)
 	t.signal() // for Until
+	t.mu.Unlock()
+	if t.parts != nil {
+		t.parts.Go(t.Line())
+	}
 }
 
 // turnNode has the node change its scale when the base clock reads b, and takes its offset after that. A node that did not do

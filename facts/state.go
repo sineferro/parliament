@@ -173,6 +173,9 @@ func (m *Model) why(l site.Link) []Cause {
 	}
 	for _, end := range [...]site.End{l.A, l.B} {
 		cause := m.cause[end.Enclosure]
+		if !m.has(end.Enclosure) {
+			cause = m.farCause(nameOf(l))
+		}
 		if own, is := m.kind(end.Enclosure).Ready[end.Component]; is {
 			cause = m.powerless(end.Enclosure, own)
 		}

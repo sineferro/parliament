@@ -81,7 +81,14 @@ func (k *Keeper) early(n *node, t target) bool {
 	if t.of != ofWidth && t.of != ofCable && t.of != ofFarEnd {
 		return false
 	}
-	peer := k.nodes[k.model.Peer(n.enclosure, t.part)]
+	if out, known := k.model.LeadsOut(n.enclosure, t.part); out {
+		return !known
+	}
+	name := k.model.Peer(n.enclosure, t.part)
+	if k.above.of(name) != nil {
+		return !k.knows(name)
+	}
+	peer := k.nodes[name]
 	return peer != nil && !peer.known && !peer.lost
 }
 
@@ -130,6 +137,7 @@ func (k *Keeper) heard(n *node, o order, at time.Time, err error) {
 		return
 	}
 	n.heardFeed(o, err)
+	k.below.changed(n.enclosure)
 	ev := events.Event{At: at, Kind: events.Reasserted, Enclosure: n.enclosure, Key: o.key, Value: o.text}
 	if isOut(err) {
 		return

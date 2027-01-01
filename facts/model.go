@@ -48,8 +48,9 @@ type Model struct {
 	outdated         map[string]bool // those whose reading is of before their AC fell
 	loss             map[string]float64
 	delay            map[string]duration.Duration
-	cables           []site.Link    // the site's, each with the port that its plug is in or on its way to as its B end
-	moving           map[string]int // the moves of each link's plug that no PluggedAct ended
+	cables           []site.Link     // the site's, each with the port that its plug is in or on its way to as its B end
+	moving           map[string]int  // the moves of each link's plug that no PluggedAct ended
+	far              map[string]bool // Told's Far, of a part of a site
 
 	// What follows.
 	links  map[string][]int // by enclosure, where in cables those are that end at it, in their order
@@ -283,6 +284,7 @@ func (m *Model) Drop(enclosure string) ([]Change, error) {
 // Touched is the enclosures whose Want may be another since the last call, sorted. A link that is down for another cause than
 // before gives no Change, and yet its ends are to hold something else.
 func (m *Model) Touched() []string {
+	maps.DeleteFunc(m.touched, func(name string, _ bool) bool { return !m.has(name) }) // the far end of a part's link
 	all := sorted(m.touched)
 	clear(m.touched)
 	return all

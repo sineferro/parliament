@@ -276,7 +276,7 @@ func BenchmarkLarge(b *testing.B) {
 			{"power", func(i int) { read("r0-tray-0", fake.HostPower, []string{"off", "on"}[i%2]) }},
 			{"act", func(i int) {
 				_, all := k.change(epoch, Waiting{Act: facts.Act{Feed: &facts.FeedAct{Feed: "whip-0", On: i%2 == 1}}})
-				for _, to := range all {
+				for _, to := range all.nodes {
 					for _, o := range slices.Concat(to.groups...) {
 						to.n.errand(o.key).flying--
 					}

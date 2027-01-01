@@ -222,6 +222,8 @@ type rig struct {
 	k    *Keeper
 	a, b *fake.Node
 	wrap func(*fake.Node) nodeapi.Node // what "a" joins as, where not as it is
+
+	below bool // it is a part of a site
 }
 
 // record is what a site told of.
@@ -244,6 +246,9 @@ func run(t *testing.T, change func(r *rig, s *site.Site, a, b *fake.Config), tes
 		}
 		r.a, r.b = fake.New(clk, a), fake.New(clk, b)
 		r.k = New(s, facts.New(s), r.timing, r.log, r.base, Pace{})
+		if r.below {
+			r.k.Below(nil)
+		}
 		ctx, cancel := context.WithCancel(t.Context())
 		over := make(chan struct{})
 		go func() { defer close(over); r.k.Run(ctx) }()

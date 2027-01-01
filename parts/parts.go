@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+// Package parts holds on to the parts of a site that other programs run: it says to each what it is to go by, in order and each
+// thing once, and has the keeper of the site hear what happens there.
+//
+// What is said has a number, and so has what is heard. A part that began anew, or was not heard of for a while, is told all anew,
+// and so is one after the site began anew. Nothing hangs on what it was told before.
+package parts
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/sineferro/libhootl/api/client"
+	"github.com/sineferro/libhootl/clock"
+
+	"github.com/sineferro/parliament/internal/beside"
+	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/timing"
+)
+
+// Program is a part as its API has it. Its errors are those of package client.
+type Program interface {
+	// Tell says a word. One that is said again with the same number does nothing.
+	Tell(ctx context.Context, w reconcile.Word) error
+	// News is what happened since a mark. If nothing did it waits for that, but no longer than wait, and not if told is not what
+	// the last Report had.
+	News(ctx context.Context, since reconcile.Mark, told uint64, wait time.Duration) (reconcile.Report, error)
+	// Check is timing.Parts' Check for the nodes of the part.
+	Check(ctx context.Context) ([]error, error)
+}
+
+const (
+	held   = time.Second            // how long a question is held, so that a part which is gone is missed soon after
+	pause  = 100 * time.Millisecond // before something is tried again that got no answer
+	losing = 3                      // the questions in a row without an answer after which a part is lost
+	trip   = 50 * time.Millisecond  // what a word takes to a part and through it, as a loaded machine has it
+)
+
+// Parts is the parts of one site. It is a reconcile.Parts and a timing.Parts.
+type Parts struct {
+	base  clock.Clock
+	limit time.Duration // how long a part has to answer
+	all   map[string]*session
+
+	mu   sync.Mutex // of line, and held while it is said
+	line timing.Line
+}
+
+// session is what goes on with one part.
+type session struct {
+	name    string
+	program Program
+	wake    chan struct{}
+
+	mu      sync.Mutex
+	open    bool    // what is said is for it
+	met     bool    // and it was told all anew, so that it is waited for
+	words   []*word // that are not told yet, in their order
+	told    []*word // whose nodes may not be
+	steps   beside.Steps
+	lead    time.Duration
+	settled chan struct{} // closed once the part was heard, or was not
+	once    sync.Once
+}
+
+type word struct {
+	reconcile.Word
+	over chan struct{}
+}
+
+// end is for one that nobody is to wait for any more. It requires the lock of its session.
+func (w *word) end() {
+	select {
+	case <-w.over:
+	default:
+		close(w.over)
+	}
+}
+
+// New is for the programs of parts, by name. Each has limit to answer.
+func New(base clock.Clock, limit time.Duration, programs map[string]Program) *Parts {
+	p := &Parts{base: base, limit: limit, all: map[string]*session{}}
+	for name, program := range programs {
+		p.all[name] = &session{name: name, program: program, wake: make(chan struct{}, 1), settled: make(chan struct{})}
+	}
+	return p
+}
+
+// Run holds on to the parts for a keeper that is cut into them, until ctx ends.
+func (p *Parts) Run(ctx context.Context, keeper *reconcile.Keeper) {
+	var wg sync.WaitGroup
+	for _, s := range p.all {
+		wg.Go(func() {
+			beside.Keep(ctx, p.base, func(ctx context.Context) error { return p.hold(ctx, keeper, s) }, func(err error) {
+				s.close()
+				keeper.Lose(s.name, beside.Why(err), err)
+				s.once.Do(func() { close(s.settled) })
+			})
+			s.close()
+		})
+	}
+	wg.Wait()
+}
+
+// Settled waits until each part was heard, or it is known why not.
+func (p *Parts) Settled(ctx context.Context) error {
+	for _, s := range p.all {
+		select {
+		case <-s.settled:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// Say is that of reconcile.Parts.
+func (p *Parts) Say(part string, w reconcile.Word) <-chan struct{} { return p.all[part].say(w) }
+
+// Go is that of timing.Parts.
+func (p *Parts) Go(l timing.Line) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.line = l
+	for _, s := range p.all {
+		s.say(reconcile.Word{Line: &l})
+	}
+}
+
+// Lead is that of both.
+func (p *Parts) Lead() (lead time.Duration) {
+	for _, s := range p.all {
+		s.mu.Lock()
+		if s.met {
+			lead = max(lead, s.lead+trip)
+		}
+		s.mu.Unlock()
+	}
+	return lead
+}
+
+// Check is that of timing.Parts.
+func (p *Parts) Check(ctx context.Context) (all []error) {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, s := range p.all {
+		if !s.isMet() {
+			continue
+		}
+		wg.Go(func() {
+			no, _ := s.program.Check(ctx) // one that does not answer is lost soon, and told the time when it is back
+			mu.Lock()
+			defer mu.Unlock()
+			all = append(all, no...)
+		})
+	}
+	wg.Wait()
+	return all
+}
+
+func (s *session) isMet() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.met
+}
+
+func (s *session) say(w reconcile.Word) <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	is := &word{w, make(chan struct{})}
+	if !s.met {
+		close(is.over)
+	}
+	if !s.open {
+		return is.over
+	}
+	s.words = append(s.words, is)
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+	return is.over
+}
+
+// close gives up all that was said and not told.
+func (s *session) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.open, s.met = false, false
+	for _, all := range [][]*word{s.told, s.words} {
+		for _, w := range all {
+			w.end()
+		}
+	}
+	s.told, s.words = nil, nil
+}
+
+// hold is a session of beside.Keep.
+func (p *Parts) hold(ctx context.Context, keeper *reconcile.Keeper, s *session) error {
+	p.mu.Lock()
+	line := p.line
+	s.mu.Lock()
+	s.open = true
+	s.mu.Unlock()
+	p.mu.Unlock()
+	// Lines that were said since are in the words, and each says all by itself.
+	var first reconcile.Word
+	keeper.Meet(s.name, func(w reconcile.Word) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, w := range s.words { // of before this, which has all that they say but for the time
+			if w.Line != nil {
+				line = *w.Line
+			}
+		}
+		s.words = nil
+		first = w
+	})
+	first.Line = &line
+	err := p.ask(ctx, func(ctx context.Context) error {
+		return s.steps.Begin(func(number uint64) error {
+			first.Number = number
+			return s.program.Tell(ctx, first)
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.met = true
+	s.mu.Unlock()
+	return beside.Together(ctx, func(ctx context.Context) error { return p.tell(ctx, s) },
+		func(ctx context.Context) error { return p.hear(ctx, keeper, s) })
+}
+
+// ask tries a request until there is an answer, or there was none a few times, or for long.
+func (p *Parts) ask(ctx context.Context, request func(context.Context) error) error {
+	for n, from := 1, p.base.Now(); ; n++ {
+		limited, cancel := clock.WithTimeout(ctx, p.base, p.limit)
+		err := request(limited)
+		cancel()
+		if err == nil || ctx.Err() != nil || !errors.Is(err, client.ErrNoAnswer) || n == losing ||
+			p.base.Now().Sub(from) >= p.limit {
+			return err
+		}
+		if err := clock.Wait(ctx, p.base, pause); err != nil {
+			return err
+		}
+	}
+}
+
+func (p *Parts) tell(ctx context.Context, s *session) error {
+	for {
+		s.mu.Lock()
+		var next *word
+		if len(s.words) > 0 {
+			next, s.words = s.words[0], s.words[1:]
+			s.told = append(s.told, next)
+		}
+		s.mu.Unlock()
+		if next == nil {
+			select {
+			case <-s.wake:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		err := p.ask(ctx, func(ctx context.Context) error {
+			return s.steps.Send(func(number uint64) error {
+				w := next.Word
+				w.Number = number
+				if err := s.program.Tell(ctx, w); err != nil {
+					return err
+				}
+				s.mu.Lock()
+				next.Number = number
+				s.mu.Unlock()
+				return nil
+			})
+		})
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func (p *Parts) hear(ctx context.Context, keeper *reconcile.Keeper, s *session) error {
+	told, run := uint64(0), ""
+	for {
+		var r reconcile.Report
+		wait := held
+		if run == "" {
+			wait = 0
+		}
+		err := p.ask(ctx, func(ctx context.Context) (err error) {
+			r, err = s.program.News(ctx, keeper.Mark(s.name), told, wait)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if run != "" && r.Next.Run != run {
+			return beside.ErrRestarted
+		}
+		told, run = r.Told, r.Next.Run
+		s.mu.Lock()
+		if r.Lead.Duration > 0 {
+			s.lead = r.Lead.Duration
+		}
+		s.mu.Unlock()
+		keeper.Hear(s.name, r)
+		s.isTold(told)
+		if !r.More {
+			s.once.Do(func() { close(s.settled) })
+		}
+	}
+}
+
+// isTold is for the words up to a number.
+func (s *session) isTold(number uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for len(s.told) > 0 && s.told[0].Number != 0 && s.told[0].Number <= number {
+		s.told[0].end()
+		s.told = s.told[1:]
+	}
+}

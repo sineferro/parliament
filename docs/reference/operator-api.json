@@ -929,6 +929,7 @@
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-unknown",
                 "plant-late",
                 "plant-old",
                 "plant-stands",
@@ -1168,7 +1169,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What happened:\n\n- `accepted`: An operator took the site as it is. The value is the doubts that this ended.\n- `back`: A node answers again. The value is `new-run` or `new-life` where it began one.\n- `change`: A key of a node's machine changed that the site goes by: one that its kind in the site file names in `powered`, `load`, `delivers` or `share`, or that of its feed, of a port with a link, of a leak detector or of the serial number of a card in a server, at both. No other key gives one. The read `machine-changes` of `operator` has all keys.\n- `contested`: A key of a node was put right 10 times within 10 s of real time, as where another parliament has the node too. It is told once in a run of the node, and what is put right again in that node is from then on at most once a second.\n- `cut-short`: That earlier run was killed, or ended before it knew what the nodes made of an act.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A shared fact changed.\n- `foreign-scale`: Somebody else changed the scale of a node.\n- `gap`: Changes of a node were lost.\n- `half-restored`: That earlier run ended with the site half restored.\n- `late`: A node did a shared act after its instant. The value is how much after, as `120ms`.\n- `lost`: A node stopped answering. The value is `exited` where it ended, or `token-refused` for its token.\n- `missed`: A node gave no answer to a shared act or to a change of the scale.\n- `network`: A network that runs inside is in another phase, which is the value. The key is its name.\n- `network-failed`: A network that runs inside failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network that runs inside is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that of `network-fault`, and the value why.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `network-unknown`: Nothing is heard of the networks, as the flightpath beside the site is gone or does not go by it. The value is why, in the words of `reason` in the status, or `half-restored` where they did not become those of a snapshot, and `error` has it for people.\n- `new-run`: A node began a new run that nobody asked for, so what tools had done to it is lost.\n- `node-failed`: Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, and the value how many, or the key is `new-life`.\n- `operator`: A node was given an act of its own API, whose operation id is the key. The value is why not, or empty.\n- `plant`: Something happened in the site's plant, as updraft works it out. The key says what, as `breaker/opened`, and the value what it is of.\n- `plant-act`: Somebody did something to the plant. The key is what, as `airHandler/off`, and the value what it was done to and the number that it took.\n- `plant-late`: The plant is worked out late, so its machines are told late of what comes to them. The value is how much time had passed since its last step, or `off` once it is on time again.\n- `plant-stands`: The plant could not be worked out, and stands still until it can. `error` has why for people.\n- `plant-unknown`: Nothing is heard of the plant, as the updraft beside the site is gone or does not go by it. The machines keep what they were told last. The value is why, in the words of `unknown` of the plant, and `error` has it for people.\n- `reasserted`: A node was not as it should be, and was told again.\n- `refused`: A node refused or failed a shared act or the scale.\n- `restored`: The site became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The site goes on from what an earlier run kept. The value is as that of `restored`.",
+            "description": "What happened:\n\n- `accepted`: An operator took the site as it is. The value is the doubts that this ended.\n- `back`: A node answers again. The value is `new-run` or `new-life` where it began one.\n- `change`: A key of a node's machine changed that the site goes by: one that its kind in the site file names in `powered`, `load`, `delivers` or `share`, or that of its feed, of a port with a link, of a leak detector or of the serial number of a card in a server, at both. No other key gives one. The read `machine-changes` of `operator` has all keys.\n- `contested`: A key of a node was put right 10 times within 10 s of real time, as where another parliament has the node too. It is told once in a run of the node, and what is put right again in that node is from then on at most once a second.\n- `cut-short`: That earlier run was killed, or ended before it knew what the nodes made of an act.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A shared fact changed.\n- `foreign-scale`: Somebody else changed the scale of a node.\n- `gap`: Changes of a node were lost.\n- `half-restored`: That earlier run ended with the site half restored.\n- `late`: A node did a shared act after its instant. The value is how much after, as `120ms`.\n- `lost`: A node stopped answering. The value is `exited` where it ended, or `token-refused` for its token.\n- `missed`: A node gave no answer to a shared act or to a change of the scale.\n- `network`: A network that runs inside is in another phase, which is the value. The key is its name.\n- `network-failed`: A network that runs inside failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network that runs inside is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that of `network-fault`, and the value why.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `network-unknown`: Nothing is heard of the networks, as the flightpath beside the site is gone or does not go by it. The value is why, in the words of `reason` in the status, or `half-restored` where they did not become those of a snapshot, and `error` has it for people.\n- `new-run`: A node began a new run that nobody asked for, so what tools had done to it is lost.\n- `node-failed`: Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, and the value how many, or the key is `new-life`.\n- `operator`: A node was given an act of its own API, whose operation id is the key. The value is why not, or empty.\n- `part-back`: A part of the site is heard of again, and was told what it missed. The key is its name.\n- `part-unknown`: Nothing is heard of a part of the site that another program runs. Its machines go on, and what was last heard of them stands. The key is its name, the value why, in the words of `why` of `parts` in the status, and `error` has it for people.\n- `plant`: Something happened in the site's plant, as updraft works it out. The key says what, as `breaker/opened`, and the value what it is of.\n- `plant-act`: Somebody did something to the plant. The key is what, as `airHandler/off`, and the value what it was done to and the number that it took.\n- `plant-late`: The plant is worked out late, so its machines are told late of what comes to them. The value is how much time had passed since its last step, or `off` once it is on time again.\n- `plant-stands`: The plant could not be worked out, and stands still until it can. `error` has why for people.\n- `plant-unknown`: Nothing is heard of the plant, as the updraft beside the site is gone or does not go by it. The machines keep what they were told last. The value is why, in the words of `unknown` of the plant, and `error` has it for people.\n- `reasserted`: A node was not as it should be, and was told again.\n- `refused`: A node refused or failed a shared act or the scale.\n- `restored`: The site became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The site goes on from what an earlier run kept. The value is as that of `restored`.",
             "enum": [
               "accepted",
               "back",
@@ -1192,6 +1193,8 @@
               "new-run",
               "node-failed",
               "operator",
+              "part-back",
+              "part-unknown",
               "plant",
               "plant-act",
               "plant-late",
@@ -2440,6 +2443,27 @@
         ],
         "type": "object"
       },
+      "Part": {
+        "properties": {
+          "since": {
+            "description": "Since when that is so, in site time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "Whether it has answered yet, and still does.",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why nothing is heard of it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "PathAct": {
         "additionalProperties": false,
         "properties": {
@@ -3167,6 +3191,7 @@
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-unknown",
                 "plant-late",
                 "plant-old",
                 "plant-stands",
@@ -3274,6 +3299,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "parts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "description": "The parts that other programs run, by name.",
+            "type": "object"
+          },
           "run": {
             "description": "Another text each time that parliament starts.",
             "type": "string"
@@ -3326,6 +3358,7 @@
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-unknown",
                 "plant-late",
                 "plant-old",
                 "plant-stands",
@@ -3359,6 +3392,7 @@
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-unknown",
                 "plant-late",
                 "plant-old",
                 "plant-stands",
@@ -3515,6 +3549,7 @@
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-unknown",
                 "plant-late",
                 "plant-old",
                 "plant-stands",

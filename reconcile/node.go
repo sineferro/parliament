@@ -244,6 +244,7 @@ func (k *Keeper) enroll(c Newcomer) *node {
 		n.before.end()
 	}
 	k.nodes[c.Enclosure], k.last[c.Enclosure] = n, n
+	k.below.changed(c.Enclosure)
 	k.starting = append(k.starting, n)
 	return n
 }
@@ -259,6 +260,7 @@ func (k *Keeper) Leave(enclosure string) {
 	}
 	n.end()
 	delete(k.nodes, enclosure)
+	k.below.changed(enclosure)
 	k.drop(enclosure, now)
 }
 
@@ -370,6 +372,7 @@ func (k *Keeper) unanswered(n *node, err error) {
 	if known || early || k.nodes[n.enclosure] != n {
 		return
 	}
+	k.below.changed(n.enclosure)
 	e := events.Event{At: now, Kind: events.Lost, Enclosure: n.enclosure}
 	if n.tokenDenied {
 		e.Value = TokenRefused

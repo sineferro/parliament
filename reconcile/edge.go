@@ -61,6 +61,16 @@ func (k *Keeper) edgeReads() map[string]facts.Reading {
 	for name, keys := range k.edges {
 		n := k.nodes[name]
 		had, is := k.edge[name]
+		if r := k.above.of(name); r != nil {
+			// What it was last heard to do stands while nothing is heard of its part.
+			if (r.Edge != nil) != is || !maps.Equal(r.Edge, had) {
+				change()
+				if next[name] = r.Edge; r.Edge == nil {
+					delete(next, name)
+				}
+			}
+			continue
+		}
 		switch {
 		case n == nil || n.is() != Joined:
 			if is {
@@ -107,6 +117,7 @@ func (k *Keeper) Give(inputs map[string][]Input, powerless facts.Powerless) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.inputs = inputs
+	k.sayInputs()
 	poke(k.moved)
 	k.model.Powerless(powerless)
 }
@@ -139,7 +150,7 @@ func (k *Keeper) ActIf(turn uint64, acts ...facts.Act) error {
 	}
 	k.gate.acts++
 	at, tell := k.change(at, all...)
-	k.changed = append(k.changed, changed{at, tell})
+	k.changed = append(k.changed, changed{at: at, all: tell})
 	poke(k.stir)
 	return nil
 }
@@ -147,10 +158,11 @@ func (k *Keeper) ActIf(turn uint64, acts ...facts.Act) error {
 // apart is how far the instants of two acts are from each other for each node to do them in their order.
 const apart = time.Millisecond
 
-// changed is what the nodes are yet to be told of an ActIf.
+// changed is what the nodes are yet to be told of an ActIf, or of a Word.
 type changed struct {
-	at  time.Time
-	all sent
+	at   time.Time
+	all  sent
+	word uint64 // the Word that it is of, 0 for an ActIf
 }
 
 // edgesOf is the keys that tell what each enclosure does to what is around it, for a site that goes by them.
