@@ -229,4 +229,4 @@ again.
 | Until the instant of several acts | 500 ms, and four times that whenever parliament does not take them in time | `scenario.sendAhead` | A later one is tried |
 | Two looks at something that is waited for | 250 ms | `scenario.pollEvery` | |
 
-[tyto: bounds]: https://github.com/sineferro/tyto/blob/v0.17.0/docs/bounds.md#the-operator-api
+[tyto: bounds]: https://github.com/sineferro/tyto/blob/v0.18.0/docs/bounds.md#the-operator-api
