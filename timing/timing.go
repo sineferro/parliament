@@ -43,6 +43,7 @@ func (e *RefusedError) Unwrap() error { return e.Refusal }
 // All of these are of the base clock.
 const (
 	tries     = 5                    // the readings of a node's clock of which the best counts
+	steadied  = 3                    // the looks in a row at which a node was as it should be, before one reading will do
 	patience  = 2 * time.Second      // how long a node has to answer one request, or to do an act once it is due
 	settling  = tries * patience     // what a Join or a Check has in all
 	poll      = 5 * time.Millisecond // between the first two looks at whether a node did an act that is due
@@ -84,9 +85,12 @@ type member struct {
 	sem       chan struct{} // held by the one Join or Check that is under way
 	api       nodeapi.Node
 	seed      string
-	given     []float64 // the scales that it may be at by our doing
-	kept      *float64  // the scale that it did not take though it said so, as was told
-	trip      float64   // the longest round trip of its last readings
+	given     []float64      // the scales that it may be at by our doing
+	kept      *float64       // the scale that it did not take though it said so, as was told
+	trips     [tries]float64 // the round trips of its last readings
+	trip      float64        // the longest of them
+	next      int            // where in trips the next goes
+	steady    int            // the looks in a row, up to steadied, that found it as it should be
 	lost      bool
 	asked     []time.Time // the instants of the last acts for its schedule, by its clock
 	history
@@ -205,7 +209,7 @@ func (t *Timing) join(ctx context.Context, enclosure string, n nodeapi.Node) err
 	}
 	defer m.unlock()
 	t.mu.Lock()
-	m.api = n
+	m.api, m.steady = n, 0
 	t.mu.Unlock()
 	if err := t.settle(ctx, m); err != nil {
 		return err
@@ -268,7 +272,8 @@ func (t *Timing) GiveBack(ctx context.Context, enclosure string) error {
 
 // Check reads a node's clock afresh. A node at another scale than the site's is put right, and unless it missed a change of
 // SetScale or is a new run, that is told as events.ForeignScale. While SetScale is under way it does nothing and returns at once,
-// as that reads each clock itself, and may take long.
+// as that reads each clock itself, and may take long. A node that has been as it should be for a few looks is read once, until
+// it is not, and another five times.
 func (t *Timing) Check(ctx context.Context, enclosure string) error {
 	t.mu.Lock()
 	if t.changing {
@@ -286,7 +291,15 @@ func (t *Timing) Check(ctx context.Context, enclosure string) error {
 		return err
 	}
 	defer m.unlock()
-	err := nodeapi.Tell(ctx, t.base, settling, func(ctx context.Context) error { return t.settle(ctx, m) })
+	err := nodeapi.Tell(ctx, t.base, settling, func(ctx context.Context) error {
+		if ok, err := t.glance(ctx, m); ok || err != nil {
+			return err
+		}
+		return t.settle(ctx, m)
+	})
+	if err != nil {
+		t.unsteady(m)
+	}
 	if ctx.Err() == nil {
 		t.reached(m, err)
 	}
@@ -392,6 +405,7 @@ func (t *Timing) turnNode(ctx context.Context, m *member, b, scale float64) erro
 	l := *m.last()
 	m.turn(l.node(b), b, scale) // for what is read of the node before its schedule is
 	t.mu.Unlock()
+	t.unsteady(m)
 	d := t.hand(ctx, m, l, b, []nodeapi.Act{ScaleAct(scale)})[0]
 	t.mu.Lock()
 	m.unturn()
@@ -406,17 +420,47 @@ func (t *Timing) turnNode(ctx context.Context, m *member, b, scale float64) erro
 	return t.settle(ctx, m)
 }
 
+// glance looks at a steady node by one reading. ok is false where the node is not steady, or the reading is not as it was to be,
+// which only settle can make out.
+func (t *Timing) glance(ctx context.Context, m *member) (ok bool, err error) {
+	t.mu.Lock()
+	steady := m.steady == steadied
+	t.mu.Unlock()
+	if !steady {
+		return false, nil
+	}
+	r, err := t.read(ctx, m, 1)
+	if err != nil {
+		return false, err
+	}
+	if scale := t.Scale(); r.scale != scale || !t.fits(m, r) {
+		t.unsteady(m)
+		return false, nil
+	}
+	return true, nil
+}
+
+func (t *Timing) unsteady(m *member) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	m.steady = 0
+}
+
 // settle reads the node's clock and, where its scale is not the site's, sets that and reads again.
 func (t *Timing) settle(ctx context.Context, m *member) error {
-	r, err := t.read(ctx, m)
+	r, err := t.read(ctx, m, tries)
 	if err != nil {
 		return err
 	}
 	scale := t.Scale()
 	if t.fits(m, r) && r.scale == scale {
 		t.settled(m, scale)
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		m.steady = min(m.steady+1, steadied)
 		return nil
 	}
+	t.unsteady(m)
 	st, err := nodeapi.Ask(ctx, t.base, patience, t.node(m).Status)
 	if err != nil {
 		return err
@@ -446,7 +490,7 @@ func (t *Timing) settle(ctx context.Context, m *member) error {
 		if err := t.do(ctx, m, ScaleAct(scale)); err != nil {
 			return err
 		}
-		if r, err = t.read(ctx, m); err != nil {
+		if r, err = t.read(ctx, m, tries); err != nil {
 			return err
 		}
 	}
@@ -486,18 +530,18 @@ func (t *Timing) fits(m *member, r line) bool {
 	return m.fits(r)
 }
 
-// read is the best of a few readings of the node's clock, which is the one with the shortest round trip.
-func (t *Timing) read(ctx context.Context, m *member) (line, error) {
+// read is the best of some readings of the node's clock, which is the one with the shortest round trip.
+func (t *Timing) read(ctx context.Context, m *member, readings int) (line, error) {
 	var best line
-	var trip float64
-	for i := range tries {
+	var trips [tries]float64
+	for i := range readings {
 		lo := t.now()
 		c, err := nodeapi.Ask(ctx, t.base, patience, t.node(m).Clock)
 		hi := t.now()
 		if err != nil {
 			return line{}, err
 		}
-		trip = max(trip, hi-lo)
+		trips[i] = hi - lo
 		if c.Scale > 0 {
 			// The instant that the node gives is of whole nanoseconds of its own.
 			lo, hi = lo-1/c.Scale, hi+1/c.Scale
@@ -508,7 +552,10 @@ func (t *Timing) read(ctx context.Context, m *member) (line, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	m.trip, m.lost = trip, false
+	for _, trip := range trips[:readings] {
+		m.trips[m.next], m.next = trip, (m.next+1)%tries
+	}
+	m.trip, m.lost = slices.Max(m.trips[:]), false
 	return best, nil
 }
 
