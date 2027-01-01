@@ -71,6 +71,7 @@ var reasonTexts = map[string]string{
 	snapshot.OtherRoost:    "The snapshot is of a site with another roost.",
 	snapshot.OtherPlant:    "The snapshot is of a site with another plant, or with none, or this one has none.",
 	noPlant:                "The site file names no plant.",
+	restoring:              "The site is to become a snapshot, which has the plant as it was then. Ask again once it is that.",
 	nodeSaysThat:           "The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.",
 	siteSaysThat: "The site says whether a bus is up or an enclosure has power, and the plant follows. " +
 		"`detail` names the call.",

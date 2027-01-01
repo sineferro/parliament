@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"reflect"
 	"slices"
@@ -86,6 +87,21 @@ func aHall(t *testing.T, change ...func(*plant.Config)) *rig {
 			t.Fatal(err)
 		}
 	})
+}
+
+// An act on the plant while the site becomes a snapshot would be lost with that, or with what the plant goes back to.
+func TestAnActOnThePlantDuringARestore(t *testing.T) {
+	t.Parallel()
+	var r *rig
+	r = aHall(t, func(c *plant.Config) { c.Restoring = func() bool { return r.cfg.Site.Restoring() } })
+	over := r.cfg.Site.Becoming()
+	for _, want := range []int{http.StatusConflict, http.StatusNoContent} {
+		status, body := r.call("POST", "/v0/plant/act", `{"do": "airHandler/off", "of": "hall/unit-1"}`)
+		if m, _ := body.(map[string]any); status != want || want == http.StatusConflict && m["reason"] != "restoring" {
+			t.Errorf("it answers %d %v, want %d", status, body, want)
+		}
+		over()
+	}
 }
 
 func TestThePlant(t *testing.T) {

@@ -330,7 +330,7 @@ func (s *server) calls() []operator.Call {
 			Example: `{"do": "airHandler/off", "of": "hall/unit-1"}`,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body", "invalid"},
-				http.StatusConflict:   {noPlant, nodeSaysThat, siteSaysThat, snapshot.HalfRestored},
+				http.StatusConflict:   {noPlant, nodeSaysThat, siteSaysThat, snapshot.HalfRestored, restoring},
 				http.StatusBadGateway: {reconcile.NoAnswer},
 			}, map[string]string{"invalid": "There is no such act, or nothing that it can be done to. `detail` has which."}),
 			Do: operator.Does(s.plantAct),

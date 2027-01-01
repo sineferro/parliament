@@ -427,7 +427,7 @@ func (s *running) heated(ctx context.Context, k *kept, goesOn bool) (err error) 
 		return nil
 	}
 	c := plant.Config{Plan: s.cfg.Plant, Keeper: s.keeper, Time: s.timing, Log: s.log, Logger: s.cfg.Log,
-		Beside: s.cfg.Updraft, Base: s.cfg.Fleet.Clock}
+		Beside: s.cfg.Updraft, Base: s.cfg.Fleet.Clock, Restoring: s.snapshots.Restoring}
 	if goesOn {
 		if c.Kept = k.last.Plant; c.Kept == nil {
 			s.cfg.Log.Info("the plant begins at rest, as the last run kept nothing of one")

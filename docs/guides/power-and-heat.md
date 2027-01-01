@@ -196,7 +196,8 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"do": "airHandler/off", "of": "hall/
 | `aisle/open`, `aisle/shut` | `hall/hot-1` | |
 | `load`, `cap`, `cap/clear`, `fan/off`, `fan/on`, `fan/speed`, `supply/fail`, `supply/mend` | An enclosure that updraft works out, or its fan or supply as `node-1/psu1` | As updraft has it |
 
-updraft may have more, and each of them is done. What it does to a device it does to an enclosure, by its name in the site.
+updraft may have more, and each of them is done. What it does to a device it does to an enclosure, by its name in the site. While
+the site is to become a snapshot an act is refused as `restoring`, as it would be lost with that.
 
 An act on a machine with a node is refused with `node-says-that`: act on the node. So is one that names several of which one has a
 node. `feed/off` of a bus and `device/off` of an enclosure are refused with `site-says-that`: `facts/bus` and `facts/enclosure` do

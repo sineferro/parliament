@@ -71,9 +71,12 @@ type Config struct {
 	Logger *slog.Logger
 	Kept   json.RawMessage // what Keep gave in the run that this one goes on from, nil for none
 
-	Beside *beside.Place             // where an updraft is that works the plant out, nil for this process
-	Base   clock.Clock               // the wall's, for the limits of what that is asked
-	dial   func() (simulator, error) // nil to ask Beside
+	Beside *beside.Place // where an updraft is that works the plant out, nil for this process
+	Base   clock.Clock   // the wall's, for the limits of what that is asked
+
+	// Restoring says whether the site is to become a snapshot, from before Become until all is done. nil is for never.
+	Restoring func() bool
+	dial      func() (simulator, error) // nil to ask Beside
 }
 
 // Plant steps the plant of a site by the site's time. It is safe for concurrent use.
@@ -167,6 +170,9 @@ var (
 
 // ErrAway is an updraft beside the site not being known to be there.
 var ErrAway = snapshot.ErrAway
+
+// ErrRestoring is an act while the site is to become a snapshot, which has the plant of before or of that.
+var ErrRestoring = errors.New("plant: the site is to become a snapshot")
 
 var errState = errors.New("plant: the state lacks what the site was")
 
@@ -865,6 +871,9 @@ func (p *Plant) Do(ctx context.Context, a Act) error {
 
 // act requires the turn.
 func (p *Plant) act(ctx context.Context, a Act, acts []plantapi.Act) error {
+	if p.Restoring != nil && p.Restoring() { // with the turn, so that Become has all that came before
+		return ErrRestoring
+	}
 	if p.sim == nil {
 		return ErrAway
 	}

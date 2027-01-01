@@ -695,6 +695,22 @@ func TestAnUpdraftThatIsLostAroundARestore(t *testing.T) {
 	}
 }
 
+// No act is done to a plant that is to be replaced, or that may be put back.
+func TestAnActDuringARestore(t *testing.T) {
+	s, from := servers(t)
+	r := rigOf(t, s, from)
+	restoring := true
+	r.p.Restoring = func() bool { return restoring }
+	act := Act{Do: "feed/off", Of: "whip-3"}
+	if err := r.p.Do(t.Context(), act); err != ErrRestoring || len(r.kinds(events.PlantAct)) > 0 {
+		t.Errorf("it gives %v, and is told of as %q", err, r.kinds(events.PlantAct))
+	}
+	restoring = false
+	if err := r.p.Do(t.Context(), act); err != nil {
+		t.Errorf("after that it gives %v", err)
+	}
+}
+
 // While no step is due updraft hears that the site is there, and the site finds out whether it is.
 func TestABeat(t *testing.T) {
 	s, from := servers(t)

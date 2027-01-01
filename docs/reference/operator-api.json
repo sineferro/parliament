@@ -6739,6 +6739,7 @@
                         "half-restored",
                         "no-plant",
                         "node-says-that",
+                        "restoring",
                         "site-says-that"
                       ]
                     }
@@ -6746,7 +6747,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-plant`: The site file names no plant.\n- `node-says-that`: The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.\n- `site-says-that`: The site says whether a bus is up or an enclosure has power, and the plant follows. `detail` names the call."
+            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-plant`: The site file names no plant.\n- `node-says-that`: The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.\n- `restoring`: The site is to become a snapshot, which has the plant as it was then. Ask again once it is that.\n- `site-says-that`: The site says whether a bus is up or an enclosure has power, and the plant follows. `detail` names the call."
           },
           "413": {
             "content": {
