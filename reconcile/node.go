@@ -58,6 +58,7 @@ type node struct {
 	pages    int                      // how many full ones it gave in a row
 	lastRead time.Time                // site time
 	modelled facts.Reading            // what the model was last given of it
+	held     facts.Reading            // modelled as it is saved, nil until a save asks. Nobody changes it
 	hardware int                      // Powered's
 
 	// Its reads by their number, from 1.

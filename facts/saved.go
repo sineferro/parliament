@@ -4,6 +4,7 @@ package facts
 
 import (
 	"maps"
+	"slices"
 )
 
 // Saved is what a Model holds that nothing else can say: the acts that make its facts from those of a new one, and what was last
@@ -46,10 +47,15 @@ func (m *Model) Save() Saved {
 		}
 	}
 	s.Asked = maps.Clone(m.asked)
-	for _, name := range sorted(m.paths) {
-		if m.paths[name] {
-			add(Act{Path: &PathAct{Path: name, Out: true}})
+	var pulled []string
+	for name, out := range m.paths {
+		if out {
+			pulled = append(pulled, name)
 		}
+	}
+	slices.Sort(pulled)
+	for _, name := range pulled {
+		add(Act{Path: &PathAct{Path: name, Out: true}})
 	}
 	for _, link := range sorted(m.loss) {
 		add(Act{Link: &LinkAct{Link: link, Loss: new(m.loss[link])}})
@@ -58,6 +64,9 @@ func (m *Model) Save() Saved {
 		add(Act{Link: &LinkAct{Link: link, Delay: new(m.delay[link])}})
 	}
 	for i, l := range m.cables {
+		if l.B == m.site.Links[i].B && len(m.moving) == 0 {
+			continue // and no name is made for it
+		}
 		if name := nameOf(l); l.B != m.site.Links[i].B || m.moving[name] > 0 {
 			s.Plugs = append(s.Plugs, Plug{name, textOf(l.B), m.moving[name]})
 		}

@@ -146,7 +146,7 @@ func (k *Keeper) perstKey(enclosure string) string {
 
 // learn gives the model what the node holds. What follows is told by Run, to every node at one instant. It requires k.mu.
 func (k *Keeper) learn(n *node, when instant) {
-	holds := k.readingOf(n)
+	holds := n.readingOf(k.keys[n.enclosure])
 	kind := k.site.Kinds[k.site.Enclosures[n.enclosure].Kind]
 	differs := func(states site.States) bool {
 		for _, texts := range states {
@@ -171,6 +171,9 @@ func (k *Keeper) learn(n *node, when instant) {
 		poke(k.dirt)
 		k.recable()
 	}
+	if !sameBut(n.modelled, holds, kind.Load) {
+		n.held = nil
+	}
 	n.modelled = holds
 	changes, _ := k.model.Read(n.enclosure, holds) // the site has it
 	k.settle(changes, when, 0)
@@ -189,15 +192,17 @@ func (k *Keeper) tookAC(n *node) bool {
 	})
 }
 
-// readingOf is what the model is to know of a node.
-func (k *Keeper) readingOf(n *node) facts.Reading {
-	holds := facts.Reading{}
-	for _, key := range k.keys[n.enclosure] {
-		if v, ok := n.state[key]; ok && v.Validity == "" {
-			holds[key] = v.Text
+// sameBut says whether two readings are the same but for one key.
+func sameBut(a, b facts.Reading, but string) bool {
+	part := func(of, other facts.Reading) bool {
+		for key, text := range of {
+			if is, ok := other[key]; key != but && (!ok || is != text) {
+				return false
+			}
 		}
+		return true
 	}
-	return holds
+	return part(a, b) && part(b, a)
 }
 
 // drop requires k.mu.

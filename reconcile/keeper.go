@@ -119,6 +119,10 @@ type Keeper struct {
 	cabled   chan struct{}                // closed and replaced where Cables may be others
 	refusers map[*node]bool               // those that refused something, for the lead. It forgets them as it finds none in them
 
+	// What Edge and Cables gave last.
+	edge    map[string]facts.Reading
+	powered map[string]Powered
+
 	nodes    map[string]*node
 	last     map[string]*node     // the last to join, whether or not it left
 	hardware map[string]*hardware // by enclosure that is a part of another, once it said a serial number
@@ -157,7 +161,8 @@ func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clo
 		ended: make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1),
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
-		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}), refusers: map[*node]bool{},
+		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}),
+		refusers: map[*node]bool{}, edge: map[string]facts.Reading{}, powered: map[string]Powered{},
 		nodes: map[string]*node{}, last: map[string]*node{}, hardware: map[string]*hardware{}, troubles: newTroubles(),
 		lines: lines{last: map[string]<-chan struct{}{}}}
 	k.gate.eased = sync.NewCond(&k.mu)

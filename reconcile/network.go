@@ -212,20 +212,27 @@ type Powered struct {
 	Incarnation, Life, Hardware int
 }
 
-// Cables gives those of now, and a channel that is closed once they may be others.
+// Cables gives those of now, and a channel that is closed once they may be others. What it gives is handed out again while
+// nothing changes, and nobody changes it.
 func (k *Keeper) Cables() (Cables, <-chan struct{}) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.settleReadings()
-	c := Cables{Links: k.model.Links(), Enclosures: map[string]Powered{}}
+	all, copied := k.powered, false
 	for name := range k.site.Enclosures {
 		e := Powered{On: k.model.Powered(name)}
 		if n := k.nodes[name]; n != nil {
 			e.Incarnation, e.Life, e.Hardware = n.incarnation, n.life, n.hardware
 		}
-		c.Enclosures[name] = e
+		if had, is := all[name]; !is || had != e {
+			if !copied {
+				all, copied = maps.Clone(all), true
+			}
+			all[name] = e
+		}
 	}
-	return c, k.cabled
+	k.powered = all
+	return Cables{Links: k.model.Links(), Enclosures: all}, k.cabled
 }
 
 // recable requires k.mu.

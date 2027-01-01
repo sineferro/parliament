@@ -179,7 +179,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 		}
 		n.seq, n.last, n.lastRead, n.lost, n.tries, n.answeredAt = m.Seq, time.Time{}, now, false, 0, base
 		n.failure, n.contested = nil, false
-		n.modelled = k.readingOf(n)
+		n.modelled, n.held = n.readingOf(k.keys[name]), nil
 		readings[name] = n.modelled
 		k.powerAt[name] = instant{at: now}
 	}

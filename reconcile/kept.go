@@ -110,10 +110,12 @@ func (k *Keeper) kept() Kept {
 	}
 	for name, n := range k.nodes {
 		if n.known && !n.lost {
-			held := maps.Clone(n.modelled)
-			// It changes with each read, and is not known of one that is gone.
-			delete(held, k.site.Kinds[k.site.Enclosures[name].Kind].Load)
-			s.Facts.Gone[name] = held
+			if n.held == nil {
+				n.held = maps.Clone(n.modelled)
+				// It changes with each read, and is not known of one that is gone.
+				delete(n.held, k.site.Kinds[k.site.Enclosures[name].Kind].Load)
+			}
+			s.Facts.Gone[name] = n.held
 		}
 	}
 	s.Doubts, s.Before = k.log.Doubts()

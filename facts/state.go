@@ -102,7 +102,7 @@ type EnclosureState struct {
 func (m *Model) State() State {
 	s := State{
 		Feeds: map[string]FeedState{}, Buses: map[string]BusState{}, Loops: map[string]LoopState{}, Paths: map[string]PathState{},
-		Links: m.Links(), Leaks: map[string]string{}, Enclosures: map[string]EnclosureState{},
+		Links: slices.Clone(m.Links()), Leaks: map[string]string{}, Enclosures: map[string]EnclosureState{},
 	}
 	for name, f := range m.site.Feeds {
 		s.Feeds[name] = FeedState{On: m.on(name), Supply: m.supply(name, f.Capacity)}
@@ -137,13 +137,18 @@ func (m *Model) State() State {
 	return s
 }
 
-// Links is every link, in the order of the site file.
+// Links is every link, in the order of the site file. Unlike State's it is handed out again until one of them changes, and
+// nobody changes it.
 func (m *Model) Links() []LinkState {
+	if m.shown != nil {
+		return m.shown
+	}
 	links := make([]LinkState, len(m.site.Links))
 	for i, l := range m.site.Links {
 		why := m.why(m.cables[i])
 		links[i] = LinkState{A: nameOf(l), B: textOf(l.B), Path: PathOf(l), Up: len(why) == 0, Why: why, Cable: m.cable(i)}
 	}
+	m.shown = links
 	return links
 }
 

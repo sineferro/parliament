@@ -62,6 +62,8 @@ type Model struct {
 	graph  *Graph
 
 	touched map[string]bool   // Touched's
+	shown   []LinkState       // Links', nil once it may be other
+	words   *Words            // Words', likewise
 	tallies map[string]*tally // by feed and bus, what is taken from it
 }
 
@@ -375,8 +377,12 @@ func (m *Model) check(a Act) (do func(), err error) {
 	}
 }
 
-// Words is what somebody said of every feed and loop, apart from what State has them as.
+// Words is what somebody said of every feed and loop, apart from what State has them as. Its maps are handed out again until
+// something changes, and nobody changes them.
 func (m *Model) Words() Words {
+	if m.words != nil {
+		return *m.words
+	}
 	w := Words{Feeds: map[string]Word{}, Loops: map[string]Word{}}
 	for name := range m.site.Feeds {
 		w.Feeds[name] = Word{m.asked[KeyFeed+name], !m.off[name] && m.dark[name]}
@@ -384,6 +390,7 @@ func (m *Model) Words() Words {
 	for name := range m.site.Loops {
 		w.Loops[name] = Word{m.asked[KeyLoop+name], m.wanted(name) == LoopOK && m.dry[name]}
 	}
+	m.words = &w
 	return w
 }
 
@@ -510,10 +517,10 @@ func mark[T any](marks map[string]bool, known map[string]T, name string, v bool)
 	return func() { marks[name] = v }, nil
 }
 
-// lie is how a cable lies now.
-func (m *Model) lie(l site.Link) lie {
+// lieOf is how a cable lies, given what keeps it down.
+func lieOf(l site.Link, why []Cause) lie {
 	is := lie{Link: l}
-	for _, cause := range m.why(l) {
+	for _, cause := range why {
 		if cause.Enclosure == "" {
 			is.out = true
 		} else {
@@ -527,7 +534,11 @@ func (l lie) up() bool { return !l.out && !l.dark }
 
 // lay works out how the cable at a place in the site's order lies, and touches the ends that it has and had where that is new.
 func (m *Model) lay(i int) lie {
-	was, is := m.lies[i], m.lie(m.cables[i])
+	why := m.why(m.cables[i])
+	if m.shown != nil && !slices.Equal(why, m.shown[i].Why) {
+		m.shown = nil
+	}
+	was, is := m.lies[i], lieOf(m.cables[i], why)
 	if is != was {
 		for _, end := range []site.End{was.A, was.B, is.A, is.B} {
 			m.touched[end.Enclosure] = true
@@ -542,6 +553,7 @@ func (m *Model) settle() []Change {
 	// It starts from no power at all: a ring of enclosures and buses would else go on when nothing feeds it.
 	had := m.ac
 	m.ac, m.up, m.stale, m.graph = map[string]bool{}, map[string]bool{}, false, nil
+	m.shown, m.words = nil, nil
 	for again := true; again; {
 		again = false
 		for name, e := range m.site.Enclosures {
