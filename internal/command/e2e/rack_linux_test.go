@@ -72,7 +72,7 @@ func TestRackNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, stop := launchWith(t, run, string(text), append(options, "--networks", rack+"networks.yaml")...)
+	o, stop := launchWith(t, run, string(text), append(options, "--simulators", rack+"simulators.yaml")...)
 	o.call("POST", "/v0/clock/scale", `{"scale": 10}`, nil)
 	inventory, err := os.ReadFile(filepath.Join(run, "inventory"))
 	if err != nil {

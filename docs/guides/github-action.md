@@ -52,7 +52,7 @@ its platforms, both of which your repository may hold:
           port: 10001
           args: |
             --name=lab
-            --networks=test/networks.yaml
+            --simulators=test/simulators.yaml
 ```
 
 | Input | Holds | Without it |

@@ -68,7 +68,7 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 | `--read-token-file` | The file of the tokens that [may only read](#tokens-that-may-only-read). `run` takes it too | The API takes none |
 | `--from` | A [snapshot](#snapshots) of the site, for it to begin as that | It begins with every fact in order |
 | `--graphql=false` | The API answers no [question in GraphQL](#questions-in-graphql), and holds nothing in memory for them. `run` takes it too | It answers them |
-| `--networks` | The [networks](#networks-inside) that run inside, as a YAML file. `run` takes it too | None runs |
+| `--simulators` | A YAML file of the [networks](#networks-inside) that run inside, and of what runs beside the site. `run` takes it too | None runs |
 | `--insecure-files` | Take files of tokens, keys and accounts that others than their owner can read, and have the nodes take the accounts so. The run directory has to be closed all the same | They are refused with code 4 |
 | `--attach-tokens` | The [operator tokens](#nodes-that-run-already) of the attached enclosures, and the logins of their BMCs | None can be attached |
 
@@ -817,11 +817,11 @@ There is no `cause` for anything else.
 ### Networks inside
 
 [flightpath](https://github.com/sineferro/flightpath) makes networks of the site's cables, and parliament can run them itself.
-`--networks FILE` says which:
+`--simulators FILE` says which:
 
 ```yaml
 apiVersion: parliament/v0
-kind: Networks
+kind: Simulators
 networks:
   lan:
     ethernet:
@@ -843,7 +843,7 @@ ports of a kind that `joins` are its switch's, and in InfiniBand each has a `num
 moved to a port of another network leads nowhere. Within its own network Ethernet follows it, and InfiniBand and NVLink do not:
 the status then has the link up at the new port, and in the network it is down until the plug is back. A cable of which the site
 file has only one end in a network is in none, also once its plug is moved to a port of that network. `parliament check SITE
---networks FILE` holds the one file to the other without running them.
+--simulators FILE` holds the one file to the other without running them.
 
 The keys mean what the options of the command `flightpath` mean, with the same defaults. It has none for `gpuPort` and
 `gpuProcessor`, regular expressions that say which GPU a port is of, or a Processor in Redfish, by their one group. The

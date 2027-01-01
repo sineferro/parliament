@@ -28,7 +28,7 @@ import (
 
 // siteFlags gives a command the options that running a site takes. What it returns completes cfg by them for a site file.
 func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
-	var prefix, address, networks string
+	var prefix, address, simulators string
 	fl := cmd.Flags()
 	const toStart = " (required, unless every enclosure is attached)"
 	fl.StringVar(&cfg.Fleet.Tyto, "tyto", "", "the tyto program"+toStart)
@@ -51,7 +51,7 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 	fl.StringVar(&cfg.From, "from", "", "the file of a snapshot of the site, for it to begin as that")
 	fl.StringVar(&cfg.AttachTokens, "attach-tokens", "",
 		"a file, mode 0600: the operator token of all attached nodes, or a YAML map of enclosures to tokens and logins")
-	fl.StringVar(&networks, "networks", "",
+	fl.StringVar(&simulators, "simulators", "",
 		"a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)")
 	fl.StringVar(&cfg.Listen, "listen", "127.0.0.1:0",
 		"the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path")
@@ -115,12 +115,12 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 			}
 			cfg.Fleet.Dir = filepath.Join(cache, "parliament", cfg.Fleet.Name)
 		}
-		if networks != "" {
-			if cfg.Networks, err = readNetworks(networks, file, cfg.Fleet.Site, cfg.InsecureFiles); err != nil {
+		if simulators != "" {
+			if cfg.Networks, err = readSimulators(simulators, file, cfg.Fleet.Site, cfg.InsecureFiles); err != nil {
 				return err
 			}
 			if err := cfg.Networks.Programs(); err != nil {
-				return exitcode.Usage.Of(yamlfile.At(networks, err))
+				return exitcode.Usage.Of(yamlfile.At(simulators, err))
 			}
 			cfg.Version = program.Version()
 		}
@@ -142,8 +142,8 @@ func insecureFiles(cmd *cobra.Command, to *bool) {
 		"take files of tokens, keys and accounts that others than their owner can read")
 }
 
-// readNetworks reads the file of a site's networks, and its errors have their exit codes.
-func readNetworks(path, siteFile string, s *site.Site, insecure bool) (*fabrics.Config, error) {
+// readSimulators reads the file of what simulates a site's networks, and its errors have their exit codes.
+func readSimulators(path, siteFile string, s *site.Site, insecure bool) (*fabrics.Config, error) {
 	c, err := fabrics.ReadConfig(path, siteFile, s, insecure)
 	if errors.Is(err, fabrics.ErrOpen) {
 		return nil, exitcode.Refused.Of(fmt.Errorf("%w, or give --insecure-files", err))

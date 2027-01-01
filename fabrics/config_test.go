@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	head     = "apiVersion: parliament/v0\nkind: Networks\n"
+	head     = "apiVersion: parliament/v0\nkind: Simulators\n"
 	ibConfig = `networks: {ib: {infiniband: {manager: host-1/hca0, ibsim: bin/ibsim, umad2sim: libumad2sim.so, opensm: opensm,
   ufm: {tokenFile: token}}}}`
 )

@@ -22,7 +22,7 @@ its line here. Times are of the real clock, whatever the scale of the site, but 
 | The scale of a site | 0, or 0.001 to 60 | `site.MinScale`, `site.MaxScale` | |
 | The level of a switch, the rails, the planes and the number of a port in a network | 16, 64, 8 and 254 | `site.maxLevel`, `site.maxRails`, `site.MaxPlanes`, `site.maxNumber` | |
 | A scenario | 1 MiB, 1000 steps, ranges of 4096 | `scenario.MaxBytes`, `scenario.MaxSteps`, `scenario.MaxRange` | |
-| A file of networks | 1 MiB | `fabrics.maxFile` | |
+| A file of simulators | 1 MiB | `fabrics.maxFile` | |
 | A plant of the roost | 64 KiB | that of roost's `format/plantfile` | |
 | A lab file | 1 MiB | `lab.maxBytes` | |
 | The machines of a lab, the ports of each and its slots | 999, 10 and 8 | `lab.maxMachines`, `lab.maxPorts`, `lab.maxSlots` | |

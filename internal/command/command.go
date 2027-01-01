@@ -52,7 +52,7 @@ func rootCommand() *cobra.Command {
 			program.Exit{Code: serve.NotUp, Text: notUp},
 			program.Exit{Code: interrupted, Text: "a signal ended the run"})...),
 		program.Exits(checkCommand(), file,
-			program.Exit{Code: exitcode.Refused, Text: "refused: --networks names a token or a key that is open to others"}),
+			program.Exit{Code: exitcode.Refused, Text: "refused: --simulators names a token or a key that is open to others"}),
 		program.Exits(makeCommand(), program.Exit{Code: exitcode.Usage,
 			Text: "usage error: a bad flag or file, --roost is no roost, or no such site"},
 			program.Exit{Code: exitcode.Refused, Text: "refused: --roost has a site of the name"}),

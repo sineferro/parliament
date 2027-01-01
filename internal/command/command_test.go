@@ -33,7 +33,7 @@ func TestRun(t *testing.T) {
 	os.WriteFile(open, []byte("a-token-that-all-can-read\n"), 0o644)
 	os.WriteFile(closed, nil, 0o600)
 	exposed := filepath.Join(dir, "exposed.yaml")
-	os.WriteFile(exposed, []byte("apiVersion: parliament/v0\nkind: Networks\nnetworks: {ib: {infiniband: {"+
+	os.WriteFile(exposed, []byte("apiVersion: parliament/v0\nkind: Simulators\nnetworks: {ib: {infiniband: {"+
 		"ibsim: ibsim, opensm: opensm, umad2sim: libumad2sim.so, "+
 		"ufm: {listen: \"127.0.0.1:0\", tokenFile: "+open+"}}}}\n"), 0o600)
 	other := filepath.Join(dir, "tyto")
@@ -48,7 +48,7 @@ func TestRun(t *testing.T) {
 	os.Mkdir(damaged, 0o700)
 	os.WriteFile(filepath.Join(damaged, "kept"), nil, 0o600)
 	unprogrammed := filepath.Join(dir, "unprogrammed.yaml")
-	os.WriteFile(unprogrammed, []byte("apiVersion: parliament/v0\nkind: Networks\nnetworks: {ib: {infiniband: {"+
+	os.WriteFile(unprogrammed, []byte("apiVersion: parliament/v0\nkind: Simulators\nnetworks: {ib: {infiniband: {"+
 		"ibsim: /nowhere/ibsim, opensm: /nowhere/opensm, umad2sim: /nowhere/libumad2sim.so}}}\n"), 0o600)
 	later := filepath.Join(dir, "later")
 	os.CopyFS(later, os.DirFS("examples/rack/roost"))
@@ -107,21 +107,21 @@ func TestRun(t *testing.T) {
 			broken + ` has the wrong kind: line 2: /kind: "Sight", expected Site`},
 		{"a broken scenario", []string{"run", rack, broken, "--roost", roost, "--tyto", "t", "--accounts", closed}, 2, "",
 			broken + ` has the wrong kind: line 2: /kind: "Sight", expected Scenario`},
-		{"broken networks", []string{"serve", rack, "--networks", broken, "--roost", roost, "--tyto", "t",
-			"--accounts", closed}, 2, "", broken + ` has the wrong kind: line 2: /kind: "Sight", expected Networks`},
-		{"networks of the site", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--networks",
-			"examples/rack/networks.yaml"}, 0, "12 enclosures, 28 links\n", ""},
-		{"networks of another site", []string{"check", rack, "--roost", roost, "--networks",
-			"examples/rack/networks.yaml"}, 2, "",
+		{"broken networks", []string{"serve", rack, "--simulators", broken, "--roost", roost, "--tyto", "t",
+			"--accounts", closed}, 2, "", broken + ` has the wrong kind: line 2: /kind: "Sight", expected Simulators`},
+		{"networks of the site", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--simulators",
+			"examples/rack/simulators.yaml"}, 0, "12 enclosures, 28 links\n", ""},
+		{"networks of another site", []string{"check", rack, "--roost", roost, "--simulators",
+			"examples/rack/simulators.yaml"}, 2, "",
 			"networks.nvl: " + rack + " has no such network"},
-		{"networks with an open token", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--networks", exposed},
+		{"networks with an open token", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--simulators", exposed},
 			exitcode.Refused, "", "chmod 600, or give --insecure-files"},
 		{"networks with an open token that is taken", []string{"check", "examples/rack/rack.yaml", "--roost", roost,
-			"--networks", exposed, "--insecure-files"}, 0, "12 enclosures, 28 links\n", ""},
+			"--simulators", exposed, "--insecure-files"}, 0, "12 enclosures, 28 links\n", ""},
 		{"open accounts", append(serves(), "--accounts", open), exitcode.Refused, "", "--insecure-files"},
 		{"open accounts that are taken", append(serves(), "--accounts", open, "--insecure-files"), serve.NotUp, "",
 			"did not start"},
-		{"networks without their programs", serves("--networks", unprogrammed), 2, "",
+		{"networks without their programs", serves("--simulators", unprogrammed), 2, "",
 			unprogrammed + ": networks.ib.infiniband.ibsim: /nowhere/ibsim is not there"},
 		{"a broken lab", []string{"lab", "compose", broken, "--out", dir}, 2, "",
 			broken + ` has the wrong kind: line 2: /kind: "Sight", expected Lab`},

@@ -35,7 +35,7 @@ type fitter struct {
 	file, name, where string
 }
 
-// wrong is where in the file of networks, and what the site has.
+// wrong is where in the file of simulators, and what the site has.
 func (f *fitter) wrong(key, format string, args ...any) error {
 	return fmt.Errorf("%s%s: %s%s", f.where, key, f.file, fmt.Sprintf(format, args...))
 }

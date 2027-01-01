@@ -25,16 +25,16 @@ import (
 
 const (
 	apiVersion = "parliament/v0"
-	fileKind   = "Networks"
+	fileKind   = "Simulators"
 
 	maxFile        = 1 << 20
 	defaultRestart = 5 * time.Second
 )
 
-// ErrConfig is a file of networks that is not as one is written. The error says where, too.
-var ErrConfig = errors.New("not as a file of networks is written")
+// ErrConfig is a file of simulators that is not as one is written. The error says where, too.
+var ErrConfig = errors.New("not as a file of simulators is written")
 
-// errNamed is of a file of networks that is as one is written, where one that it names is not.
+// errNamed is of a file of simulators that is as one is written, where one that it names is not.
 var errNamed = errors.New("the file that it names cannot be used")
 
 // ErrOpen is the file of a secret that others than its owner can read or write.
@@ -117,7 +117,7 @@ func ReadConfig(path, siteFile string, s *site.Site, insecure bool) (*Config, er
 	return c, nil
 }
 
-// CheckForLab holds the text of a file of networks to a site for a lab to run them. The files that it names are those of the
+// CheckForLab holds the text of a file of simulators to a site for a lab to run them. The files that it names are those of the
 // lab's container, so their paths have to be whole, and what they hold is seen there.
 func CheckForLab(text []byte, siteFile string, s *site.Site) error {
 	// The lab puts the address of its container there, which is not of loopback.

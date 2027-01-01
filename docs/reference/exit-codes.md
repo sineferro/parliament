@@ -13,7 +13,7 @@ safety rule, 5 an internal error. 130 is a command that a signal ended. Codes fr
 | ---- | ------- |
 | 0 | done |
 | 2 | usage error: a bad flag, or a file that is not there or is broken |
-| 4 | refused: --networks names a token or a key that is open to others |
+| 4 | refused: --simulators names a token or a key that is open to others |
 | 5 | internal error |
 
 ## `parliament completion`

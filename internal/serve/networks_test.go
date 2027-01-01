@@ -31,7 +31,7 @@ func inside(t *testing.T, technology, networks string, joins site.Joins) Config 
 	e.Kind = "other"
 	s.Enclosures["n-1"] = e
 	file := filepath.Join(filepath.Dir(cfg.Fleet.Dir), "networks.yaml")
-	text := "apiVersion: parliament/v0\nkind: Networks\nnetworks: {net: " + networks + "}\n"
+	text := "apiVersion: parliament/v0\nkind: Simulators\nnetworks: {net: " + networks + "}\n"
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -110,7 +110,7 @@ links:
 
 func parsed(t *testing.T, config, dir string) *Config {
 	t.Helper()
-	text := "apiVersion: parliament/v0\nkind: Networks\n" + strings.ReplaceAll(config, "DIR", dir)
+	text := "apiVersion: parliament/v0\nkind: Simulators\n" + strings.ReplaceAll(config, "DIR", dir)
 	c, err := parse(strings.NewReader(text), dir)
 	if err != nil {
 		t.Fatal(err)

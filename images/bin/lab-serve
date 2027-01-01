@@ -80,7 +80,7 @@ rm -f /data/run/inventory
 
 if [ -e /etc/lab/networks.yaml ]; then
   sed "s/ADDRESS:/$address:/g" /etc/lab/networks.yaml > /tmp/networks.yaml
-  set -- "$@" --networks /tmp/networks.yaml
+  set -- "$@" --simulators /tmp/networks.yaml
 fi
 exec parliament serve /etc/lab/site.yaml --name "$NAME" --dir /data/run --tyto /usr/local/bin/tyto --roost /opt/roost \
   --accounts /tmp/accounts --token-file /tmp/token --address "$address" --port 10001 \

@@ -47,7 +47,7 @@ key. For what it hands on from a node it asks that node by a token that may only
 secrets. Parliament never does so by the token that may do everything. The users and addresses of the BMCs are told. There are
 two levels and no users: whoever needs more puts a proxy before the API.
 
-**The networks inside** listen too, where the file of `--networks` says so. UFM's API has a token of its own. NMX-C has no login
+**The networks inside** listen too, where the file of `--simulators` says so. UFM's API has a token of its own. NMX-C has no login
 unless it is given a `clientCA`, and with a certificate it may be at any address. InfiniBand's `data` and Ethernet's
 `remoteListen` are UDP ports that take frames from whoever sends them. So keep the three on a network that you trust.
 [flightpath](https://github.com/sineferro/flightpath/blob/main/docs/security.md) says what each checks.

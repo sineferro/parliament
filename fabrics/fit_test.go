@@ -81,7 +81,7 @@ func fitted(t *testing.T, networks string) (*Config, error) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "networks.yaml")
-	os.WriteFile(path, []byte("apiVersion: parliament/v0\nkind: Networks\nnetworks:\n"+networks), 0o600)
+	os.WriteFile(path, []byte("apiVersion: parliament/v0\nkind: Simulators\nnetworks:\n"+networks), 0o600)
 	return ReadConfig(path, "planned.yaml", s, false)
 }
 
