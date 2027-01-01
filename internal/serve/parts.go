@@ -60,7 +60,8 @@ func (s *running) records() []fleet.Record {
 		func(a, b fleet.Record) int { return strings.Compare(a.Name, b.Name) })
 }
 
-// met waits until the site above told a part the time, or until each part of a site was heard.
+// met waits until the site above told a part the time, or until each part of a site was heard. Without one that does not come
+// the site goes on, as without what runs its networks and its plant.
 func (s *running) met(ctx context.Context) {
 	if s.part != nil {
 		s.cfg.Log.Info("the part waits for its site")
@@ -68,6 +69,9 @@ func (s *running) met(ctx context.Context) {
 	}
 	if s.parts != nil {
 		s.cfg.Log.Info("the site waits for its parts", "parts", s.cfg.Parts.Names())
-		_ = s.parts.Settled(ctx)
+		for _, name := range s.parts.Settled(ctx) {
+			s.cfg.Log.Warn("a part of the site does not come, and the site goes on without it", "part", name)
+			s.keeper.Miss(name)
+		}
 	}
 }

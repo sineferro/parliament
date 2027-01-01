@@ -3,6 +3,7 @@
 package reconcile
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -58,6 +59,7 @@ type part struct {
 	restore    uint64      // the number of the last that it was asked for
 	deaf       bool        // to what it says of its machines from before that, which the site is no more
 	heard      time.Time   // when that came, in site time
+	err        error       // of its Why
 	doubts     []doubt     // that were told of its nodes and not accepted, in their order
 	accepted   uint64      // the number there of the last that was
 }
@@ -105,7 +107,7 @@ func (k *Keeper) Cut(parts *site.Parts, to Parts) {
 	k.above = &above{to: to, parts: map[string]*part{}, all: map[string]*remote{}}
 	for _, name := range parts.Names() {
 		s := parts.Site(name)
-		p := &part{Part: Part{State: Joining}, name: name, of: facts.PartOf(s), cut: s.Digest()}
+		p := &part{Part: Part{State: Joining}, name: name, of: facts.PartOf(s), cut: s.Digest(), err: nodeapi.ErrNoAnswer}
 		for enclosure := range s.Enclosures {
 			p.enclosures = append(p.enclosures, enclosure)
 			k.above.all[enclosure] = &remote{Machine: Machine{Is: Enclosure{State: Absent}}, in: p}
@@ -423,7 +425,8 @@ func (k *Keeper) hearLearnt(l Learnt) {
 	}
 }
 
-// Lose says that nothing is heard of a part any more, and why. What was known of it stands, as its machines go on.
+// Lose says that nothing is heard of a part any more, and why. What was known of it stands, as its machines go on. One that was
+// not heard yet is waited for, until Miss.
 func (k *Keeper) Lose(name, why string, err error) {
 	now := k.timing.Now()
 	k.mu.Lock()
@@ -432,15 +435,30 @@ func (k *Keeper) Lose(name, why string, err error) {
 	if p.said, p.due = nil, nil; p.State == Unknown && p.Why == why {
 		return
 	}
-	if p.State != Unknown {
+	if p.Since.IsZero() {
 		p.Since = now
 	}
-	if p.State == Joining { // one that is yet to start, or that nobody started
-		p.Why = why
-		return
+	p.Why, p.err = why, err
+	if p.State != Joining {
+		k.lost(p, now)
 	}
-	p.State, p.Why = Unknown, why
+}
+
+// Miss has the site go on without a part that was not heard yet.
+func (k *Keeper) Miss(name string) {
+	now := k.timing.Now()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if p := k.above.parts[name]; p.State == Joining {
+		p.Why = cmp.Or(p.Why, NoAnswer)
+		k.lost(p, now)
+	}
+}
+
+// lost requires k.mu.
+func (k *Keeper) lost(p *part, now time.Time) {
+	p.State = Unknown
 	k.unsent = true // those at the other ends of its links wait for it no longer
 	poke(k.stir)
-	k.log.Append(events.Event{At: now, Kind: events.PartUnknown, Key: name, Value: why, Error: err.Error()})
+	k.log.Append(events.Event{At: now, Kind: events.PartUnknown, Key: p.name, Value: p.Why, Error: p.err.Error()})
 }

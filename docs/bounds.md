@@ -190,6 +190,7 @@ These are of [a site in parts](guides/parts.md) alone, in real time. A site that
 | How far the time of a part may be off the site's as it is back | 25 ms | `timing.apart` | `missed` for each of its machines |
 | What a part keeps of what it read that the site has not heard, and how much of that, and of the events, is in one answer | 20000, and 5000 | `reconcile.keptLearnt`, `reconcile.mostSaid` | It says how everything is now, without the events |
 | A change of the scale, or an act of a node, in a part | 30 s, and no longer than until it is `unknown` | `parts.longest` | It counts as no answer |
+| How long a site that begins waits for a part of which nothing is heard | 30 s | `beside.Arriving` | It goes on without it. `--from` a snapshot it ends, as `not-joined` |
 | A snapshot in a part, from when it was asked | 5 s more than what the nodes are told ahead | `reconcile.saving` | `no-snapshot`, with `no-answer` for its enclosures |
 | How long all parts have to hold for a restore, and to become the snapshot | What is left of 10 s in all | `snapshot.waiting` | The site is not restored, or half restored |
 

@@ -127,16 +127,40 @@ func (p *Parts) Run(ctx context.Context, keeper *reconcile.Keeper) {
 	wg.Wait()
 }
 
-// Settled waits until each part was heard, and its nodes are up as far as they come up.
-func (p *Parts) Settled(ctx context.Context) error {
-	for _, s := range p.all {
+// Settled waits until each part was heard, and its nodes are up as far as they come up. It gives the names of those that it
+// waits for no more, as nothing is heard of them after beside.Arriving.
+func (p *Parts) Settled(ctx context.Context) (away []string) {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for name, s := range p.all {
+		wg.Go(func() {
+			if !s.settles(ctx, p.base) {
+				mu.Lock()
+				defer mu.Unlock()
+				away = append(away, name)
+			}
+		})
+	}
+	wg.Wait()
+	slices.Sort(away)
+	return away
+}
+
+func (s *session) settles(ctx context.Context, base clock.Clock) bool {
+	for {
+		t := base.NewTimer(beside.Arriving)
 		select {
+		case <-t.C():
+			if !s.isMet() { // else its nodes are still on their way
+				return false
+			}
+			continue
 		case <-s.settled:
 		case <-ctx.Done():
-			return ctx.Err()
 		}
+		t.Stop()
+		return true
 	}
-	return nil
 }
 
 // Say is that of reconcile.Parts.

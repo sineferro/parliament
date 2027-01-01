@@ -62,8 +62,10 @@ parliament serve site.yaml --simulators simulators.yaml
 ```
 
 The order does not matter. A part waits for its site before it starts the time, and the site is ready once each part has been
-heard and its nodes are up. An [updraft](updraft-beside.md) and a [flightpath](flightpath-beside.md) are beside the site, one of
-each, and no part speaks to them.
+heard and its nodes are up. If nothing is heard of a part for 30 s, the site goes on without it, and has it as
+[lost](#when-a-part-is-lost) until it comes. With `--from` a snapshot it ends with 10 instead, as `not-joined`. An
+[updraft](updraft-beside.md) and a [flightpath](flightpath-beside.md) are beside the site, one of each, and no part speaks to
+them.
 
 ## What is where
 

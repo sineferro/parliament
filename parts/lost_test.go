@@ -5,6 +5,7 @@ package parts
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,42 @@ func TestWhatPartsRefuse(t *testing.T) {
 		}
 		if last := w.log.Last(); last != seq {
 			t.Errorf("there were %d events", last-seq)
+		}
+	})
+}
+
+// A part that does not come is waited for as long as what runs the networks and the plant. Then the site goes on without it, and
+// has it as any that is lost. One whose nodes are slow is there.
+func TestAPartThatNeverComes(t *testing.T) {
+	runWithout(t, two, "r1", func(w *world) {
+		from := time.Now()
+		if is := w.keeper.State().Parts["r1"]; is.State != reconcile.Joining {
+			t.Errorf("at first it is %+v", is)
+		}
+		if away := w.parts.Settled(w.Context()); !slices.Equal(away, []string{"r1"}) || time.Since(from) != beside.Arriving {
+			t.Errorf("after %v there are away %q", time.Since(from), away)
+		}
+		w.keeper.Miss("r1")
+		w.keeper.Miss("r2") // which is there
+		is := w.keeper.State()
+		if part := is.Parts["r1"]; part.State != reconcile.Unknown || part.Why != beside.NoAnswer ||
+			w.timing.Now().Sub(part.Since) < beside.Arriving || is.Enclosures["a-1"].State != reconcile.Unknown {
+			t.Errorf("then it is %+v, and a-1 %+v", part, is.Enclosures["a-1"])
+		}
+		if why, _ := w.log.Doubts(); !slices.Equal(why, []string{"part-unknown"}) {
+			t.Errorf("the run is in doubt as %q", why)
+		}
+		w.act(feed("whip-1", false))
+		w.beginPart("r1")
+		w.rest(5 * time.Second)
+		if got := w.power("shelf-1"); got != "ac-off" || w.keeper.State().Parts["r1"].State != reconcile.Joined {
+			t.Errorf("once it came its shelf is %s", got)
+		}
+		if got := w.partEvents(0); !slices.Equal(got, []string{"part-unknown r1 no-answer", "part-back r1"}) {
+			t.Errorf("it was told that %q", got)
+		}
+		if away := w.parts.Settled(w.Context()); away != nil {
+			t.Errorf("there are away %q", away)
 		}
 	})
 }

@@ -5,16 +5,20 @@ package serve
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/internal/beside"
+	"github.com/sineferro/parliament/snapshot"
 )
 
 // inParts runs each of some parts of a site by a program of its own, and gives the config of the one above them.
@@ -78,6 +82,24 @@ func TestASiteShowsItsParts(t *testing.T) {
 	}
 }
 
+// Nodes have their identities from the name of the site, so a part that was given another does not join.
+func TestAPartOfAnotherName(t *testing.T) {
+	t.Parallel()
+	cfg := inParts(t, drivenSite(t), map[string][]string{"r1": nil})
+	cfg.Fleet.Name, cfg.Fleet.Clock = "another", soon{cfg.Fleet.Clock}
+	d := drive(t, cfg)
+	defer d.stop()
+	var is struct {
+		Parts map[string]struct{ State, Why string }
+	}
+	for d.call("GET", "status", "", &is); is.Parts["r1"].Why == beside.NoAnswer; d.call("GET", "status", "", &is) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := is.Parts["r1"]; got.State == "joined" || got.Why != beside.OtherFiles {
+		t.Errorf("the part is %+v", got)
+	}
+}
+
 // A snapshot does not say how its site was cut. One of a whole site is a site in parts again.
 func TestASnapshotOfAWholeSiteInParts(t *testing.T) {
 	t.Parallel()
@@ -94,5 +116,52 @@ func TestASnapshotOfAWholeSiteInParts(t *testing.T) {
 	d.act("restore", file)
 	if is := d.status(); !is.Facts.Paths["cable"].Out || len(is.Enclosures) != 2 {
 		t.Errorf("it is %+v", is)
+	}
+}
+
+// soon has what waits for somebody to arrive give up at once.
+type soon struct{ clock.Clock }
+
+func (c soon) NewTimer(d time.Duration) clock.Timer {
+	if d == beside.Arriving {
+		d = time.Millisecond
+	}
+	return c.Clock.NewTimer(d)
+}
+
+// A site without one of its parts is ready all the same, and says so. One that is to begin as a snapshot needs all, and ends.
+func TestASiteWithoutAPart(t *testing.T) {
+	t.Parallel()
+	cfg := drivenSite(t)
+	file := filepath.Join(filepath.Dir(cfg.Fleet.Dir), "snap")
+	d := drive(t, cfg)
+	if code := d.call("POST", "snapshot", `{"file": "`+file+`"}`, nil); code != http.StatusOK {
+		t.Fatalf("a snapshot answered %d", code)
+	}
+	d.stop()
+	cut, err := cfg.Fleet.Site.Cut(map[string][]string{"r1": nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := isolate.SocketDir(t)
+	cfg.Whole, cfg.Fleet.Site, cfg.Fleet.Clock = cfg.Fleet.Site, cut.Site(""), soon{cfg.Fleet.Clock}
+	cfg.Parts = &fabrics.Parts{Parts: cut, At: map[string]beside.Place{"r1": {Settings: beside.Settings{
+		Address: "unix:" + filepath.Join(dir, "s"), TokenFile: cfg.Fleet.Accounts}}}}
+	cfg.Fresh = true
+	d = drive(t, cfg)
+	var is struct {
+		Why   []string
+		Parts map[string]struct{ State, Why string }
+	}
+	if d.call("GET", "status", "", &is); is.Parts["r1"].State != "unknown" || !slices.Contains(is.Why, "part-unknown") {
+		t.Errorf("without it the site is %+v", is)
+	}
+	d.act("facts/feed", `{"feed": "whip", "on": false}`)
+	d.stop()
+	cfg.From = file
+	no := new(snapshot.Error)
+	if err := Run(d.T.Context(), cfg, func(Ready) { t.Error("it is ready") }); !errors.As(err, &no) ||
+		no.Reason != snapshot.NotJoined || no.Enclosures["n-1"] != "unknown" {
+		t.Errorf("as a snapshot it ended with %v", err)
 	}
 }

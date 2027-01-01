@@ -358,6 +358,12 @@ func (w *world) rest(d time.Duration) {
 // run gives test a site at rest, which is cut by parts.
 func run(t *testing.T, parts map[string][]string, test func(*world)) {
 	t.Helper()
+	runWithout(t, parts, "", test)
+}
+
+// runWithout is run with a part that did not begin.
+func runWithout(t *testing.T, parts map[string][]string, late string, test func(*world)) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		s := three()
 		cut, err := s.Cut(parts)
@@ -373,7 +379,9 @@ func run(t *testing.T, parts map[string][]string, test func(*world)) {
 		}
 		w.beginSite()
 		for name := range parts {
-			w.beginPart(name)
+			if name != late {
+				w.beginPart(name)
+			}
 		}
 		w.rest(5 * time.Second)
 		test(w)
