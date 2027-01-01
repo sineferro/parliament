@@ -42,8 +42,14 @@ func (k *Keeper) check(a facts.Act) error {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if err := k.model.Check(a); err != nil || a.Enclosure == nil || !a.Enclosure.Out {
+	if err := k.model.Check(a); err != nil {
 		return err
+	}
+	if l := a.Link; l != nil && l.To != nil && k.networks != nil && !k.networks.Reaches(l.Link, *l.To) {
+		return ErrPort
+	}
+	if a.Enclosure == nil || !a.Enclosure.Out {
+		return nil
 	}
 	for name := range k.site.Enclosures {
 		for in := name; in != ""; in = k.site.Enclosures[in].In {

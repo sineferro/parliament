@@ -52,6 +52,10 @@ unless it is given a `clientCA`, and with a certificate it may be at any address
 `remoteListen` are UDP ports that take frames from whoever sends them. So keep the three on a network that you trust.
 [flightpath](https://github.com/sineferro/flightpath/blob/main/docs/security.md) says what each checks.
 
+**A flightpath beside the site** is told the logins of the BMCs on NVLink, and its token lets whoever has it change its
+networks. So parliament speaks to it over `https`, a Unix socket, or loopback, and refuses any other address. The token goes to
+no other, and is in no log.
+
 **Files with secrets.** The run directory is refused if its group or others may enter it, and one program at a time holds it. In
 it the token, the inventory with the logins, the logs and `kept` are for their owner alone. So is a snapshot, wherever it is
 written. A file of tokens, a key and the file of `--accounts` are refused if others can read them. The group may, if the file is

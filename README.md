@@ -43,7 +43,8 @@ Read [the concepts](docs/concepts.md) first. Then pick what you want to do:
    rack](docs/guides/your-own-rack.md).
 3. **Drive a site** by its operator API: [running a site](docs/guides/operator.md). The nodes may [run
    already](docs/guides/operator.md#nodes-that-run-already), as whole racks in pods of their own, and then parliament needs no
-   tyto itself.
+   tyto itself. Its networks run in the same process, or in [a flightpath beside
+   it](docs/guides/flightpath-beside.md).
 4. **Test a flow** over a site, as steps and what must hold after each: [scenarios](docs/guides/scenarios.md).
 5. **Judge a network**: [what the network of a site is worth](docs/guides/fabric-report.md), as radix, blocking factor, worst-case
    throughput, whether it is rail-optimized, and what is cabled wrong. For [a fabric that runs](docs/guides/routes-report.md),

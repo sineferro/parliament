@@ -144,6 +144,15 @@ width, loss and delay, count as some 6 MB. The size of an answer is for one that
 | What | Limit | Constant | Past it |
 |---|---|---|---|
 | An act on a network, with the wait for those on the same network before it | 10 s from its instant on | `reconcile.faultLimit` | `no-answer`. It may have been done |
+| A question to what runs the networks, or a line of time | 5 s | `fabrics.answering` | Nothing is known of the networks, until it answers again |
+| The facts, as networks follow them one by one | 1 min | `fabrics.settling` | The same. A hang is found by the lines, every 3 s |
+| The start of a network | 1 min | `fabrics.starting` | It is asked for again |
+| The pause after a start that was refused | 1 s | `fabrics.pausing` | It is asked for again |
+| What the networks give for a snapshot, as the site's acts wait for it | 5 s | `reconcile.saving` | The snapshot is given up, as `network-unknown`, and the site goes on |
+| The networks' part of a restore | 30 s | `fabrics.restoring` | `half-restored` |
+| The pause before a flightpath that was lost is asked again | 1 s | `beside.again` | |
+| The file of its CA | 1 MiB | `beside.maxCA` | Refused |
+| The events of the networks in the process that were not looked at yet | 10000 | `fabrics.keptEvents` | The oldest go, and what is another than before is told |
 | The end of a network | 30 s | `fabrics.closing` | It cannot be started again yet |
 | The faults of a snapshot, for a network that is up | 1 min | `fabrics.giveUp` | A `network-refused` event that says why |
 | A round of these faults, and the wait of a restore for them | 5 s | `fabrics.refailIn` | The next round, and the site goes on |

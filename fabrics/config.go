@@ -20,6 +20,7 @@ import (
 	"github.com/sineferro/flightpath/network/nvlink"
 	"github.com/sineferro/libhootl/files/yamlfile"
 
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -40,26 +41,38 @@ var errNamed = errors.New("the file that it names cannot be used")
 // ErrOpen is the file of a secret that others than its owner can read or write.
 var ErrOpen = network.ErrExposed
 
-// Config is the networks that are to run inside, by name.
+// Config is the networks that are to run, by name, and where.
 type Config struct {
 	restart  time.Duration
-	networks map[string]configured
+	networks map[string]configured // with a flightpath beside the site all that it may have, by their kinds alone
+
+	beside   *beside.Settings // of that flightpath, nil for networks in this process
+	dir      string           // that its files are of
+	insecure bool
 }
 
-// configured has one of the three, and the ports are as the site has them.
+// configured has one of the three where the network runs in this process, and the ports are as the site has them.
 type configured struct {
+	kind string
+
 	ethernet   *ether.Config
 	infiniband *ib.Config
 	nvlink     *nvlink.Config
 
-	has func(fabric.End) bool // whether a port is of the site's network of the name
+	has     func(fabric.End) bool       // whether a port is of the site's network of the name
+	adapter func(fabric.End) bool       // and is no switch's
+	stands  func(enclosure string) bool // whether an enclosure has a port of it, with a cable or without
 }
+
+// joins says whether both ends of a cable are in the network.
+func (c configured) joins(a, b fabric.End) bool { return c.has(a) && c.has(b) }
 
 type file struct {
 	APIVersion string              `yaml:"apiVersion"`
 	Kind       string              `yaml:"kind"`
 	Restart    *time.Duration      `yaml:"restart"`
 	Networks   map[string]fileKeys `yaml:"networks"`
+	Flightpath *beside.Settings    `yaml:"flightpath"`
 }
 
 // fileKeys has what flightpath takes of each kind, by flightpath's names, so that a setting has one meaning, one default and one
@@ -134,8 +147,14 @@ func read(r io.Reader, b *reader) (*Config, error) {
 	if err := yamlfile.Read(r, maxFile, yamlfile.Head{Version: apiVersion, Kind: fileKind}, ErrConfig, &f); err != nil {
 		return nil, err
 	}
-	c := &Config{restart: defaultRestart, networks: map[string]configured{}}
-	if len(f.Networks) == 0 {
+	c := &Config{restart: defaultRestart, networks: map[string]configured{}, beside: f.Flightpath,
+		dir: b.dir, insecure: b.insecure}
+	switch {
+	case f.Flightpath != nil && f.Networks != nil:
+		b.broken("networks", "the flightpath beside the site has files of its own for them")
+	case f.Flightpath != nil:
+		b.readBeside(*f.Flightpath)
+	case len(f.Networks) == 0:
 		b.broken("networks", "there are none")
 	}
 	if f.Restart != nil {
@@ -156,19 +175,42 @@ func read(r io.Reader, b *reader) (*Config, error) {
 	return c, nil
 }
 
+// readBeside reads the files too, so that what is wrong with them is told before the site runs.
+func (r *reader) readBeside(s beside.Settings) {
+	err := s.Check()
+	if err == nil && r.elsewhere {
+		r.whole("flightpath.tokenFile", s.TokenFile)
+		r.whole("flightpath.ca", s.CA)
+		return
+	}
+	rule := ErrConfig
+	if err == nil {
+		rule = errNamed
+		_, err = s.Read(r.dir, r.insecure)
+	}
+	where := "flightpath"
+	if of, is := errors.AsType[*beside.SettingError](err); is {
+		where, err = where+"."+of.Key, of.Err
+	}
+	r.failed(where, rule, err)
+}
+
 func (r *reader) network(where string, f fileKeys) (c configured) {
 	kinds := 0
 	if f.Ethernet != nil {
 		kinds++
 		of, err := f.Ethernet.Config(r.dir)
 		r.failed(where+".ethernet", ErrConfig, err)
+		if f.Ethernet.Spine != "" {
+			r.broken(where+".ethernet.spine", "a network that is split runs in flightpaths beside the site")
+		}
 		if r.elsewhere {
 			for _, text := range f.Ethernet.Sockets {
 				_, path, _ := strings.Cut(text, "=")
 				r.whole(where+".ethernet.sockets", path)
 			}
 		}
-		c.ethernet = &of
+		c.kind, c.ethernet = Ethernet, &of
 	}
 	if f.Infiniband != nil {
 		kinds++
@@ -181,7 +223,7 @@ func (r *reader) network(where string, f fileKeys) (c configured) {
 		}
 		of, err := f.Infiniband.Config(r.dir)
 		r.failed(where+".infiniband", errNamed, err)
-		c.infiniband = &of
+		c.kind, c.infiniband = Infiniband, &of
 	}
 	if f.NVLink != nil {
 		kinds++
@@ -192,7 +234,7 @@ func (r *reader) network(where string, f fileKeys) (c configured) {
 		f.NVLink.NMXC.InsecureFiles = r.insecure
 		of, err := f.NVLink.Config(r.dir)
 		r.failed(where+".nvlink", errNamed, err)
-		c.nvlink = &of
+		c.kind, c.nvlink = NVLink, &of
 	}
 	if kinds != 1 {
 		r.broken(where, "%d of ethernet, infiniband and nvlink, not 1", kinds)

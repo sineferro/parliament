@@ -65,6 +65,7 @@ const (
 	NetworkTrouble = "network-trouble"
 	NetworkFault   = "network-fault"
 	NetworkRefused = "network-refused"
+	NetworkUnknown = "network-unknown"
 
 	Plant       = "plant"
 	PlantAct    = "plant-act"
@@ -107,6 +108,9 @@ var Kinds = map[string]string{
 		"network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.",
 	NetworkRefused: "A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that " +
 		"of `network-fault`, and the value why.",
+	NetworkUnknown: "Nothing is heard of the networks, as the flightpath beside the site is gone or does not go by it. The " +
+		"value is why, in the words of `reason` in the status, or `half-restored` where they did not become those of a " +
+		"snapshot, and `error` has it for people.",
 	Plant: "Something happened in the site's plant, as updraft works it out. The key says what, as `breaker/opened`, and the " +
 		"value what it is of.",
 	PlantAct: "Somebody did something to the plant. The key is what, as `airHandler/off`, and the value what it was done to " +

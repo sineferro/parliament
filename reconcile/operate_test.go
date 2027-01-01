@@ -3,6 +3,7 @@
 package reconcile
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -309,7 +310,7 @@ func TestOperateWaits(t *testing.T) {
 // saves is what a snapshot has of the keeper.
 func (r *rig) saves() Saved {
 	r.Helper()
-	shot, err := r.k.Snapshot(r.Context(), take, 0, func() {})
+	shot, err := r.k.Snapshot(r.Context(), take, 0, func(context.Context) {})
 	if err != nil {
 		r.Fatal(err)
 	}
@@ -521,7 +522,7 @@ func TestABMCThatIsOut(t *testing.T) {
 				!slices.Contains(told, "operator a machine-remove=") {
 				r.Errorf("told %q", told)
 			}
-			shot, err := r.k.Snapshot(r.Context(), take, 0, func() {})
+			shot, err := r.k.Snapshot(r.Context(), take, 0, func(context.Context) {})
 			if err != nil {
 				r.Fatal(err)
 			}

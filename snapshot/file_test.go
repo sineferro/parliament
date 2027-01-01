@@ -428,3 +428,33 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// A part of another step is of another instant. A file from before there were steps has the networks as they were written then.
+func TestThePartOfTheNetworks(t *testing.T) {
+	snap := sample()
+	snap.Step, snap.Fabric = 4, &Part{Step: 4, State: []byte("x")}
+	read := func(snap any) (*Snapshot, error) {
+		t.Helper()
+		b, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decode(b, ours, demo())
+	}
+	if got, err := read(snap); err != nil || !reflect.DeepEqual(got.Fabric, snap.Fabric) {
+		t.Errorf("it is %+v, %v", got, err)
+	}
+	snap.Fabric.Step = 3
+	if _, err := read(snap); err == nil || err.(*Error).Reason != NotSnapshot {
+		t.Errorf("a part of another step: %v", err)
+	}
+	snap.Step, snap.Fabric = 0, nil
+	const networks = `{"lan":{"kind":"ethernet"}}`
+	got, err := read(struct {
+		*Snapshot
+		Networks json.RawMessage `json:"networks"`
+	}{snap, json.RawMessage(networks)})
+	if err != nil || got.Fabric == nil || string(got.Fabric.State) != networks {
+		t.Errorf("of before there were steps it is %+v, %v", got, err)
+	}
+}

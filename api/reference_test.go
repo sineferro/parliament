@@ -430,7 +430,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 			if name == "lan" {
 				return fabrics.Period{}, fabrics.ErrNoLimit
 			}
-			return fabrics.Period{Verdict: fabrics.Verdicts[0], Cables: []fabrics.Carried{{Limit: 1}}}, nil
+			return fabrics.Period{Verdict: "kept", Cables: []fabrics.Carried{{Limit: 1}}}, nil
 		}
 		r.cfg.Start = func(_ context.Context, name string) error {
 			if name == "b" {

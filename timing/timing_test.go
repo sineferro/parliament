@@ -855,6 +855,27 @@ func TestUntilByAsksAnewAsTheScaleChanges(t *testing.T) {
 	})
 }
 
+func TestOtherScale(t *testing.T) {
+	play(t, 1, func(r *rig) {
+		r.join("a", 0)
+		for _, next := range []float64{0, 60} {
+			was, other := r.Scale(), make(chan float64, 1)
+			go func() {
+				r.ok(r.OtherScale(r.Context(), was))
+				other <- r.Scale()
+			}()
+			r.pass(time.Second)
+			if len(other) > 0 {
+				r.Errorf("a wait for another scale than %v is over while that holds", was)
+			}
+			r.ok(r.SetScale(r.Context(), next))
+			if got := <-other; got == was {
+				r.Errorf("it is over at %v, the scale of before", got)
+			}
+		}
+	})
+}
+
 // A slow node holds the end of the change up long after its turn, and no instant.
 func TestUntilGoesByATurnThatIsToCome(t *testing.T) {
 	play(t, 1, func(r *rig) {

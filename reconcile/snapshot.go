@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/libhootl/clock/duration"
@@ -56,11 +57,16 @@ type Shot struct {
 // after is how much later than a snapshot the next act on the facts is.
 const after = time.Millisecond
 
+// saving is how long of the base clock the site's acts wait for what its networks and its plant give for a snapshot, at most.
+const saving = 5 * time.Second
+
 // Snapshot has every node take its snapshot, which act does, at one instant that no other act of the keeper's is for. The site
 // goes on meanwhile. The nodes are told of it earlier than of an act, by more of the base clock, or by less where an act that
-// waits would come before the instant. networks is called at that instant too, between the acts on networks that were asked for
-// before this and those after it. The error is ctx's.
-func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, more time.Duration, networks func()) (Shot, error) {
+// waits would come before the instant. beside is called at that instant too, between the acts on networks that were asked for
+// before this and those after it. No act goes on meanwhile, so its context ends after saving, and it is not called at all where
+// those before it take as long. The error is ctx's.
+func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, more time.Duration, beside func(context.Context),
+) (Shot, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	var at time.Time
@@ -83,8 +89,10 @@ func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, more time.Durati
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		defer turn.end()
+		ctx, cancel := clock.WithTimeout(ctx, k.base, saving+max(more, 0))
+		defer cancel()
 		if turn.wait(ctx) == nil && k.timing.Until(ctx, at) == nil { // in a pause it is now
-			networks()
+			beside(ctx)
 		}
 	})
 	shot.Results = k.timing.Together(ctx, at, acts)

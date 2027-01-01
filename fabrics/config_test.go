@@ -187,7 +187,8 @@ func TestOneSetOfSettingsWithFlightpath(t *testing.T) {
 		return all
 	}
 	// of the program as a whole and its API, which here are the site's
-	shared := []string{"dir", "fresh", "listen", "token-file", "cert", "key", "client-ca", "insecure-files", "help"}
+	shared := []string{"dir", "fresh", "listen", "token-file", "cert", "key", "client-ca", "insecure-files", "graphql", "help",
+		"driven", "no-parent-after"} // those of one that a parent drives, which the networks here are not
 	upper := regexp.MustCompile(`[a-z][A-Z]`)
 	for _, c := range []struct {
 		command       string
@@ -195,9 +196,9 @@ func TestOneSetOfSettingsWithFlightpath(t *testing.T) {
 		called        map[string]string // the option for a key that has another name there
 		here, onlyFor []string          // the keys, and the options, that the other has not
 	}{
-		{"ethernet", ether.Settings{}, map[string]string{"taps": "tap"}, nil, nil},
+		{"ethernet", ether.Settings{}, map[string]string{"taps": "tap"}, []string{"spine"}, nil},
 		{"infiniband", ib.Settings{}, map[string]string{"data.ports": "data-port", "data.limits": "cable-limit"}, nil, nil},
-		// The BMCs are the site's.
+		// The BMCs are the site's, and a network that is split does not run here.
 		{"nvlink", nvlink.Settings{}, nil, []string{"gpuPort", "gpuProcessor"}, []string{"bmcs"}},
 	} {
 		var have []string
@@ -296,6 +297,66 @@ func TestProgramsThatAreNotThere(t *testing.T) {
 		if err := c.Programs(); (err == nil) != (key == "") ||
 			err != nil && !strings.HasPrefix(err.Error(), "networks.ib.infiniband."+key+": /nowhere/"+key+" is not there") {
 			t.Errorf("without %s: %v", key, err)
+		}
+	}
+}
+
+// Where a flightpath runs beside the site is all that is said of it here, and what is wrong with that is told at the start.
+func TestAFlightpathBeside(t *testing.T) {
+	s, err := site.Read(strings.NewReader(planned))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, mode := range map[string]os.FileMode{"token": 0o600, "open": 0o644, "none.crt": 0o644} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("a-token-that-is-long-enough"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(dir, "networks.yaml")
+	const good = "flightpath: {address: 'https://fabric:8440', tokenFile: token}"
+	for _, c := range []struct {
+		from, to, where string
+		rule            error
+	}{
+		{"", "", "", nil},
+		{"token}", "token}\nrestart: 5s", "", nil},
+		{"https://fabric:8440", "unix:/run/fp.sock", "", nil},
+		{"https://fabric:8440", "http://127.0.0.1:8440", "", nil},
+		{"https://fabric:8440", "http://fabric:8440", "flightpath.address: ", ErrConfig},
+		{"https://fabric:8440", "fabric:8440", "flightpath.address: ", ErrConfig},
+		{"https://fabric:8440", "https://fabric", "flightpath.address: ", ErrConfig},
+		{", tokenFile: token", "", "flightpath.tokenFile: ", ErrConfig},
+		{"tokenFile: token", "tokenFile: gone", "flightpath.tokenFile: ", os.ErrNotExist},
+		{"tokenFile: token", "tokenFile: open", "flightpath.tokenFile: ", ErrOpen},
+		{"token}", "token, ca: none.crt}", "flightpath.ca: ", nil},
+		{"token}", "token}\nnetworks: {lan: {ethernet: {}}}", "networks: ", ErrConfig},
+	} {
+		if err := os.WriteFile(file, []byte(head+strings.Replace(good, c.from, c.to, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ReadConfig(file, "planned.yaml", s, false)
+		if c.where == "" {
+			if err != nil {
+				t.Errorf("with %q: %v", c.to, err)
+			} else if n := got.networks["nvl"]; n.kind != NVLink || n.nvlink != nil || got.Programs() != nil {
+				t.Errorf("with %q it has %+v", c.to, n)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.where) || c.rule != nil && !errors.Is(err, c.rule) {
+			t.Errorf("with %q: %v, want it at %s, as %v", c.to, err, c.where, c.rule)
+		}
+	}
+	split := "networks: {lan: {ethernet: {spine: 'h:1', remoteListen: ':1'}}}"
+	if _, err := parse(strings.NewReader(head+split), dir); err == nil ||
+		!strings.Contains(err.Error(), "networks.lan.ethernet.spine") {
+		t.Errorf("a part of a network that is split: %v", err)
+	}
+	for _, c := range []struct{ file, where string }{{"/run/token", ""}, {"token", "flightpath.tokenFile: "}} {
+		err := CheckForLab([]byte(head+strings.Replace(good, "tokenFile: token", "tokenFile: "+c.file, 1)), "planned.yaml", s)
+		if (err == nil) != (c.where == "") || err != nil && !strings.HasPrefix(err.Error(), c.where) {
+			t.Errorf("in a lab with %s: %v", c.file, err)
 		}
 	}
 }

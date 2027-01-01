@@ -289,7 +289,7 @@ func TestStatus(t *testing.T) {
 	for _, key := range []string{"now", "run", "seq", "lead", "facts", "enclosures"} {
 		delete(got, key)
 	}
-	want := jsonOf(t, `{"site": "demo", "scale": 1, "valid": true, "why": [], "networks": {},
+	want := jsonOf(t, `{"site": "demo", "mode": "free", "scale": 1, "valid": true, "why": [], "networks": {},
 		"standIns": {"tray": ["a-cable-moves-in-2-s", "delivers-while-it-has-ac", "deployment-id-is-its-own", "leak-is-not-told",
 			"link-returns-with-power", "load-is-not-read", "loop-is-not-told",
 			"loss-and-delay-are-not-told", "position-is-not-told",

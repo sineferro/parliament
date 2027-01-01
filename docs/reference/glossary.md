@@ -72,7 +72,8 @@ so are tyto and flightpath. See [the contract](contract.md).
 **Machine.** In the guides to a lab: a virtual machine, the host of a tray. Elsewhere it is what tyto calls so, the hardware that
 a node simulates.
 
-**Network inside.** A network of flightpath that runs in the parliament process, over the site's cables.
+**Network inside.** A network of flightpath that runs in the parliament process, over the site's cables. With a [flightpath beside
+the site](../guides/flightpath-beside.md) the networks are the same, and run there.
 
 **Node.** One running tyto that simulates one enclosure.
 

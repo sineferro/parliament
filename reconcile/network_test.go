@@ -38,6 +38,8 @@ func (n *recorder) Knows(a FaultAct) error {
 
 func (n *recorder) LeavesMoved(site.Link) bool { return n.stays }
 
+func (n *recorder) Reaches(string, string) bool { return true }
+
 func (n *recorder) Do(ctx context.Context, a FaultAct, id int) error {
 	n.told = append(n.told, Waiting{ID: id, At: n.r.timing.Now(), Network: &a})
 	if n.does != nil {
@@ -196,7 +198,7 @@ func TestASnapshotWaitsForTheOneBefore(t *testing.T) {
 		goOn := make(chan struct{})
 		snapshot := func(what string, networks func()) func() {
 			return func() {
-				if _, err := r.k.Snapshot(r.Context(), take, 0, func() { begins(what); networks() }); err != nil {
+				if _, err := r.k.Snapshot(r.Context(), take, 0, func(context.Context) { begins(what); networks() }); err != nil {
 					r.Error(err)
 				}
 			}

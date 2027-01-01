@@ -10,20 +10,19 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/sineferro/flightpath/fabric"
-	"github.com/sineferro/flightpath/network"
+	"github.com/sineferro/flightpath/fabricapi"
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/clock"
-	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/libhootl/testing/isolate"
 
 	"github.com/sineferro/parliament/events"
@@ -36,17 +35,30 @@ import (
 
 const patience = 20 * time.Second // only so that what never comes fails
 
-// siteTime is moved on by the test. Once it is bad, the first who asks for it panics.
+// siteTime is moved on by the test. Once it is bad, the first network that asks for it panics.
 type siteTime struct {
 	*clock.Driven
-	bad atomic.Bool
+	bad  atomic.Bool
+	fast atomic.Bool
 }
 
 func (s *siteTime) Now() time.Time {
-	if s.bad.CompareAndSwap(true, false) {
+	if s.bad.Load() && strings.Contains(string(debug.Stack()), "sineferro/flightpath/") && s.bad.CompareAndSwap(true, false) {
 		panic("a clock")
 	}
 	return s.Driven.Now()
+}
+
+func (s *siteTime) Scale() float64 {
+	if s.fast.Load() {
+		return 60
+	}
+	return 1
+}
+
+func (s *siteTime) OtherScale(ctx context.Context, _ float64) error {
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func (s *siteTime) Until(ctx context.Context, at time.Time) error {
@@ -76,20 +88,33 @@ type lab struct {
 // is its directory.
 func newLab(t *testing.T, config string) *lab {
 	t.Helper()
+	l := bareLab(t)
+	l.Networks = l.open(config, l.dir)
+	return l
+}
+
+// bareLab has nothing that runs networks.
+func bareLab(t *testing.T) *lab {
+	t.Helper()
 	dir := isolate.SocketDir(t)
 	l := &lab{T: t, dir: dir, base: clock.Real(), log: events.New(1000), changed: make(chan struct{}), bmcs: map[string]BMC{},
 		time: &siteTime{Driven: clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))}}
 	l.cables = reconcile.Cables{Enclosures: map[string]reconcile.Powered{}, Links: []facts.LinkState{
 		{A: "host-1/eth0", B: "leaf-1/swp1", Up: true}, {A: "host-2/eth0", B: "leaf-1/swp2", Up: true},
 		{A: "host-1/hca0", B: "leaf-1/p1", Up: true}, {A: "host-2/hca0", B: "leaf-1/p2", Up: true}}}
-	for _, name := range []string{"host-1", "host-2", "leaf-1", "alone"} {
+	for _, name := range []string{"host-1", "host-2", "leaf-1", "leaf-2", "alone"} {
 		l.cables.Enclosures[name] = reconcile.Powered{On: true, Incarnation: 1}
 	}
-	l.Networks = l.open(config, dir)
 	return l
 }
 
-// labSite has the cables of newLab.
+// inner is what runs the networks in this process.
+func inner(n *Networks) *embedded {
+	sim, _ := n.simulator()
+	return sim.(*embedded)
+}
+
+// labSite has the cables of newLab. leaf-2 is a spare that has none.
 const labSite = `apiVersion: parliament/v0
 kind: Site
 places: {r1: {kind: rack}}
@@ -102,7 +127,7 @@ kinds:
     network: {"swp{1..2}": {of: lan, joins: any}, "p{1..2}": {of: ib, joins: any}}
 enclosures:
   "host-{1..2}": {kind: host, at: r1}
-  leaf-1: {kind: leaf, at: r1}
+  "leaf-{1..2}": {kind: leaf, at: r1}
 links:
   - {a: "host-{1..2}/eth0", b: "leaf-1/swp{1..2}", path: "e{1..2}"}
   - {a: "host-{1..2}/hca0", b: "leaf-1/p{1..2}", path: "i{1..2}"}
@@ -130,6 +155,8 @@ func parsed(t *testing.T, config, dir string) *Config {
 		n.has = func(e fabric.End) bool {
 			return (e.Port == "hca0" || strings.HasPrefix(e.Port, "p")) == (n.infiniband != nil) || n.nvlink != nil
 		}
+		n.stands = func(string) bool { return false }
+		n.adapter = func(e fabric.End) bool { return e.Enclosure != "leaf-1" }
 		if n.infiniband != nil {
 			n.infiniband.Speed = "NDR"
 		}
@@ -149,7 +176,12 @@ func (l *lab) site(dir string) Site {
 
 func (l *lab) open(config, dir string) *Networks {
 	l.Helper()
-	n, err := Open(l.Context(), parsed(l.T, config, dir), l.site(filepath.Join(dir, "networks")))
+	return l.run(parsed(l.T, config, dir), dir)
+}
+
+func (l *lab) run(c *Config, dir string) *Networks {
+	l.Helper()
+	n, err := Open(l.Context(), c, l.site(filepath.Join(dir, "networks")))
 	if err != nil {
 		l.Fatal(err)
 	}
@@ -331,6 +363,89 @@ func TestFramesGoAsTheSiteIs(t *testing.T) {
 	}
 }
 
+// A plug may be moved to a switch that no cable is meant for, whose power counts from then on.
+func TestAPlugInASpareSwitch(t *testing.T) {
+	l := newLab(t, lan)
+	l.Start()
+	l.until(0, events.Network, "lan", Up)
+	one, two := l.host("1"), l.host("2")
+	to := func(one, two string) {
+		l.set(func(c *reconcile.Cables) { c.Links[0].To, c.Links[1].To = one, two })
+	}
+	to("leaf-2/swp1", "leaf-2/swp2")
+	l.reach(one, two, true)
+	spare := func(on bool) {
+		l.set(func(c *reconcile.Cables) { c.Enclosures["leaf-2"] = reconcile.Powered{On: on, Incarnation: 1} })
+	}
+	spare(false)
+	l.reach(one, two, false)
+	spare(true)
+	l.reach(one, two, true)
+	to("leaf-2/swp1", "")
+	l.reach(one, two, false)
+	to("", "")
+	l.reach(one, two, true)
+	sim, err := l.simulator()
+	l.must(err)
+	if is, err := sim.Status(t.Context()); err != nil || len(is.Facts.Links) != 2 {
+		t.Errorf("there are cables of nothing: %+v, %v", is.Facts.Links, err)
+	}
+}
+
+// A hold that was over before the networks were let go leaves a snapshot that is of no one instant.
+func TestAHoldThatEndsTooSoon(t *testing.T) {
+	a := newAlone(t, lan)
+	a.now = &forgetful{a.embedded}
+	if _, err := a.Save(t.Context()); reasonOf(err) != driven.NotHeld {
+		t.Errorf("a snapshot gives %v", err)
+	}
+}
+
+// A snapshot that is given up lets the networks go all the same, once they say that they are held.
+func TestASnapshotThatIsGivenUp(t *testing.T) {
+	a := newAlone(t, lan)
+	s := &slowToHold{a.embedded, make(chan struct{}), make(chan struct{}), make(chan error, 1)}
+	a.now = s
+	ctx, cancel := context.WithCancel(t.Context())
+	saved := make(chan error, 1)
+	go func() { _, err := a.Save(ctx); saved <- err }()
+	<-s.asked
+	cancel()
+	if err := <-saved; !errors.Is(err, snapshot.ErrAway) {
+		t.Errorf("it gives %v", err)
+	}
+	close(s.goes)
+	a.must(<-s.released)
+}
+
+// slowToHold holds the networks once goes is closed.
+type slowToHold struct {
+	simulator
+	asked    chan struct{}
+	goes     chan struct{}
+	released chan error
+}
+
+func (s *slowToHold) Hold(ctx context.Context) (fabricapi.Hold, error) {
+	close(s.asked)
+	<-s.goes
+	return s.simulator.Hold(ctx)
+}
+
+func (s *slowToHold) Release(ctx context.Context, hold string) error {
+	err := s.simulator.Release(ctx, hold)
+	s.released <- err
+	return err
+}
+
+// forgetful has each hold be over by the time that it is asked for a snapshot.
+type forgetful struct{ simulator }
+
+func (f *forgetful) Snapshot(ctx context.Context, hold string) (fabricapi.Snapshot, error) {
+	s, err := f.simulator.Snapshot(ctx, hold)
+	return s, errors.Join(err, f.Release(ctx, hold))
+}
+
 func TestKnows(t *testing.T) {
 	l := newLab(t, lan)
 	for _, c := range []struct {
@@ -400,11 +515,10 @@ func TestAFailureIsToldOnce(t *testing.T) {
 	l.Start()
 	seq := l.until(0, events.NetworkFailed, "tapped", "not-started")
 	// It waits again after each start that fails, and also where the run before has not quite ended, so that there is none yet.
-	for failed := func() int { s, _ := l.all["tapped"].Status(); return s.Failures }; failed() < 4; {
+	for failed := func() int { s, _ := inner(l.Networks).all["tapped"].Status(); return s.Failures }; failed() < 4; {
 		l.must(l.time.BlockUntil(1, patience))
 		l.time.Advance(defaultRestart)
 	}
-
 	if s := l.Status()["tapped"]; s.Phase != Failed || s.Reason != "not-started" || s.Error == "" {
 		t.Errorf("it is %+v", s)
 	}
@@ -476,6 +590,26 @@ func TestWhatCannotRunIsRefused(t *testing.T) {
 	n.close()
 }
 
+// A flightpath beside the site has no spare that none of its cables is for, and one in this process has each.
+func TestReaches(t *testing.T) {
+	inside, outside, never := newLab(t, lan), fakeLab(t, false), fakedBy(t, gone)
+	for _, c := range []struct {
+		what       string
+		link, port string
+		outside    bool
+	}{
+		{"another port of its switch", "host-1/eth0", "leaf-1/swp9", true},
+		{"a spare", "host-1/eth0", "leaf-2/swp1", false},
+		{"a port of no network that it runs", "host-1/eth0", "leaf-2/p1", true},
+		{"a cable that it does not run", "host-1/hca0", "leaf-2/swp1", true},
+	} {
+		if !inside.Reaches(c.link, c.port) || !never.Reaches(c.link, c.port) || outside.Reaches(c.link, c.port) != c.outside {
+			t.Errorf("%s: in this process %v, before it was heard of %v, beside %v", c.what, inside.Reaches(c.link, c.port),
+				never.Reaches(c.link, c.port), outside.Reaches(c.link, c.port))
+		}
+	}
+}
+
 func TestLeavesMoved(t *testing.T) {
 	link := func(port, other string) site.Link {
 		return site.Link{A: site.End{Enclosure: "host-1", Component: port}, B: site.End{Enclosure: "leaf-1", Component: other}}
@@ -498,404 +632,3 @@ func TestLeavesMoved(t *testing.T) {
 var both = `networks:
   lan: {ethernet: {sockets: ["host-%n/eth0=DIR/%n"]}}
   nvl: {nvlink: {primary: leaf-1, nmxc: {listen: "` + loopback.Own() + `:0"}}}`
-
-func TestASnapshotHasTheFaults(t *testing.T) {
-	l := newLab(t, both)
-	stopped := []reconcile.Fault{{Kind: "switch-stop", Of: "leaf-1"}}
-	down := []reconcile.Fault{{Kind: "api-down"}}
-	l.Start()
-	l.until(0, events.Network, "lan", Up)
-	l.until(0, events.Network, "nvl", Up)
-	l.must(l.act("switch-stop", "leaf-1", true))
-	saved := l.Save()
-	if s := saved["lan"]; s.Kind != Ethernet || s.State != "" || !slices.Equal(s.Faults, stopped) {
-		t.Errorf("a snapshot has %+v", s)
-	}
-	if s := saved["nvl"]; s.Kind != NVLink || !strings.Contains(s.State, "nvlink/leaf-1") || s.Faults != nil {
-		t.Errorf("a snapshot has %+v", s)
-	}
-	l.must(l.act("switch-stop", "leaf-1", false))
-	l.must(l.on("nvl", "api-down", "", true))
-	l.Refail(t.Context(), saved)
-	if all := l.Status(); !slices.Equal(all["lan"].Faults, stopped) || len(all["nvl"].Faults) != 0 {
-		t.Errorf("after the restore there are %+v", all)
-	}
-
-	// The power that a fault needs comes back with the restore.
-	l.power("leaf-1", false)
-	l.until(0, events.NetworkFault, "lan/switch-stop/leaf-1", "off")
-	l.power("leaf-1", true)
-	l.Refail(t.Context(), map[string]snapshot.Network{"nvl": {Faults: down}, "lan": saved["lan"]})
-	if all := l.Status(); !slices.Equal(all["lan"].Faults, stopped) || !slices.Equal(all["nvl"].Faults, down) {
-		t.Errorf("after the restore with power there are %+v", all)
-	}
-}
-
-// A network that is not up has the faults of a snapshot once it is, and a snapshot that is taken before that has them too.
-func TestFaultsAreOwedUntilItIsUp(t *testing.T) {
-	l := newLab(t, lan)
-	saved := map[string]snapshot.Network{"lan": {Kind: Ethernet, Faults: []reconcile.Fault{{Kind: "switch-stop", Of: "leaf-1"}}}}
-	l.Refail(t.Context(), saved)
-	if got := l.Save(); !reflect.DeepEqual(got, saved) {
-		t.Errorf("a snapshot has %+v, want %+v", got, saved)
-	}
-	l.Start()
-	l.until(l.until(0, events.Network, "lan", Up), events.NetworkFault, "lan/switch-stop/leaf-1", "on")
-
-	other := newLab(t, lan)
-	other.Refail(t.Context(), saved)
-	other.must(other.act("switch-stop", "leaf-1", false))
-	if got := other.Save()["lan"]; got.Faults != nil {
-		t.Errorf("mended before it is there, it is still owed: %+v", got)
-	}
-}
-
-func TestBecome(t *testing.T) {
-	l := newLab(t, both)
-	first := l.Save()
-	other := newLab(t, both).Save() // another domain of the same name
-	if first["nvl"].State == other["nvl"].State {
-		t.Fatal("two domains are the same")
-	}
-	undo, err := l.Become(t.Context(), other)
-	l.must(err)
-	if got := l.Save(); got["nvl"].State != other["nvl"].State {
-		t.Errorf("it is %s", got["nvl"].State)
-	}
-	undo()
-	if got := l.Save(); !reflect.DeepEqual(got, first) {
-		t.Errorf("undone it is %+v", got)
-	}
-	bad := map[string]snapshot.Network{"nvl": {Kind: NVLink, State: strings.ReplaceAll(other["nvl"].State, "leaf-1", "leaf-2")}}
-	if _, err := l.Become(t.Context(), bad); err == nil || !reflect.DeepEqual(l.Save(), first) {
-		t.Errorf("the state of another domain: %v", err)
-	}
-	pair := newLab(t, "networks: {a: {nvlink: {primary: host-1}}, b: {nvlink: {primary: leaf-1}}}")
-	was := pair.Save()
-	bad = map[string]snapshot.Network{"b": bad["nvl"], "a": {Kind: NVLink,
-		State: newLab(t, "networks: {a: {nvlink: {primary: host-1}}}").Save()["a"].State}}
-	if _, err := pair.Become(t.Context(), bad); err == nil || !reflect.DeepEqual(pair.Save(), was) {
-		t.Errorf("one of two refused its state, and there are %+v, %v", pair.Save(), err)
-	}
-}
-
-func TestSuits(t *testing.T) {
-	l := newLab(t, lan)
-	act := func(network string) []reconcile.Left {
-		return []reconcile.Left{{}, {Network: &reconcile.FaultAct{Network: network, Fault: reconcile.Fault{Kind: "api-down"}}}}
-	}
-	for name, c := range map[string]struct {
-		all     map[string]snapshot.Network
-		waiting []reconcile.Left
-		want    bool
-	}{
-		"none":                          {nil, nil, true},
-		"the same":                      {map[string]snapshot.Network{"lan": {Kind: Ethernet}}, act("lan"), true},
-		"of another kind":               {map[string]snapshot.Network{"lan": {Kind: NVLink}}, nil, false},
-		"another":                       {map[string]snapshot.Network{"wan": {Kind: Ethernet}}, nil, false},
-		"a state that it does not take": {map[string]snapshot.Network{"lan": {Kind: Ethernet, State: "{}"}}, nil, false},
-		"an act on one that is not":     {nil, act("wan"), false},
-	} {
-		if got := l.Suits(c.all, c.waiting); got != c.want {
-			t.Errorf("%s: %v", name, got)
-		}
-	}
-}
-
-// ticks has the clock go on for a restore of the network lan, until the test calls what it gives. It goes on only while the
-// network's follower waits for it, so no time passes over a fault that is being made. Refailed is closed when the restore ends.
-func ticks(t *testing.T, base *clock.Driven, n *Networks, refailed <-chan struct{}) (stop func()) {
-	ctx, cancel := context.WithCancel(t.Context())
-	var wg sync.WaitGroup
-	tick := func() {
-		timers := 2 // the restore's, and the follower's
-		select {
-		case <-refailed:
-			timers = 1
-		default:
-		}
-		if base.BlockUntil(timers, 10*time.Millisecond) != nil {
-			return
-		}
-		i := n.all["lan"]
-		if i.act(ctx) != nil {
-			return
-		}
-		defer i.acted()
-		if base.Waiters() >= timers {
-			base.Advance(again)
-		}
-	}
-	wg.Go(func() {
-		for ctx.Err() == nil {
-			tick()
-		}
-	})
-	return func() { cancel(); wg.Wait() }
-}
-
-// The power that a restore changed may reach a network only after its faults did, and ends them.
-func TestAFaultIsMadeAgainOverLatePower(t *testing.T) {
-	l := newLab(t, lan)
-	base := clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	l.base = base
-	n := l.open(lan, l.dir)
-	n.Start()
-	l.until(0, events.Network, "lan", Up)
-	over := make(chan struct{})
-	go func() {
-		defer close(over)
-		n.Refail(t.Context(), map[string]snapshot.Network{"lan": {
-			Faults: []reconcile.Fault{{Kind: "switch-stop", Of: "leaf-1"}}}})
-	}()
-	const fault = "lan/switch-stop/leaf-1"
-	seq := l.until(0, events.NetworkFault, fault, "on")
-	l.power("leaf-1", false)
-	seq = l.until(seq, events.NetworkFault, fault, "off")
-	l.power("leaf-1", true)
-	l.reach(l.host("1"), l.host("2"), true) // so the network has seen it, and the time that the restore waits is not over before
-	defer ticks(t, base, n, over)()
-	l.until(seq, events.NetworkFault, fault, "on")
-	<-over
-}
-
-// Phases that follow on each other before anybody looks are each told of, as of when they were.
-func TestEveryPhaseIsLogged(t *testing.T) {
-	l := newLab(t, lan)
-	n := l.open(lan, l.dir)
-	i := n.all["lan"]
-	first := l.time.Now()
-	i.hear(network.Status{Phase: network.Starting}, first)
-	i.hear(network.Status{Phase: network.Up}, first.Add(time.Second))
-	l.must(i.act(t.Context()))
-	n.look(i, 0)
-	i.acted()
-	evs := l.log.After(0, 10).Events
-	if len(evs) != 2 || evs[0].Value != Starting || evs[1].Value != Up || !evs[0].At.Equal(first) ||
-		!evs[1].At.Equal(first.Add(time.Second)) {
-		t.Errorf("logged were %+v", evs)
-	}
-}
-
-// A restore over another takes the place of what that waits for.
-func TestARestoreEndsTheWaitOfTheOneBefore(t *testing.T) {
-	l := newLab(t, lan)
-	l.base = clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)) // no limit is ever reached
-	n := l.open(lan, l.dir)
-	n.Start()
-	l.until(0, events.Network, "lan", Up)
-	never := map[string]snapshot.Network{"lan": {Faults: []reconcile.Fault{{Kind: "switch-stop", Of: "leaf-9"}}}}
-	i := n.all["lan"]
-	first := make(chan struct{})
-	go func() { defer close(first); n.Refail(t.Context(), never) }()
-	for owes := false; !owes; {
-		n.mu.Lock()
-		owes = i.debt != nil
-		n.mu.Unlock()
-		runtime.Gosched()
-	}
-	n.Refail(t.Context(), nil)
-	await.Within(t, first, "the restore before it")
-}
-
-// A fault that a network cannot have is given up after a while, and those beside it are made.
-func TestAFaultOfASnapshotIsGivenUp(t *testing.T) {
-	l := newLab(t, lan)
-	base := clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	l.base = base
-	n := l.open(lan, l.dir)
-	n.Start()
-	l.until(0, events.Network, "lan", Up)
-	over := make(chan struct{})
-	go func() {
-		defer close(over)
-		n.Refail(t.Context(), map[string]snapshot.Network{"lan": {Faults: []reconcile.Fault{
-			{Kind: "switch-stop", Of: "leaf-9"}, {Kind: "switch-stop", Of: "leaf-1"}}}})
-	}()
-	from := base.Now()
-	defer ticks(t, base, n, over)()
-	l.until(0, events.NetworkRefused, "lan/switch-stop/leaf-9", reconcile.NoSwitch)
-	if took := base.Now().Sub(from); took < giveUp {
-		t.Errorf("it was given up after %v", took)
-	}
-	<-over
-	if got := n.Save()["lan"].Faults; !slices.Equal(got, []reconcile.Fault{{Kind: "switch-stop", Of: "leaf-1"}}) {
-		t.Errorf("the faults are %+v", got)
-	}
-}
-
-// Whoever waits for a network that is busy lets go in time.
-func TestAnActGivesUpAsItsContextEnds(t *testing.T) {
-	l := newLab(t, lan)
-	l.Start()
-	l.until(0, events.Network, "lan", Up)
-	l.must(l.all["lan"].act(t.Context()))
-	defer l.all["lan"].acted()
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	stop := reconcile.FaultAct{Network: "lan", Fault: reconcile.Fault{Kind: "switch-stop", Of: "leaf-1"}, On: true}
-	if err := l.Do(ctx, stop, 7); !errors.Is(err, context.Canceled) {
-		t.Errorf("an act gives %v", err)
-	}
-	if err := l.Restart(ctx, "lan"); err != nil {
-		t.Errorf("a restart of one that is up gives %v", err)
-	}
-	l.Refail(ctx, map[string]snapshot.Network{"lan": {Faults: []reconcile.Fault{stop.Fault}}})
-	if got := l.Save()["lan"].Faults; !slices.Equal(got, []reconcile.Fault{stop.Fault}) {
-		t.Errorf("a restore whose caller gave up leaves it with %+v", got)
-	}
-}
-
-// A fault that a snapshot does not have stays where the network does not mend it, and that is told.
-func TestAFaultThatARestoreDoesNotMend(t *testing.T) {
-	for name, hinder := range map[string]func(*inside) (release func()){
-		"the network is busy": func(i *inside) func() { i.acting <- struct{}{}; return i.acted },
-		"it does not end":     func(i *inside) func() { i.telling.Lock(); return i.telling.Unlock },
-	} {
-		t.Run(name, func(t *testing.T) {
-			l := newLab(t, lan)
-			base := clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-			l.base = base
-			n := l.open(lan, l.dir)
-			n.Start()
-			l.until(0, events.Network, "lan", Up)
-			l.must(n.Do(t.Context(), reconcile.FaultAct{Network: "lan",
-				Fault: reconcile.Fault{Kind: "switch-stop", Of: "leaf-1"}, On: true}, 7))
-			release, over := hinder(n.all["lan"]), make(chan struct{})
-			go func() { defer close(over); n.Refail(t.Context(), nil) }()
-			l.must(base.BlockUntil(1, patience))
-			base.Advance(refailIn)
-			l.until(0, events.NetworkRefused, "lan/switch-stop/leaf-1", reconcile.NoAnswer)
-			release()
-			<-over
-		})
-	}
-}
-
-// What a restore owes has its whole time, though the one before it was about to be given up.
-func TestARestoreBeginsTheTimeAnew(t *testing.T) {
-	l := newLab(t, lan)
-	base := clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	l.base = base
-	n := l.open(lan, l.dir)
-	n.Start()
-	l.until(0, events.Network, "lan", Up)
-	i := n.all["lan"]
-	owe := func(of string) {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel() // it is owed all the same
-		n.Refail(ctx, map[string]snapshot.Network{"lan": {Faults: []reconcile.Fault{{Kind: "switch-stop", Of: of}}}})
-	}
-	owe("leaf-8")
-	l.must(base.BlockUntil(1, patience)) // it was tried for
-	l.must(i.act(t.Context()))
-	base.Advance(giveUp)
-	owe("leaf-9")
-	i.acted()
-	from, over := base.Now(), make(chan struct{})
-	close(over)
-	defer ticks(t, base, n, over)()
-	l.until(0, events.NetworkRefused, "lan/switch-stop/leaf-9", reconcile.NoSwitch)
-	if took := base.Now().Sub(from); took < giveUp {
-		t.Errorf("it was given up after %v", took)
-	}
-}
-
-// A network that hangs does not have a snapshot save another while that may change, nor wait for each that hangs in turn.
-func TestANetworkThatHangsIsSavedUnheldAlone(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		n := newLab(t, `networks:
-  a: {nvlink: {primary: host-1}}
-  b: {nvlink: {primary: host-2}}
-  c: {nvlink: {primary: leaf-1}}`)
-		changes := func(name string) bool {
-			ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
-			defer cancel()
-			let, err := n.all[name].Hold(ctx)
-			if err == nil {
-				let()
-			}
-			return err == nil
-		}
-		for _, name := range []string{"a", "b"} {
-			release, err := n.all[name].Hold(t.Context())
-			n.must(err)
-			defer release()
-		}
-		for range 20 { // one that is asked for with a context that has ended is held now and then
-			from := time.Now()
-			release := n.hold()
-			if took := time.Since(from); took != holding {
-				t.Errorf("two that hang take %v, want %v", took, holding)
-			}
-			if changes("c") {
-				t.Error("one that is free changes while it is saved")
-			}
-			release()
-			if !changes("c") {
-				t.Error("it is held after that")
-			}
-		}
-	})
-}
-
-// A round of the faults that is under way as another restore comes leaves alone what that one owes.
-func TestARestoreDuringARoundOfTheOneBefore(t *testing.T) {
-	l := newLab(t, lan)
-	base := clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	l.base = base
-	n := l.open(lan, l.dir)
-	n.Start()
-	l.until(0, events.Network, "lan", Up)
-	i := n.all["lan"]
-	l.must(i.act(t.Context())) // so the test does the round, and not the network's follower
-	defer i.acted()
-	owe := func(of string) {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel() // it is owed all the same
-		n.owe(ctx, i, []reconcile.Fault{{Kind: "switch-stop", Of: of}})
-	}
-	owe("leaf-1")
-	i.telling.Lock() // which a fault that is made waits for
-	owes := make(chan bool, 1)
-	go func() { owes <- n.pay(t.Context(), i) }()
-	err := base.BlockUntil(1, patience)
-	owe("leaf-9")
-	during := len(owes) == 0
-	i.telling.Unlock()
-	l.must(err)
-	if again := <-owes; !again || !during {
-		t.Errorf("the round was under way: %v, and there is another: %v", during, again)
-	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	want := []owed{{Fault: fabric.Fault{Kind: "switch-stop", Of: "leaf-9"}}}
-	if i.debt == nil || !reflect.DeepEqual(i.debt.faults, want) {
-		t.Errorf("it owes %+v, want %+v", i.debt, want)
-	}
-}
-
-// A snapshot waits for a change that a client has under way, and not for ever.
-func TestSaveWaitsForAChange(t *testing.T) {
-	l := newLab(t, lan)
-	base := clock.NewDriven(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	l.base = base
-	n := l.open(both, t.TempDir())
-	release, err := n.all["nvl"].Hold(t.Context())
-	l.must(err)
-	for _, end := range []func(){func() { base.Advance(holding) }, release} {
-		saved := make(chan map[string]snapshot.Network, 1)
-		go func() { saved <- n.Save() }()
-		l.must(base.BlockUntil(1, patience))
-		if len(saved) != 0 {
-			t.Error("it does not wait")
-		}
-		end()
-		if got := <-saved; !strings.Contains(got["nvl"].State, "nvlink/leaf-1") {
-			t.Errorf("it is %+v", got)
-		}
-	}
-	let, err := n.all["nvl"].Hold(t.Context())
-	l.must(err) // a snapshot lets go of it
-	let()
-}

@@ -343,7 +343,7 @@ Flags:
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
       --restart[=true|false]          start a node again that ends by itself, or that did not start in place of one that hung
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
-      --simulators string             a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)
+      --simulators string             a YAML file of the networks to run over the site's cables, inside or in a flightpath beside the site (default none)
       --token-file string             the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)
       --tyto string                   the tyto program (required, unless every enclosure is attached)
 ```
@@ -392,7 +392,7 @@ Flags:
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
       --restart[=true|false]          start a node again that ends by itself, or that did not start in place of one that hung
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
-      --simulators string             a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)
+      --simulators string             a YAML file of the networks to run over the site's cables, inside or in a flightpath beside the site (default none)
       --token-file string             the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)
       --tyto string                   the tyto program (required, unless every enclosure is attached)
 ```

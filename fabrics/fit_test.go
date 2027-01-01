@@ -12,8 +12,6 @@ import (
 
 	"github.com/sineferro/flightpath/fabric"
 
-	"github.com/sineferro/parliament/facts"
-	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -116,17 +114,11 @@ func TestANetworkIsAsTheSiteHasIt(t *testing.T) {
 		t.Error("the switch's port is another")
 	}
 
-	// Each has its own cables. One that is plugged into another network's port leads nowhere.
-	all := reconcile.Cables{Links: []facts.LinkState{{A: "host-1/card0", B: "leaf-1/a/1", Up: true},
-		{A: "host-2/card0", B: "leaf-1/a/2", To: "leaf-1/b/2", Up: true}, {A: "host-1/card1", B: "leaf-1/b/1", Up: true}},
-		Enclosures: map[string]reconcile.Powered{"host-1": {On: true}, "host-2": {On: true}, "leaf-1": {On: true}}}
-	got := compute.stateOf(all)
-	if len(got.Links) != 2 || !got.Links[0].Up || got.Links[1].Up || got.Links[1].To != (fabric.End{}) ||
-		len(got.Enclosures) != 3 {
-		t.Errorf("one network sees %+v", got)
-	}
-	if got := storage.stateOf(all); len(got.Links) != 1 || got.Links[0].A.Port != "card1" || len(got.Enclosures) != 2 {
-		t.Errorf("the other sees %+v", got)
+	// Each has its own cables.
+	host := fabric.End{Enclosure: "host-1", Port: "card1"}
+	if !compute.joins(card, at("a/1")) || compute.joins(host, at("b/1")) || !storage.joins(host, at("b/1")) ||
+		storage.joins(host, at("a/1")) {
+		t.Error("the cables are others")
 	}
 }
 

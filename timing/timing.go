@@ -680,6 +680,19 @@ func (t *Timing) UntilBy(ctx context.Context, at func(scale float64) time.Time) 
 	})
 }
 
+// OtherScale waits until the site goes at another scale than was.
+func (t *Timing) OtherScale(ctx context.Context, was float64) error {
+	return t.await(ctx, func() (bool, float64) {
+		if t.scale() != was {
+			return true, 0
+		}
+		if turn := t.course[len(t.course)-1].base; turn > t.now() {
+			return false, turn
+		}
+		return false, 0
+	})
+}
+
 func (t *Timing) sleep(ctx context.Context, b float64) error {
 	return t.await(ctx, func() (bool, float64) { return t.now() >= b, b })
 }

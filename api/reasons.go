@@ -17,6 +17,8 @@ var reasonTexts = map[string]string{
 	"past":     "The instant has passed.",
 	"invalid":  "The site has nothing of that name.",
 	"conflict": "The port has the plug of a link's first end, which never moves.",
+	unknownPort: "The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables " +
+		"is for that. Networks in parliament's process have it.",
 	"stopping": "The site is being stopped.",
 	noFeed: "The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is " +
 		"gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.",
@@ -72,5 +74,6 @@ var reasonTexts = map[string]string{
 	nodeSaysThat:           "The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.",
 	siteSaysThat: "The site says whether a bus is up or an enclosure has power, and the plant follows. " +
 		"`detail` names the call.",
-	snapshot.OtherNetworks: "The snapshot has a network that does not run inside, or that did not take its state.",
+	snapshot.OtherNetworks:  "The snapshot has a network that does not run, or that does not take its state.",
+	snapshot.NetworkUnknown: "The flightpath beside the site, which runs the networks, does not answer.",
 }

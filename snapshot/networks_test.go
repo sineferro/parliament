@@ -4,6 +4,7 @@ package snapshot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"testing/synctest"
@@ -17,20 +18,23 @@ import (
 
 // lan is a network of one word.
 type lan struct {
-	rig      *rig
-	state    string
-	faults   []reconcile.Fault
-	saved    int
-	onSave   func(nth int)
-	onDo     func()
-	refuses  error
-	refailed bool
-	scale    float64 // as the faults were made again
+	rig     *rig
+	state   string
+	faults  []reconcile.Fault
+	saved   int
+	onSave  func(nth int)
+	slow    bool // it gives nothing in time
+	onDo    func()
+	refuses error
+	became  bool
+	scale   float64 // as it became what a snapshot has
 }
 
 func (n *lan) Knows(reconcile.FaultAct) error { return nil }
 
 func (n *lan) LeavesMoved(site.Link) bool { return false }
+
+func (n *lan) Reaches(string, string) bool { return true }
 
 func (n *lan) Do(_ context.Context, a reconcile.FaultAct, _ int) error {
 	if n.onDo != nil {
@@ -43,29 +47,45 @@ func (n *lan) Do(_ context.Context, a reconcile.FaultAct, _ int) error {
 	return nil
 }
 
-func (n *lan) Save() map[string]Network {
+// saved is what a lan has in a snapshot.
+type saved struct {
+	State  string
+	Faults []reconcile.Fault
+}
+
+func (n *lan) Ready(context.Context) error { return nil }
+
+func (n *lan) Save(ctx context.Context) ([]byte, error) {
+	if n.slow {
+		<-ctx.Done()
+		return nil, ErrAway
+	}
 	if n.saved++; n.onSave != nil {
 		n.onSave(n.saved)
 	}
-	return map[string]Network{"lan": {Kind: "x", State: n.state, Faults: n.faults}}
-}
-
-func (n *lan) Suits(all map[string]Network, _ []reconcile.Left) bool {
-	_, is := all["lan"]
-	return is
-}
-
-func (n *lan) Become(_ context.Context, all map[string]Network) (func(), error) {
-	if n.refuses != nil {
-		return nil, n.refuses
+	b, err := json.Marshal(saved{n.state, n.faults})
+	if err != nil {
+		return nil, err
 	}
-	was := n.state
-	n.state = all["lan"].State
-	return func() { n.state = was }, nil
+	return b, n.refuses
 }
 
-func (n *lan) Refail(_ context.Context, all map[string]Network) {
-	n.faults, n.refailed, n.scale = all["lan"].Faults, true, n.rig.Timing.Scale()
+func (n *lan) Suits(_ context.Context, state []byte, _ []reconcile.Left) error {
+	if state == nil {
+		return errors.New("a site without a network")
+	}
+	return n.refuses
+}
+
+func (n *lan) Become(_ context.Context, state []byte) {
+	s := n.rig.saved(state)
+	n.state, n.faults, n.became, n.scale = s.State, s.Faults, true, n.rig.Timing.Scale()
+}
+
+func (r *rig) saved(state []byte) (s saved) {
+	r.Helper()
+	r.must(json.Unmarshal(state, &s))
+	return s
 }
 
 // networked is a site with a network inside.
@@ -91,8 +111,10 @@ func TestNetworksInASnapshot(t *testing.T) {
 		_, err = r.Keeper.Fault(t.Context(), r.Timing.Now().Add(2*time.Minute), mend)
 		r.must(err)
 		snap := r.taken()
-		equal(t, "the networks", snap.Networks,
-			map[string]Network{"lan": {Kind: "x", State: "first", Faults: []reconcile.Fault{crash.Fault}}})
+		equal(t, "the networks", r.saved(snap.Fabric.State), saved{"first", []reconcile.Fault{crash.Fault}})
+		if snap.Step == 0 || snap.Fabric.Step != snap.Step {
+			t.Errorf("the part of the networks is of %d in a snapshot of %d", snap.Fabric.Step, snap.Step)
+		}
 		equal(t, "the acts that wait", len(snap.Site.Waiting), 1)
 
 		n.state, n.faults = "second", nil
@@ -124,7 +146,7 @@ func TestTakeAsANetworkIsAskedFor(t *testing.T) {
 		_, err := r.Keeper.Fault(t.Context(), time.Time{}, crash)
 		r.must(err)
 		snap := <-taken
-		equal(t, "the faults in the snapshot", snap.Networks["lan"].Faults, []reconcile.Fault(nil))
+		equal(t, "the faults in the snapshot", r.saved(snap.Fabric.State).Faults, []reconcile.Fault(nil))
 		equal(t, "the faults after it", n.faults, []reconcile.Fault{crash.Fault})
 		if !at.After(from) {
 			t.Errorf("it was saved at %v, as the snapshot was asked for", at)
@@ -147,7 +169,7 @@ func TestTakeAfterWhatANetworkWasAskedFor(t *testing.T) {
 		equal(t, "saves while the act is under way", n.saved, 0)
 		close(slow)
 		snap := <-taken
-		equal(t, "the faults in the snapshot", snap.Networks["lan"].Faults, []reconcile.Fault{crash.Fault})
+		equal(t, "the faults in the snapshot", r.saved(snap.Fabric.State).Faults, []reconcile.Fault{crash.Fault})
 		if at, _ := r.Timing.Site("a", r.shot(snap, "a").Now); at.Sub(from) >= time.Second {
 			t.Errorf("a took it %v after it was asked for", at.Sub(from))
 		}
@@ -165,13 +187,16 @@ func TestRestoreRefusedForANetwork(t *testing.T) {
 			if no := new(Error); !errors.As(err, &no) || no.Reason != reason {
 				t.Errorf("%s: %v, want %s", what, err, reason)
 			}
-			equal(t, what+", the state", []any{n.state, n.refailed, r.Timing.Scale()}, []any{"second", false, 1.})
+			equal(t, what+", the state", []any{n.state, n.became, r.Timing.Scale()}, []any{"second", false, 1.})
 		}
 		other := *snap
-		other.Networks = nil
+		other.Fabric = nil
 		check("another network", &other, OtherNetworks)
-		n.refuses = errors.New("no")
-		check("a state that it does not take", snap, OtherNetworks)
+		for err, reason := range map[error]string{errors.New("no"): OtherNetworks, ErrAway: NetworkUnknown,
+			ErrDown: NetworkDown} {
+			n.refuses = err
+			check(err.Error(), snap, reason)
+		}
 		n.refuses = nil
 		for _, node := range r.nodes {
 			node.fail("restore", &nodeapi.Refusal{Status: 400, Reason: "not-snapshot"})
@@ -180,15 +205,54 @@ func TestRestoreRefusedForANetwork(t *testing.T) {
 	})
 }
 
+// A network that gives nothing, or is still at an act, has the snapshot given up, and the site's acts go on after some seconds.
+func TestTakeIsGivenUpForASlowNetwork(t *testing.T) {
+	for name, slow := range map[string]func(*rig, *lan) (over func()){
+		"at the snapshot": func(_ *rig, n *lan) func() { n.slow = true; return func() {} },
+		"at an act": func(r *rig, n *lan) func() {
+			goes := make(chan struct{})
+			n.onDo = func() { <-goes }
+			go r.Keeper.Fault(r.Context(), time.Time{}, crash)
+			synctest.Wait()
+			return func() { close(goes) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			networked(t, func(r *rig, n *lan) {
+				over := slow(r, n)
+				from := time.Now()
+				_, err := r.Take(r.Context())
+				r.refused("a snapshot", err, NetworkUnknown, nil)
+				if took := time.Since(from); took < time.Second || took > 8*time.Second {
+					r.Errorf("the site's acts waited for %v", took)
+				}
+				over()
+			})
+		})
+	}
+}
+
+func TestTakeRefusedForANetwork(t *testing.T) {
+	networked(t, func(r *rig, n *lan) {
+		for err, reason := range map[error]string{errors.New("no"): NoSnapshot, ErrAway: NetworkUnknown} {
+			n.refuses = err
+			_, got := r.Take(r.Context())
+			if no := new(Error); !errors.As(got, &no) || no.Reason != reason {
+				r.Errorf("%v: %v, want %s", err, got, reason)
+			}
+		}
+	})
+}
+
 func TestASiteWithoutNetworks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := start(t)
 		snap := r.taken()
-		equal(t, "its networks", snap.Networks, map[string]Network(nil))
+		equal(t, "its networks", snap.Fabric, (*Part)(nil))
 		r.must(r.Restore(t.Context(), snap))
-		snap.Networks = map[string]Network{"lan": {}}
+		snap.Fabric = &Part{State: []byte("{}")}
 		r.refused("a restore of a network", r.Restore(t.Context(), snap), OtherNetworks, nil)
-		snap.Networks, snap.Site.Waiting = nil, []reconcile.Left{{Network: &crash}}
+		snap.Fabric, snap.Site.Waiting = nil, []reconcile.Left{{Network: &crash}}
 		r.refused("a restore of an act on one", r.Restore(t.Context(), snap), OtherNetworks, nil)
 	})
 }

@@ -48,7 +48,7 @@ curl -sk -u admin:example-password-1 $gpu/Ports/NVLink_0 | jq .ActiveWidth
 The GPUs of the domain, by NMX-C. `buf` is only a client here, which Go fetches and builds the first time:
 
 ```sh
-nmxc=$(curl -s -H "$auth" $api/status | jq -r .networks.nvl.nmxc)
+nmxc=$(curl -s -H "$auth" $api/status | jq -r .networks.nvl.nvlink.nmxc)
 gpus() {
   go run github.com/bufbuild/buf/cmd/buf@v1.76.0 curl --schema flightpath/internal/nmxc/pb --protocol grpc --http2-prior-knowledge \
     http://$nmxc/nmx_c.NMX_Controller/GetGpuInfoList | jq -r '.gpuInfoList[] | "\(.gpuUid) \(.gpuHealth)"'
@@ -91,7 +91,7 @@ Start parliament again with it. Look at the links, pull a cable, and look again:
 
 ```sh
 links() {
-  env $(curl -s -H "$auth" $api/status | jq -r '.networks.ib.environment | to_entries[] | "\(.key)=\(.value)"') \
+  env $(curl -s -H "$auth" $api/status | jq -r '.networks.ib.infiniband.environment | to_entries[] | "\(.key)=\(.value)"') \
     iblinkinfo -l | grep LinkUp
 }
 links

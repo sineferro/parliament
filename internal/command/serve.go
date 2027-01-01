@@ -52,7 +52,7 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 	fl.StringVar(&cfg.AttachTokens, "attach-tokens", "",
 		"a file, mode 0600: the operator token of all attached nodes, or a YAML map of enclosures to tokens and logins")
 	fl.StringVar(&simulators, "simulators", "",
-		"a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)")
+		"a YAML file of the networks to run over the site's cables, inside or in a flightpath beside the site (default none)")
 	fl.StringVar(&cfg.Listen, "listen", "127.0.0.1:0",
 		"the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path")
 	fl.StringVar(&cfg.TokenFile, "token-file", "",

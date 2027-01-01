@@ -102,7 +102,7 @@ var words = map[string][]string{
 		reconcile.TokenRefused},
 	"Network.kind":           {fabrics.Ethernet, fabrics.Infiniband, fabrics.NVLink},
 	"Network.reason":         fabrics.Reasons,
-	"Network.phase":          {fabrics.Down, fabrics.Starting, fabrics.Up, fabrics.Failed},
+	"Network.phase":          {fabrics.Down, fabrics.Starting, fabrics.Up, fabrics.Failed, fabrics.Unknown},
 	"Fault.kind":             fabrics.Faults,
 	"Period.verdict":         fabrics.Verdicts,
 	"MAC.role":               {"host", "bmc"},

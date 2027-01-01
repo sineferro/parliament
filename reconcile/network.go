@@ -42,10 +42,16 @@ type Networks interface {
 	Knows(a FaultAct) error
 	// LeavesMoved says whether a cable is of a network in which it is down for as long as its plug is in another port of it.
 	LeavesMoved(l site.Link) bool
+	// Reaches says whether what runs the networks can have the plug of a link, by its name, in a port, as sw-1/p0. That is so for
+	// every port that is of none of them.
+	Reaches(link, port string) bool
 	// Do does an act now, and tells the log of what changed by it, with the act's number. The error is a FaultError where the
 	// network refuses it.
 	Do(ctx context.Context, a FaultAct, id int) error
 }
+
+// ErrPort is a move of a plug to a port that what runs the networks does not have, though it is of one of them.
+var ErrPort = errors.New("reconcile: what runs the networks does not have the port")
 
 // ErrFault is a FaultAct with a kind that there is not.
 var ErrFault = errors.New("reconcile: there is no fault of the kind")

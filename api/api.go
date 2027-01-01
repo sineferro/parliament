@@ -17,6 +17,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/api/gqlguard"
 	"github.com/sineferro/libhootl/api/operator"
@@ -158,6 +159,7 @@ type status struct {
 	Run  string `json:"run" doc:"Another text each time that parliament starts."`
 	Clock
 	Lead duration.Duration `json:"lead" doc:"How long ahead of an instant the nodes are told of an act."`
+	Mode string            `json:"mode" doc:"Always 'free': no parent sets the facts of a site." enum:"free"`
 	reconcile.State
 	Networks map[string]fabrics.Status `json:"networks" doc:"The networks that run inside, by name."`
 	Trust
@@ -175,7 +177,8 @@ func (s *server) status(ctx context.Context, _ *struct{}) (status, error) {
 	if !operator.MayDoEverything(ctx) {
 		state, networks = stateForReaders(state), networksForReaders(networks)
 	}
-	return status{s.Name, s.Log.Run(), now, events.Measured(s.Keeper.Lead()), state, networks, Trust{len(why) == 0, why}}, nil
+	trust := Trust{len(why) == 0, why}
+	return status{s.Name, s.Log.Run(), now, events.Measured(s.Keeper.Lead()), driven.Free, state, networks, trust}, nil
 }
 
 // trusted is the state, the networks inside as they were then or later, and every reason not to trust it. A restore that ends in
@@ -276,6 +279,8 @@ func (s *server) startNetwork(_ context.Context, in *operator.Body[networkBody])
 		return &refusal{status: http.StatusConflict, Reason: "not-ended"}
 	case errors.Is(err, fabrics.ErrNotStarted):
 		return &refusal{status: http.StatusBadGateway, Reason: "not-started"}
+	case errors.Is(err, fabrics.ErrNoAnswer):
+		return &refusal{status: http.StatusBadGateway, Reason: reconcile.NoAnswer}
 	}
 	return err
 }
@@ -289,6 +294,8 @@ func (s *server) period(_ context.Context, in *operator.Body[networkBody]) (fabr
 		return p, &refusal{status: http.StatusConflict, Reason: noLimit}
 	case errors.Is(err, fabrics.ErrDown):
 		return p, &refusal{status: http.StatusConflict, Reason: reconcile.NetworkDown}
+	case errors.Is(err, fabrics.ErrNoAnswer):
+		return p, &refusal{status: http.StatusBadGateway, Reason: reconcile.NoAnswer}
 	}
 	return p, err
 }

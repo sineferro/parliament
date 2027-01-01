@@ -126,13 +126,13 @@ func TestRackNetworks(t *testing.T) {
 		t.Fatalf("there are %d GPUs", len(ids))
 	}
 	var status struct {
-		Networks map[string]struct{ NMXC string }
+		Networks map[string]struct{ NVLink struct{ NMXC string } }
 	}
 	o.call("GET", "/v0/status", "", &status)
 	until := func(what string, is func(answer []byte, err error) bool) {
 		t.Helper()
 		for {
-			answer, err := gpus(o.ctx, status.Networks["nvl"].NMXC)
+			answer, err := gpus(o.ctx, status.Networks["nvl"].NVLink.NMXC)
 			if is(answer, err) {
 				return
 			}

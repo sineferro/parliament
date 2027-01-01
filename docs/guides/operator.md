@@ -742,7 +742,8 @@ other port. A move to the port that the plug is in already is none.
 
 - A port that has a plug gives it up: the two change places, both out for the same two seconds. The plug of an `a` end never
   moves, so its port is refused as 409 `conflict`. A port of another width than `b` is refused as `bad-body`. The cable keeps a
-  `width` of its own. The port may be any that the `ports` of its kind has.
+  `width` of its own. The port may be any that the `ports` of its kind has, but for [spares of a
+  flightpath](flightpath-beside.md#set-it-up) beside the site, which are refused as 409 `unknown-port`.
 - The link then goes by the power of the enclosure that its plug is in, and no more by that of `b`. The port that was left has no
   link.
 - The end of a move is no act of its own, so `schedule` does not have it and `schedule/clear` leaves it. The events of the link
@@ -816,8 +817,9 @@ There is no `cause` for anything else.
 
 ### Networks inside
 
-[flightpath](https://github.com/sineferro/flightpath) makes networks of the site's cables, and parliament can run them itself.
-`--simulators FILE` says which:
+[flightpath](https://github.com/sineferro/flightpath) makes networks of the site's cables. Parliament runs them in its own
+process, as this section says, or uses [a flightpath beside it](flightpath-beside.md). All else here is the same for both.
+`--simulators FILE` says which, and [the reference](../reference/simulators-file.md) has all its keys but those of each kind:
 
 ```yaml
 apiVersion: parliament/v0
@@ -837,13 +839,13 @@ networks:
       nmxc: {listen: "127.0.0.1:9370"}
 ```
 
-**Each is a network of the site file, by its name.** It has the technology, the ports and the cables that the site has for it, so
-two fabrics of one kind run beside each other, and nothing of that is told here. InfiniBand runs as `EDR`, `HDR` or `NDR`. The
-ports of a kind that `joins` are its switch's, and in InfiniBand each has a `number`, or a name that ends in one. A cable that is
-moved to a port of another network leads nowhere. Within its own network Ethernet follows it, and InfiniBand and NVLink do not:
-the status then has the link up at the new port, and in the network it is down until the plug is back. A cable of which the site
-file has only one end in a network is in none, also once its plug is moved to a port of that network. `parliament check SITE
---simulators FILE` holds the one file to the other without running them.
+**Each is a network of the site file, by its name.** It has the technology, the ports and the cables that the site has for it,
+so two fabrics of one kind run beside each other, and nothing of that is told here. InfiniBand runs as `EDR`, `HDR` or `NDR`.
+The ports of a kind that `joins` are its switch's, and in InfiniBand each has a `number`, or a name that ends in one. A cable
+that is moved to a port of another network, or of a switch without any cable of its own, leads nowhere. Within its own network
+Ethernet follows it, and InfiniBand and NVLink do not: the status then has the link up at the new port, and in the network it is
+down until the plug is back. A cable of which the site file has only one end in a network is in none, also once its plug is
+moved to a port of that network. `parliament check SITE --simulators FILE` holds the one file to the other without running them.
 
 The keys mean what the options of the command `flightpath` mean, with the same defaults. It has none for `gpuPort` and
 `gpuProcessor`, regular expressions that say which GPU a port is of, or a Processor in Redfish, by their one group. The
@@ -876,10 +878,11 @@ curl -H "Authorization: Bearer $token" $api/v0/networks/start -d '{"network": "l
 That is answered with 204 once the network is up, which it may be already, and with 502 `not-started` if it failed again. For a
 moment after a network has failed it can be 409 `not-ended`, as what it ran is still ending: ask again.
 
-`networks` in the status has each with its `phase`, which is `down`, `starting`, `up` or `failed`, its `failures` and `faults`,
-and where to reach it: `nmxc` for NMX-C, `ufm` for UFM's API, `environment` for programs as `iblinkinfo`, `neighbours` for the
-file of what each switch hears by LLDP. One that is `failed` has a `reason`, and the same for people as `error`, which is no
-fixed text:
+`networks` in the status has each with its `phase`, which is `down`, `starting`, `up`, `failed` or, with a flightpath beside the
+site, [`unknown`](flightpath-beside.md#when-it-is-lost), its `failures` and `faults`, and by the name of its kind where to reach
+it: `nvlink` has `nmxc` for NMX-C, `infiniband` has `ufm` for UFM's API and `environment` for programs as `iblinkinfo`, and
+`ethernet` has `neighbours` for the file of what each switch hears by LLDP. One that is `failed` has a `reason`, and the same for
+people as `error`, which is no fixed text:
 
 | `reason` | What happened |
 |---|---|
@@ -898,6 +901,7 @@ events are:
 | `network-trouble` | The network | `on`, with `error` beside it, or `off` |
 | `network-fault` | `NETWORK/KIND` or `NETWORK/KIND/OF` | `on` or `off` |
 | `network-refused` | The same | Why a fault that had waited, or that a restore was to make or mend, was not |
+| `network-unknown` | None | Why [nothing is heard](flightpath-beside.md#when-it-is-lost) of the networks, or `half-restored` |
 
 The networks see the cables and the power as the site has them, at the site's time. A link that is `up` has its cable in and power
 at both ends. It does not say that a program is there: that of a card may have died, and the link stays up. While the site stands,
@@ -919,9 +923,9 @@ data: {listen: "192.0.2.1:8432", ports: [host-3/hca0, "host-4/hca0=02:a5:00:00:0
 ```
 
 `listen` is the UDP address that the cards send to. Each of `ports` is the port of the site that a card is at, and behind the `=`
-the GUID of that port, if the card has one already. Without it the GUID is made from the name, and `guids` of the network in the
-status has it. **Two ports whose GUIDs follow each other are refused**, as `...:71:11` and `...:71:12`: the adapter has the GUID
-before that of its port, so leave out every second number. [flightpath's
+the GUID of that port, if the card has one already. Without it the GUID is made from the name, and `infiniband.guids` of the
+network in the status has it. **Two ports whose GUIDs follow each other are refused**, as `...:71:11` and `...:71:12`: the adapter
+has the GUID before that of its port, so leave out every second number. [flightpath's
 guide](https://github.com/sineferro/flightpath/blob/main/docs/guides/infiniband.md#the-guid-of-a-card) has the rest.
 
 #### Limits of cables
@@ -1008,6 +1012,7 @@ one that is not up as `network-down`.
 | `node-failed` | Something went wrong in a node that nobody asked for. The status has [what it is](#what-went-wrong-in-a-node) as `failed` of its enclosure | It is accepted |
 | `network-down` | A [network that runs inside](#networks-inside) is not up | It is up |
 | `network-failed` | Such a network failed | It is accepted |
+| `network-unknown` | [Nothing is heard](flightpath-beside.md#when-it-is-lost) of the networks, or was for a while | They are known again, and it is accepted |
 | `network-trouble` | Something went wrong by itself in such a network, and is tried again | It is over |
 | `cut-short` | The `serve` before this one was killed, or ended in the midst of an act. What the nodes made of its last acts is not known | It is accepted |
 | `dropped` | An act waited as the `serve` before this one ended, and will not be done | It is accepted |
@@ -1465,9 +1470,11 @@ are those that parliament starts nodes with, so they are not compared where ever
 those.
 
 The [networks inside](#networks-inside) must have the names and kinds that the snapshot has, else it is refused as
-`other-networks`. A network that the snapshot does not have stays as it is, without faults. One that is not up as the site is
-restored gets the faults of the snapshot once it is, and until then a new snapshot has them too. If it is up and does not take one
-within a minute, there is a `network-refused` event that says why, as `no-switch`, or `no-answer`.
+`other-networks`. In the file they are one part, which has the number of the site's last event at the instant, as the file
+itself does. A part with another number is of another instant, and the file is refused as `not-snapshot`. A network that the
+snapshot does not have stays as it is, without faults. One that is not up as the site is restored gets the faults of the
+snapshot once it is, and until then a new snapshot has them too. If it is up and does not take one within a minute, there is a
+`network-refused` event that says why, as `no-switch`, or `no-answer`.
 
 The faults that a network has and the snapshot does not are mended. Where the network is still busy with something else after 5 s,
 or does not mend one, they stay, each with a `network-refused` event. The status has them, and each can be mended by hand.

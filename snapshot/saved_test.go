@@ -84,8 +84,8 @@ func everything(of Of) (*Snapshot, Kept) {
 		Before: []string{"late"}, Half: true, Ended: true, Counted: map[string]map[string]uint64{"tray-1": {"failures": 1}},
 		Found: map[string]timing.Found{"tray-1": {Seed: "a-seed", Scale: 2}}}}
 	snap := &Snapshot{Of: of, Doubts: []string{"late"}, Nodes: map[string]Node{},
-		Networks: map[string]Network{"fabric": {Kind: "InfiniBand", State: "a state", Faults: []reconcile.Fault{fault.Fault}}},
-		Plant:    json.RawMessage(`{"plant":{},"seen":{}}`),
+		Step: 7, Fabric: &Part{Step: 7, State: []byte("a state")},
+		Plant: json.RawMessage(`{"plant":{},"seen":{}}`),
 		Site: reconcile.Saved{Facts: held, Refused: map[string][]string{"tray-1": {"unit.power"}},
 			Stuck: map[string][]string{"tray-1": {"nv0.link"}}}}
 	for i, act := range waiting {

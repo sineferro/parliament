@@ -52,7 +52,11 @@ of the linter, as its table is closed: a package that has no place fails, and fi
 2. **Nodes.** `fleet` runs the nodes, and does not know what the site makes of them. What speaks to one is tyto's own client,
    `nodeapi`.
 3. **Keeping them.** `timing`, `reconcile` and `snapshot` keep the nodes as the facts are, and `events` has what happened.
-4. **Networks inside.** `fabrics` runs networks of flightpath over the cables and the power, and alone imports what runs them.
+4. **Networks.** `fabrics` has networks of flightpath run over the cables and the power, and alone imports what runs them. It asks
+   for all by one interface in the words of flightpath's API. Behind that are the library in this process or a flightpath beside
+   it, and only the opening knows which. The site says what was pulled, moved and switched, and flightpath what a link is then.
+   `internal/beside` has what is no matter of networks: where such a program is, what numbers the steps that it is told, why it
+   is not known how it is, and how it is taken back.
    `plant` does the same with updraft: it steps the power and the heat by what `reconcile` last read, and has no equation.
 5. **Drivers.** `api` shows and steers all that, and holds none of it. `graph` answers its questions in GraphQL: it walks the
    graph that `facts` works by, and has the names of the site file from the side that `facts` has no use for. `scenario` is a
@@ -81,11 +85,12 @@ change to one of these goes there.
 | `graph`, `api` | The limits on a question in GraphQL and the form of its answer, from `gqlguard` |
 | `internal/command`, `internal/serve` | How a command line ends and is documented, from `program` |
 | `site`, `scenario`, `fabrics`, `lab`, `internal/command` | The reading of a YAML file, and what is wrong with it, from `yamlfile` |
-| `internal/serve`, `fabrics` | The files of tokens and keys, from `secret` and `reread` |
+| `internal/serve`, `fabrics`, `internal/beside` | The files of tokens and keys, from `secret` and `reread` |
 | `internal/serve` | The API's TLS and its socket, from `tlsfiles` and `unixsocket` |
 | `snapshot` | The files of a state, whole or not there at all, from `sealed` |
 | `fleet` | The running of a node's process and its end, from `group`, and the lock on a run directory, from `dirlock` |
-| `api`, `scenario`, `snapshot` | The reading of an answer or a file up to a limit, from `bounded` |
+| `fabrics`, `internal/beside` | How a layer is driven and asked, from `driven` and `client` |
+| `api`, `scenario`, `snapshot`, `internal/beside` | The reading of an answer or a file up to a limit, from `bounded` |
 
 ## What comes from flightpath
 
@@ -95,7 +100,7 @@ parliament's.
 | Package here | Takes |
 |---|---|
 | `network` | The reports on a network and on routes, and the making of one |
-| `fabrics` | What runs a network |
+| `fabrics` | What runs a network, and the API and the client of a flightpath beside the site |
 | `site` | The reading of a blocking factor and a throughput, from `topology/cabling` |
 
 No other package imports it.

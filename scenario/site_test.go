@@ -356,7 +356,7 @@ func (d *demo) answers(w http.ResponseWriter, r *http.Request) {
 			enclosures[name] = map[string]any{"state": "joined", "life": 1, "powered": true}
 		}
 		answer(w, 200, map[string]any{"site": "demo", "run": "1", "seq": d.log.Last(), "now": d.now(), "scale": d.scale,
-			"lead": duration.Of(lead), "facts": state, "networks": map[string]any{},
+			"lead": duration.Of(lead), "mode": "free", "facts": state, "networks": map[string]any{},
 			"enclosures": enclosures, "standIns": map[string]any{},
 			"valid": len(d.why) == 0, "why": append([]string{}, d.why...)})
 	case "GET /v0/schedule":

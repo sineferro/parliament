@@ -35,13 +35,14 @@ var doubted = map[string]string{
 	NewRun:       "new-run",
 	NodeFailed:   "node-failed",
 
-	NetworkFailed: "network-failed",
+	NetworkFailed:  "network-failed",
+	NetworkUnknown: "network-unknown",
 }
 
 // ofState is the doubts of what the site is, and not of how a run of it went. They outlive the run, and an operator can accept
 // them.
 var ofState = []string{doubted[CutShort], doubted[HalfRestored], doubted[Dropped], doubted[NewRun],
-	doubted[NodeFailed], doubted[NetworkFailed]}
+	doubted[NodeFailed], doubted[NetworkFailed], doubted[NetworkUnknown]}
 
 // IsDoubt says whether a word is one that Doubts may give.
 func IsDoubt(word string) bool { return slices.Contains(slices.Collect(maps.Values(doubted)), word) }

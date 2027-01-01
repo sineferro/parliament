@@ -66,7 +66,8 @@ func TestInfiniband(t *testing.T) {
 		t.Error("the period of one without limits is", err)
 	}
 	s := l.Status()["ib"]
-	if s.Kind != Infiniband || !strings.HasPrefix(s.UFM, own+":") || s.Environment["LD_PRELOAD"] != os.DevNull {
+	if at := s.InfiniBand; s.Kind != Infiniband || !strings.HasPrefix(at.UFM, own+":") ||
+		at.Environment["LD_PRELOAD"] != os.DevNull {
 		t.Errorf("it is %+v", s)
 	}
 	l.must(l.on("ib", "manager-crash", "", true))

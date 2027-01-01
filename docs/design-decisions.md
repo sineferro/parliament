@@ -32,9 +32,13 @@ would make a feed that carries too little. So its platform has the numbers, or t
 and not which power supply is on which. For a machine with several feeds such a list is refused with the map to write, as either
 guess would make a wrong machine that looks right. One source is no guess: it feeds all of them.
 
-**The networks run inside parliament**, and not in a flightpath beside it. So there is one API to drive a site, a fault of a
-network is an act at an instant like any other, and a snapshot has machines and networks of one instant. The price is that a
-flood of frames takes processors from the process that keeps the site's time.
+**The networks run inside parliament, or in a flightpath beside it**, by one setting, and a driver does not see which. There is
+one API to drive a site, a fault of a network is an act at an instant like any other, and a snapshot has machines and networks
+of one instant. Inside is the default, as nothing can be lost between the two. Its price is that a flood of frames takes
+processors from the process that keeps the site's time.
+
+**A flightpath beside the site is told all at once.** Every change sends the whole state, with a number. That costs more bytes
+than the change alone, and in turn nothing has to be worked out after a loss: what it was told last is all there is.
 
 **A period of a network with limits is no part of a run's verdict.** It says whether two runs of a job can be compared, and a site
 is as sound with a limit that was not kept as with one that was. Whoever compares asks for it, and the call is flightpath's own.

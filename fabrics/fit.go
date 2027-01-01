@@ -12,13 +12,15 @@ import (
 	"github.com/sineferro/flightpath/network/ib"
 	"github.com/sineferro/flightpath/topology/cabling"
 
-	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
 
 // fit gives each network the technology, the ports and the cables that the site has for the network of its name, so that
 // nobody tells them twice. file is the site's.
 func (c *Config) fit(s *site.Site, file string) error {
+	if c.beside != nil {
+		return c.fitBeside(s, file)
+	}
 	for _, name := range sortedKeys(c.networks) {
 		n := c.networks[name]
 		f := fitter{Site: s, file: file, name: name, where: "networks." + name}
@@ -26,6 +28,23 @@ func (c *Config) fit(s *site.Site, file string) error {
 			return err
 		}
 		c.networks[name] = n
+	}
+	return nil
+}
+
+// fitBeside has every network of the site that flightpath can run. Which of them it does run only that can tell.
+func (c *Config) fitBeside(s *site.Site, file string) error {
+	kinds := map[string]string{cabling.Ethernet: Ethernet, cabling.InfiniBand: Infiniband, cabling.NVLink: NVLink}
+	for name, of := range s.Networks {
+		family, err := cabling.Family(of.Technology)
+		if err != nil || kinds[family] == "" {
+			continue
+		}
+		f := fitter{Site: s, name: name}
+		c.networks[name] = configured{kind: kinds[family], has: f.has, adapter: f.adapter, stands: f.stands}
+	}
+	if len(c.networks) == 0 {
+		return fmt.Errorf("flightpath: %s has no network for it", file)
 	}
 	return nil
 }
@@ -46,8 +65,15 @@ func (f *fitter) port(e fabric.End) (site.Port, bool) {
 	return p, is && p.Network == f.name
 }
 
+func (f *fitter) has(e fabric.End) bool        { _, is := f.port(e); return is }
 func (f *fitter) adapter(e fabric.End) bool    { p, is := f.port(e); return is && p.Joins == "" }
 func (f *fitter) switchPort(e fabric.End) bool { p, is := f.port(e); return is && p.Joins != "" }
+
+// stands says whether an enclosure has a port in this network.
+func (f *fitter) stands(enclosure string) bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(f.Kinds[f.Enclosures[enclosure].Kind].Network)),
+		func(p site.Port) bool { return p.Network == f.name })
+}
 
 // isSwitch says whether an enclosure has a switch in this network.
 func (f *fitter) isSwitch(enclosure string) bool {
@@ -69,7 +95,7 @@ func (f *fitter) fit(c *configured) error {
 			}
 		}
 	}
-	c.has = func(e fabric.End) bool { _, is := f.port(e); return is }
+	c.has, c.adapter, c.stands = f.has, f.adapter, f.stands
 	if !slices.ContainsFunc(f.Links, func(l site.Link) bool { return c.has(end(l.A)) && c.has(end(l.B)) }) {
 		return f.wrong("", " has no cable of it")
 	}
@@ -193,20 +219,3 @@ func (f *fitter) gpus(pattern *regexp.Regexp) error {
 }
 
 func end(e site.End) fabric.End { return fabric.End{Enclosure: e.Enclosure, Port: e.Component} }
-
-// stateOf is the cables of a network. One that is moved to a port of no such network leads nowhere. Which they are goes by the
-// ends that the site file has and not by where a plug is: InfiniBand fails if there are others while it runs.
-func (c configured) stateOf(all reconcile.Cables) fabric.State {
-	s := stateOf(all)
-	s.Links = slices.DeleteFunc(s.Links, func(l fabric.Link) bool { return !c.has(l.A) || !c.has(l.B) })
-	ends := map[string]bool{}
-	for i := range s.Links {
-		l := &s.Links[i]
-		if l.To != (fabric.End{}) && !c.has(l.To) {
-			l.To, l.Up = fabric.End{}, false
-		}
-		ends[l.A.Enclosure], ends[l.B.Enclosure], ends[l.To.Enclosure] = true, true, true
-	}
-	maps.DeleteFunc(s.Enclosures, func(name string, _ fabric.Enclosure) bool { return !ends[name] })
-	return s
-}

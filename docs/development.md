@@ -42,6 +42,9 @@ go build -C ../tyto -o ../bin/tyto .
 make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath ../tyto/testing/roost)"
 ```
 
+`PARLIAMENT_FLIGHTPATH` names a flightpath program in the same way. With it the tests that every form of running the networks
+has to pass, in `fabrics`, run with a real one beside the site too, and without it that one is skipped.
+
 Most of them are in `internal/command/e2e`, and need Linux. They start the test binary itself as parliament, so that what is
 signalled and killed is the real thing. `TestDriven` in `internal/serve` has the twelve tests of [the
 contract](reference/contract.md), on fake nodes and on real ones.

@@ -68,12 +68,17 @@ var anAct = refuses(map[int][]string{
 }, nil)
 
 // aMove is what one that can move a plug is refused with.
-var aMove = append(refuses(map[int][]string{http.StatusConflict: {"conflict"}}, nil), anAct...)
+var aMove = append(refuses(map[int][]string{http.StatusConflict: {"conflict", unknownPort}}, nil), anAct...)
 
 // maxOperated is the most of a body that hands an act on: what tyto takes of the numbers of a large machine.
 const maxOperated = 1 << 20
 
-const noFeed = "no-feed" // nothing could tell the node of its AC
+const (
+	noFeed      = "no-feed"      // nothing could tell the node of its AC
+	unknownPort = "unknown-port" // a flightpath beside the site does not have it
+)
+
+const noFlightpath = "The flightpath beside the site, which runs the networks, does not answer."
 
 const heldByAnother = "What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it " +
 	"sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told."
@@ -338,11 +343,12 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid"},
 				http.StatusConflict:           {"not-ended"},
-				http.StatusBadGateway:         {"not-started"},
+				http.StatusBadGateway:         {reconcile.NoAnswer, "not-started"},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
-				"invalid":     "No network of that name runs inside.",
-				"not-started": "The network failed again. The status has why.",
+				"invalid":          "No network of that name runs.",
+				"not-started":      "The network failed again. The status has why.",
+				reconcile.NoAnswer: noFlightpath,
 			}),
 			Do: operator.Does(s.startNetwork),
 		},
@@ -357,8 +363,9 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid"},
 				http.StatusConflict:           {reconcile.NetworkDown, noLimit},
+				http.StatusBadGateway:         {reconcile.NoAnswer},
 				http.StatusServiceUnavailable: {"stopping"},
-			}, map[string]string{"invalid": "No network of that name runs inside."}),
+			}, map[string]string{"invalid": "No network of that name runs.", reconcile.NoAnswer: noFlightpath}),
 			Do: operator.Gives(s.period),
 		},
 		{
@@ -401,8 +408,9 @@ func (s *server) calls() []operator.Call {
 				"is nearer than the lead is done at once, and has a number too.",
 			Example: `{"act": "facts-feed", "body": {"feed": "whip-1", "on": false}, "after": "10s"}`,
 			Refuses: refuses(map[int][]string{
-				http.StatusBadRequest:         {"bad-body", "invalid", "past", "no-act"},
-				http.StatusConflict:           {"conflict", "site-holds", "held-by-another", noFeed, snapshot.HalfRestored},
+				http.StatusBadRequest: {"bad-body", "invalid", "past", "no-act"},
+				http.StatusConflict: {"conflict", unknownPort, "site-holds", "held-by-another", noFeed,
+					snapshot.HalfRestored},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
 				"no-act": "There is no such act, it is none that can wait, or the tyto of the nodes of `enclosures` does not " +
@@ -429,7 +437,7 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body"},
 				http.StatusConflict: {"exists", snapshot.NotJoined, snapshot.NoSnapshot, snapshot.ScaleRefused,
-					snapshot.ActScheduled, snapshot.HalfRestored},
+					snapshot.ActScheduled, snapshot.HalfRestored, snapshot.NetworkUnknown},
 				http.StatusNotFound:            {"no-file"},
 				http.StatusInternalServerError: {"not-written"},
 				http.StatusServiceUnavailable:  {"stopping"},
@@ -448,7 +456,8 @@ func (s *server) calls() []operator.Call {
 				http.StatusNotFound:   {"no-file"},
 				http.StatusConflict: {snapshot.OtherSite, snapshot.OtherName, snapshot.OtherAccounts, snapshot.OtherRoost,
 					snapshot.NotJoined, snapshot.NoSnapshot, snapshot.ScaleRefused, snapshot.NotRestored, snapshot.HalfRestored,
-					snapshot.SiteStands, snapshot.OtherNetworks, snapshot.OtherPlant},
+					snapshot.SiteStands, snapshot.OtherNetworks, snapshot.OtherPlant,
+					snapshot.NetworkUnknown, snapshot.NetworkDown},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{"bad-body": "`file` is not there, or no whole path."}),
 			Do: operator.Gives(s.restore),

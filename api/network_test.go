@@ -27,7 +27,8 @@ func (networks) Knows(a reconcile.FaultAct) error {
 	return nil
 }
 
-func (networks) LeavesMoved(site.Link) bool { return false }
+func (networks) LeavesMoved(site.Link) bool  { return false }
+func (networks) Reaches(string, string) bool { return false }
 
 func (n networks) Do(_ context.Context, a reconcile.FaultAct, _ int) error {
 	if a.Of == "" {
@@ -100,7 +101,8 @@ func TestNetworkStart(t *testing.T) {
 		status int
 		reason string
 	}{{nil, 204, ""}, {reconcile.ErrUnknown, 400, "invalid"}, {fabrics.ErrNotEnded, 409, "not-ended"},
-		{fabrics.ErrNotStarted, 502, "not-started"}, {errors.New("a fault of the program"), 500, "internal-error"}} {
+		{fabrics.ErrNotStarted, 502, "not-started"}, {fabrics.ErrNoAnswer, 502, "no-answer"},
+		{errors.New("a fault of the program"), 500, "internal-error"}} {
 		says = c.err
 		status, got := r.call("POST", "/v0/networks/start", `{"network": "lan"}`)
 		if reason, _ := child(got, "reason").(string); status != c.status || reason != c.reason {
@@ -121,16 +123,16 @@ func TestNetworkPeriod(t *testing.T) {
 		r.cfg.Period = func(_ context.Context, name string) (fabrics.Period, error) { asked = name; return is, says }
 	})
 	const path = "/v0/networks/period"
-	is = fabrics.Period{Seconds: 2, Verdict: fabrics.Verdicts[0], Cables: []fabrics.Carried{}}
-	want := map[string]any{"seconds": 2., "verdict": fabrics.Verdicts[0], "spoiled": 0., "cables": []any{}}
+	is = fabrics.Period{Seconds: 2, Verdict: "kept", Cables: []fabrics.Carried{}}
+	want := map[string]any{"seconds": 2., "verdict": "kept", "spoiled": 0., "cables": []any{}}
 	if status, got := r.call("POST", path, `{"network": "ib"}`); status != 200 || asked != "ib" ||
 		!reflect.DeepEqual(got, any(want)) {
 		t.Errorf("of %q it answered %d %v", asked, status, got)
 	}
-	is = fabrics.Period{Seconds: 3, Verdict: fabrics.Verdicts[2], Spoiled: .25, Because: []string{"late"},
+	is = fabrics.Period{Seconds: 3, Verdict: "cannot-tell", Spoiled: .25, Because: []string{"late"},
 		CannotWait: []string{"a/h"}, Cables: []fabrics.Carried{{From: "a/h", To: "s/1", Limit: 4, Bytes: 5, Packets: 6,
 			Share: .5, Waited: .125, Lost: 7}}}
-	want = map[string]any{"seconds": 3., "verdict": fabrics.Verdicts[2], "spoiled": .25, "because": []any{"late"},
+	want = map[string]any{"seconds": 3., "verdict": "cannot-tell", "spoiled": .25, "because": []any{"late"},
 		"cannotWait": []any{"a/h"}, "cables": []any{map[string]any{"from": "a/h", "to": "s/1", "limit": 4., "bytes": 5.,
 			"packets": 6., "share": .5, "waited": .125, "lost": 7.}}}
 	if status, got := r.call("POST", path, `{"network": "ib"}`); status != 200 || !reflect.DeepEqual(got, any(want)) {
@@ -179,5 +181,22 @@ func TestStatusOfNetworks(t *testing.T) {
 	}
 	if got := newRig(t).get("/v0/status"); !reflect.DeepEqual(got["networks"], any(map[string]any{})) {
 		t.Errorf("a site without any has %v", got["networks"])
+	}
+}
+
+// A move that what runs the networks cannot follow is refused, now and for later, and the plug stays.
+func TestAPortThatTheNetworksDoNotHave(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, func(r *rig) { r.cfg.Keeper.Inside(networks{}) })
+	const move = `{"link": "a/nv0", "to": "b/nv1"}`
+	for path, body := range map[string]string{"/v0/facts/link": move,
+		"/v0/schedule/add": `{"act": "facts-link", "body": ` + move + `, "after": "1h"}`} {
+		status, answer := r.call("POST", path, body)
+		if m, _ := answer.(map[string]any); status != 409 || m["reason"] != "unknown-port" {
+			t.Errorf("%s answered %d %v", path, status, answer)
+		}
+	}
+	if status, answer := r.call("POST", "/v0/facts/link", `{"link": "a/nv0", "loss": 0.5}`); status != 200 {
+		t.Errorf("a loss answered %d %v", status, answer)
 	}
 }
