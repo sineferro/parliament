@@ -7,11 +7,17 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"slices"
 	"time"
 
+	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/internal/each"
 )
+
+// apart is how far by the computer's clock the time of a part may be off a line that is not new to it. The clocks of two
+// computers are off by as much.
+const apart = 25 * time.Millisecond
 
 // Line is how the site's time goes from an instant of the computer's clock on.
 type Line struct {
@@ -61,11 +67,16 @@ func (t *Timing) Ask(ctx context.Context) error {
 // Follow has the time go by a line that another said, and gives what brings the nodes to it, which may take long. It is of one
 // Timing that Follow alone moves. The time never goes back: if it is ahead of the line it stands until that has reached it, but
 // for the first line and for one that says the time anew, as another run of the site does.
+//
+// A line that comes long after its epoch has found the nodes at the scale of before it, so they are at another time than the site
+// from then on. That is told of each as events.Missed.
 func (t *Timing) Follow(l Line, anew bool) (nodes func(context.Context)) {
 	t.mu.Lock()
 	now := t.now()
 	b := now + float64(l.Epoch.Sub(t.base.Now().Round(0)))
 	is := stretch{base: b, site: l.Site.Round(0).UTC(), scale: l.Scale}
+	missed := !anew && b < now &&
+		math.Abs(float64(course{is}.site(now).Sub(t.course.site(now)))) > float64(apart)*max(l.Scale, t.scale())
 	if anew {
 		t.course, t.least = course{is}, time.Time{}
 	} else {
@@ -75,7 +86,7 @@ func (t *Timing) Follow(l Line, anew bool) (nodes func(context.Context)) {
 	}
 	t.signal()
 	t.mu.Unlock()
-	return func(ctx context.Context) { t.turnTo(ctx, b, l.Scale) }
+	return func(ctx context.Context) { t.turnTo(ctx, b, l.Scale, missed) }
 }
 
 func maxTime(a, b time.Time) time.Time {
@@ -86,7 +97,7 @@ func maxTime(a, b time.Time) time.Time {
 }
 
 // turnTo is the second half of SetScale, for a course that has turned already.
-func (t *Timing) turnTo(ctx context.Context, b, scale float64) {
+func (t *Timing) turnTo(ctx context.Context, b, scale float64, missed bool) {
 	if t.exclude(ctx) != nil {
 		return
 	}
@@ -98,7 +109,11 @@ func (t *Timing) turnTo(ctx context.Context, b, scale float64) {
 	}
 	errs := each.Of(all, len(all), turn)
 	if ctx.Err() == nil {
-		t.answering(all, errs, scale)
+		for _, m := range t.answering(all, errs, scale) {
+			if missed {
+				t.told(m, events.Missed, setScale, scale)
+			}
+		}
 		_ = t.sleep(ctx, b)
 	}
 }

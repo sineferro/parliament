@@ -154,6 +154,11 @@ func (c *Client) Give(ctx context.Context, g reconcile.Given) (reconcile.GivenOu
 	return post[reconcile.GivenOutcome](ctx, c, "give", longest, g)
 }
 
+// Stand is that of Program.
+func (c *Client) Stand(ctx context.Context, s reconcile.Stand) (reconcile.Stood, error) {
+	return post[reconcile.Stood](ctx, c, "stand", longest, s)
+}
+
 // Start is that of Program.
 func (c *Client) Start(ctx context.Context, enclosure string) error {
 	_, err := post[struct{}](ctx, c, "start", starting, Started{enclosure})

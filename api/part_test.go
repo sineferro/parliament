@@ -44,7 +44,8 @@ func TestAPartOverItsAPI(t *testing.T) {
 	r, c := asPart(t, true)
 	line := timing.Line{Epoch: r.siteClock.Now(), Site: epoch.Add(time.Hour), Scale: 1}
 	off := facts.Told{Acts: []facts.Act{{Feed: &facts.FeedAct{Feed: "whip"}}}}
-	word := reconcile.Word{Number: 1, Line: &line, Anew: &reconcile.Anew{}, Facts: []reconcile.Said{{Facts: off}},
+	word := reconcile.Word{Number: 1, Line: &line, Anew: &reconcile.Anew{Site: "x", Cut: r.cfg.Plan.Digest()},
+		Facts:  []reconcile.Said{{Facts: off}},
 		Inputs: reconcile.Inputs{"a": {{Signal: "inlet", Value: 21.5}}}}
 	for range 2 {
 		if err := c.Tell(r.ctx, word); err != nil {
@@ -60,8 +61,12 @@ func TestAPartOverItsAPI(t *testing.T) {
 		t.Errorf("another number: %+v", no)
 	}
 	other := reconcile.Word{Number: 2, Facts: []reconcile.Said{{Facts: facts.Told{Acts: []facts.Act{{Feed: &facts.FeedAct{}}}}}}}
-	if err := c.Tell(r.ctx, other); beside.Why(err) != beside.OtherSite {
+	if err := c.Tell(r.ctx, other); beside.Why(err) != beside.OtherFiles {
 		t.Errorf("a feed that it has not: %v", err)
+	}
+	another := reconcile.Word{Number: 2, Line: &line, Anew: &reconcile.Anew{Site: "y", Cut: word.Anew.Cut}}
+	if err := c.Tell(r.ctx, another); beside.Why(err) != beside.OtherParent {
+		t.Errorf("another site: %v", err)
 	}
 
 	report, err := c.News(r.ctx, reconcile.Mark{}, 1, 0)

@@ -271,6 +271,8 @@ func (s *server) start(_ context.Context, in *operator.Body[nodeBody]) error {
 		_ = above.Read(no)
 		no.Enclosure = name
 		return no
+	case errors.Is(err, parts.ErrLost):
+		return &refusal{status: http.StatusBadGateway, Reason: reconcile.PartUnknown, Enclosure: name}
 	case errors.Is(err, fleet.ErrNotExited):
 		return &refusal{status: http.StatusConflict, Reason: "not-exited", Enclosure: name}
 	case err != nil && s.site.Err() == nil:

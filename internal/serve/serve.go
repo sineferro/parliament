@@ -430,6 +430,7 @@ func logSize(s *site.Site) int {
 
 func newSite(f *fleet.Fleet, cfg Config, of snapshot.Of) *running {
 	site, base := cfg.whole(), cfg.Fleet.Clock
+	site.Name = cfg.Fleet.Name // for the Digest, by which a part and its site know each other
 	s := &running{fleet: f, cfg: cfg, log: events.New(logSize(site)), turns: map[string]*sync.Mutex{},
 		tries: map[string]context.CancelFunc{}}
 	s.timing = timing.New(base, site.Start, site.Scale, func(e events.Event) { s.log.Append(e) })
@@ -719,6 +720,7 @@ func (s *running) asked(ctx context.Context, name string) error {
 
 // end is a snapshot.Config's End. A start that is under way is over before that, and its node has joined, so it is ended too.
 func (s *running) end(names []string, restore func() bool) {
+	names = slices.DeleteFunc(names, func(name string) bool { return s.partOf(name) != "" }) // that sees to them
 	for _, name := range names {
 		s.turns[name].Lock()
 		defer s.turns[name].Unlock()

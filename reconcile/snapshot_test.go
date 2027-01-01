@@ -122,7 +122,7 @@ func TestStateIsOfOneMoment(t *testing.T) {
 // A node that comes out of a restore otherwise than the facts have it is told so, though nothing in it changes after that.
 func TestRestoredNodeIsCompared(t *testing.T) {
 	run(t, nil, func(r *rig) {
-		shot, err := r.k.Snapshot(r.Context(), take, 0, func(context.Context) {})
+		shot, err := r.k.Snapshot(r.Context(), take, 0, time.Minute, func(context.Context) {})
 		if err != nil {
 			r.Fatal(err)
 		}
@@ -211,7 +211,7 @@ func TestSnapshotAwaitsWhatIsDue(t *testing.T) {
 				c.then(r)
 				shots := make(chan Shot, 1)
 				go func() {
-					shot, _ := r.k.Snapshot(r.Context(), take, 0, func(context.Context) {})
+					shot, _ := r.k.Snapshot(r.Context(), take, 0, time.Minute, func(context.Context) {})
 					shots <- shot
 				}()
 				synctest.Wait()
@@ -252,7 +252,7 @@ func TestSnapshotIsBetweenTheActs(t *testing.T) {
 		r.timing.asked = nil
 		shots := make(chan Shot, 1)
 		go func() {
-			shot, err := r.k.Snapshot(r.Context(), take, 0, func(context.Context) {})
+			shot, err := r.k.Snapshot(r.Context(), take, 0, time.Minute, func(context.Context) {})
 			if err != nil {
 				r.Error(err)
 			}
@@ -321,7 +321,7 @@ func TestNoActIsOfTheInstantOfASnapshot(t *testing.T) {
 				r.timing.mu.Unlock()
 				shots, over := make(chan Shot, 1), make(chan struct{})
 				go func() {
-					shot, _ := r.k.Snapshot(r.Context(), take, 0, func(context.Context) {})
+					shot, _ := r.k.Snapshot(r.Context(), take, 0, time.Minute, func(context.Context) {})
 					shots <- shot
 				}()
 				synctest.Wait()
@@ -363,7 +363,7 @@ func TestSnapshotAwaitsAnActOnNoNode(t *testing.T) {
 		r.timing.setLead(2 * lead)
 		shots := make(chan Shot, 1)
 		go func() {
-			shot, _ := r.k.Snapshot(r.Context(), take, 0, func(context.Context) {})
+			shot, _ := r.k.Snapshot(r.Context(), take, 0, time.Minute, func(context.Context) {})
 			shots <- shot
 		}()
 		synctest.Wait()
@@ -401,7 +401,7 @@ func TestSnapshotWithMoreLead(t *testing.T) {
 				r.timing.asked = nil
 				now, shots := r.timing.Now(), make(chan Shot, 1)
 				go func() {
-					shot, _ := r.k.Snapshot(r.Context(), take, more, func(context.Context) {})
+					shot, _ := r.k.Snapshot(r.Context(), take, more, time.Minute, func(context.Context) {})
 					shots <- shot
 				}()
 				synctest.Wait()

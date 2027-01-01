@@ -38,6 +38,7 @@ func (s *running) cut() {
 	}
 	if s.cfg.Part {
 		s.part = parts.NewPart(s.cfg.Fleet.Clock, s.keeper, s.timing)
+		s.part.End = s.end
 	}
 }
 

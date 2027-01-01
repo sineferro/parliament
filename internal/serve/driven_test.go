@@ -58,9 +58,6 @@ func TestDriven(t *testing.T) {
 			t.Parallel()
 			d.test(t, drivenSite(t))
 		})
-		if strings.Contains(d.name, "snapshot") {
-			continue // a site in parts has none yet
-		}
 		t.Run("in parts/"+d.name, func(t *testing.T) {
 			t.Parallel()
 			d.test(t, inParts(t, drivenSite(t), map[string][]string{"r1": nil}))
@@ -628,6 +625,7 @@ func aBadSnapshotChangesNothing(t *testing.T, cfg Config) {
 	dir := isolate.SocketDir(t)
 	other, broken := filepath.Join(dir, "other"), filepath.Join(dir, "broken")
 	another := cfg
+	another.Whole, another.Fleet.Site, another.Parts = nil, cfg.whole(), nil // as the parts are of the other name
 	another.Fleet.Name, another.Keep = "another", false
 	d := drive(t, another)
 	d.act("snapshot", `{"file": "`+other+`"}`)

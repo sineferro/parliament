@@ -10,7 +10,8 @@ import (
 )
 
 // waiting is how long of the base clock a snapshot that is tried for, or a restore, waits for what runs the networks and the
-// plant, in all. Either may be a program beside the site that hangs, and nothing of the site is to hang with it.
+// plant, and for the parts of a site that is cut, in all. Each may be a program beside the site that hangs, and nothing of the
+// site is to hang with it.
 const waiting = 10 * time.Second
 
 // allowance is what is left of that.

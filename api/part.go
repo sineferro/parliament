@@ -19,6 +19,7 @@ import (
 	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/parts"
 	"github.com/sineferro/parliament/reconcile"
 )
@@ -62,8 +63,12 @@ func (s *server) refusePart(err error) huma.StatusError {
 	if wrong, is := errors.AsType[driven.WrongNumber](err); is {
 		return &partRefusal{status: http.StatusConflict, Reason: driven.OutOfStep, Expected: wrong.Expected}
 	}
-	if errors.Is(err, facts.ErrUnknown) || errors.Is(err, facts.ErrAct) || errors.Is(err, facts.ErrValue) {
-		return &partRefusal{status: http.StatusConflict, Reason: "other-site"}
+	if errors.Is(err, reconcile.ErrOtherFiles) || errors.Is(err, facts.ErrUnknown) || errors.Is(err, facts.ErrAct) ||
+		errors.Is(err, facts.ErrValue) {
+		return &partRefusal{status: http.StatusConflict, Reason: beside.OtherFiles}
+	}
+	if errors.Is(err, parts.ErrOtherParent) {
+		return &partRefusal{status: http.StatusConflict, Reason: beside.OtherParent}
 	}
 	no := s.refuse(err)
 	if r, is := no.(*refusal); is {
@@ -111,6 +116,9 @@ func (s *server) partCalls() []operator.Call {
 			func(ctx context.Context, c *parts.NodeCall) (parts.NodeAnswer, error) {
 				return s.Part.Node(ctx, *c), nil
 			}),
+		ofSite(s, "stand", `{"do": "hold"}`, maxWord, func(ctx context.Context, b *reconcile.Stand) (reconcile.Stood, error) {
+			return s.Part.Stand(ctx, *b), nil
+		}),
 		ofSite(s, "know", act, 2*maxOperated, func(ctx context.Context, o *reconcile.Operator) (reconcile.Known, error) {
 			return s.Part.Know(ctx, *o), nil
 		}),

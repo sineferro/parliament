@@ -39,6 +39,8 @@ var reasonTexts = map[string]string{
 	"not-started": "The enclosure's node did not come up. `cause` has the word for it.",
 	"not-ended":   "What the network ran has not ended yet. Ask again.",
 
+	reconcile.PartUnknown: "Nothing is heard of the part of the site that the enclosure is in.",
+
 	"no-act":    "The tyto of the nodes of `enclosures` has no such act, and no node was told of it.",
 	"no-answer": "The node did not answer.",
 

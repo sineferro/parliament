@@ -23,6 +23,7 @@ import (
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/timing"
@@ -60,7 +61,7 @@ func three() *site.Site {
 func node(s *site.Site, name string) *fake.Node {
 	c := fake.Config{Feed: "feed-a", Seed: "seed-" + name}
 	if s.Enclosures[name].Kind == "tray" {
-		c.Load, c.Links = "load", map[string]int{"nv0": 2, "nv1": 2, "nv2": 2}
+		c.Inputs, c.Load, c.Links = []string{"inlet"}, "load", map[string]int{"nv0": 2, "nv1": 2, "nv2": 2}
 	}
 	return fake.New(clock.Real(), c)
 }
@@ -93,8 +94,22 @@ type wire struct {
 	lose int // the answers that are lost of the next words
 	tell []reconcile.Word
 
+	hangAt string            // the method of a node, or "scale", with which it begins to hang
+	before map[string]func() // what Stand calls before the part does one of these, once
+	slow   chan struct{}     // what News gives waits for it, nil for not at all
+
 	refuse []error // what Check gives beside what the part says
+
+	ahead time.Duration // the clock of the computer that the part begins on
 }
+
+// off is the clock of another computer.
+type off struct {
+	clock.Clock
+	by time.Duration
+}
+
+func (o off) Now() time.Time { return o.Clock.Now().Add(o.by) }
 
 func (w *wire) at(ctx context.Context) (*place, error) {
 	w.mu.Lock()
@@ -130,6 +145,11 @@ func (w *wire) Tell(ctx context.Context, word reconcile.Word) error {
 	if wrong, is := errors.AsType[driven.WrongNumber](err); is {
 		return &client.Refusal{Reason: driven.OutOfStep, Expected: wrong.Expected}
 	}
+	for no, reason := range map[error]string{ErrOtherParent: beside.OtherParent, reconcile.ErrOtherFiles: beside.OtherFiles} {
+		if errors.Is(err, no) {
+			return &client.Refusal{Reason: reason}
+		}
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.tell = append(w.tell, word)
@@ -146,11 +166,20 @@ func (w *wire) News(ctx context.Context, since reconcile.Mark, told uint64, wait
 		return reconcile.Report{}, err
 	}
 	r := sent(to.part.News(ctx, since, told, wait))
+	w.mu.Lock()
+	slow := w.slow
+	w.mu.Unlock()
+	if slow != nil {
+		<-slow
+	}
 	_, err = w.at(ctx)
 	return r, err
 }
 
 func (w *wire) Node(ctx context.Context, c NodeCall) (NodeAnswer, error) {
+	if c.Method == w.hangAt {
+		w.stands(true)
+	}
 	to, err := w.at(ctx)
 	if err != nil {
 		return NodeAnswer{}, err
@@ -166,7 +195,52 @@ func (w *wire) Know(ctx context.Context, o reconcile.Operator) (reconcile.Known,
 	return sent(to.part.Know(ctx, sent(o))), nil
 }
 
-func (w *wire) Start(context.Context, string) error { return nil }
+// on has do called before the part is asked to do a Stand.
+func (w *wire) on(what string, do func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.before = map[string]func(){what: do}
+}
+
+// drop ends the program of the part without waiting for what it does.
+func (w *wire) drop() {
+	w.mu.Lock()
+	to := w.to
+	w.to = nil
+	w.mu.Unlock()
+	to.end()
+}
+
+func (w *wire) Stand(ctx context.Context, s reconcile.Stand) (reconcile.Stood, error) {
+	w.mu.Lock()
+	do := w.before[s.Do]
+	delete(w.before, s.Do)
+	w.mu.Unlock()
+	type stood struct {
+		reconcile.Stood
+		err error
+	}
+	is := make(chan stood, 1)
+	go func() {
+		if do != nil {
+			do()
+		}
+		to, err := w.at(ctx)
+		if err != nil {
+			is <- stood{err: err}
+			return
+		}
+		is <- stood{sent(to.part.Stand(ctx, sent(s))), nil}
+	}()
+	select {
+	case is := <-is:
+		return is.Stood, is.err
+	case <-ctx.Done(): // and the part may do it later
+		return reconcile.Stood{}, client.ErrNoAnswer
+	}
+}
+
+func (w *wire) Start(ctx context.Context, _ string) error { _, err := w.at(ctx); return err }
 
 func (w *wire) Clocks(context.Context, bool) (json.RawMessage, error) { return nil, nil }
 
@@ -191,6 +265,9 @@ func (w *wire) Give(ctx context.Context, g reconcile.Given) (reconcile.GivenOutc
 }
 
 func (w *wire) Check(ctx context.Context) (all []error, err error) {
+	if w.hangAt == "scale" {
+		w.stands(true)
+	}
 	to, err := w.at(ctx)
 	if err != nil {
 		return nil, err
@@ -203,10 +280,10 @@ func (w *wire) Check(ctx context.Context) (all []error, err error) {
 	return all, err
 }
 
-func (w *world) begin(s *site.Site, run func(context.Context, *place), change func(*place)) *place {
+func (w *world) begin(s *site.Site, base clock.Clock, run func(context.Context, *place), change func(*place)) *place {
 	log := events.New(100_000)
-	t := timing.New(clock.Real(), s.Start, s.Scale, func(e events.Event) { log.Append(e) })
-	p := &place{site: s, timing: t, log: log, keeper: reconcile.New(s, facts.New(s), t, log, clock.Real(), reconcile.Pace{})}
+	t := timing.New(base, s.Start, s.Scale, func(e events.Event) { log.Append(e) })
+	p := &place{site: s, timing: t, log: log, keeper: reconcile.New(s, facts.New(s), t, log, base, reconcile.Pace{})}
 	change(p)
 	ctx, cancel := context.WithCancel(w.Context())
 	var wg sync.WaitGroup
@@ -230,25 +307,47 @@ func (w *world) join(ctx context.Context, p *place) {
 // beginPart runs the program of a part, which waits for the site.
 func (w *world) beginPart(name string) {
 	to := w.to[name]
-	p := w.begin(w.cut.Site(name), func(ctx context.Context, p *place) {
+	base := off{clock.Real(), to.ahead}
+	p := w.begin(w.cut.Site(name), base, func(ctx context.Context, p *place) {
 		if p.part.Begun(ctx) == nil {
 			w.join(ctx, p)
 			p.part.Up()
 		}
-	}, func(p *place) { p.part = NewPart(clock.Real(), p.keeper, p.timing) })
+	}, func(p *place) { p.part = NewPart(base, p.keeper, p.timing) })
 	to.mu.Lock()
 	to.to = p
 	to.mu.Unlock()
 }
 
 // kill ends the program of a part. Its nodes go on.
-func (w *world) kill(name string) {
-	to := w.to[name]
-	to.mu.Lock()
-	p := to.to
-	to.to = nil
-	to.mu.Unlock()
-	p.end()
+func (w *world) kill(name string) { w.to[name].drop() }
+
+// beginSite runs the program of the site above the parts.
+func (w *world) beginSite() {
+	programs := map[string]Program{}
+	for _, name := range w.cut.Names() {
+		programs[name] = w.to[name]
+	}
+	w.parts = New(clock.Real(), 5*time.Second, programs)
+	w.place = *w.begin(three(), clock.Real(), func(ctx context.Context, p *place) {
+		w.join(ctx, &place{site: w.cut.Site(""), keeper: p.keeper})
+		w.parts.Run(ctx, p.keeper)
+	}, func(p *place) {
+		if len(programs) > 0 {
+			p.keeper.Cut(w.cut, w.parts)
+			p.timing.Cut(w.parts)
+		}
+	})
+}
+
+// another is a site over the same parts as w, which has nodes of its own if any part has not all.
+func (w *world) another() *world {
+	is := &world{T: w.T, nodes: w.nodes, cut: w.cut, to: map[string]*wire{}}
+	for name, to := range w.to {
+		is.to[name] = &wire{to: to.to}
+	}
+	is.beginSite()
+	return is
 }
 
 func (w *world) rest(d time.Duration) {
@@ -269,22 +368,10 @@ func run(t *testing.T, parts map[string][]string, test func(*world)) {
 		for name := range s.Enclosures {
 			w.nodes[name] = node(s, name)
 		}
-		programs := map[string]Program{}
 		for _, name := range cut.Names() {
 			w.to[name] = &wire{}
-			programs[name] = w.to[name]
 		}
-		w.parts = New(clock.Real(), 5*time.Second, programs)
-		own := cut.Site("")
-		w.place = *w.begin(s, func(ctx context.Context, p *place) {
-			w.join(ctx, &place{site: own, keeper: p.keeper})
-			w.parts.Run(ctx, p.keeper)
-		}, func(p *place) {
-			if len(parts) > 0 {
-				p.keeper.Cut(cut, w.parts)
-				p.timing.Cut(w.parts)
-			}
-		})
+		w.beginSite()
 		for name := range parts {
 			w.beginPart(name)
 		}

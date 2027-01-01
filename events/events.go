@@ -75,6 +75,7 @@ const (
 
 	PartUnknown = "part-unknown"
 	PartBack    = "part-back"
+	PartClock   = "part-clock"
 )
 
 // Kinds is every kind of an Event, and what it says to a reader of the operator API.
@@ -102,7 +103,7 @@ var Kinds = map[string]string{
 	Dropped:      "An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.",
 	NewRun:       "A node began a new run that nobody asked for, so what tools had done to it is lost.",
 	NodeFailed: "Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, " +
-		"and the value how many, or the key is `new-life`.",
+		"and the value how many, or the key is `new-life`. The value is empty for what a part of the site had before this run.",
 	Network: "A network that runs inside is in another phase, which is the value. The key is its name.",
 	NetworkFailed: "A network that runs inside failed, or for another reason than before. The key is its name, the value why, " +
 		"in the words of `reason` in the status, and `error` has it for people.",
@@ -128,5 +129,7 @@ var Kinds = map[string]string{
 		"last heard of them stands. The key is its name, the value why, in the words of `why` of `parts` in the status, " +
 		"and `error` has it for people.",
 	PartBack: "A part of the site is heard of again, and was told what it missed. The key is its name.",
+	PartClock: "The clock of the computer of a part of the site is too far off the site's for acts to be at their instants " +
+		"there, or is no more. The key is the part's name, the value how far it is ahead, with a minus if behind, or `off`.",
 	Accepted: "An operator took the site as it is. The value is the doubts that this ended.",
 }

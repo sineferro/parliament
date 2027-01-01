@@ -19,6 +19,7 @@ import (
 
 // Site is a file read, its ranges expanded and its names checked: whatever it names, it holds. Every map is by name.
 type Site struct {
+	Name       string    `json:"-"` // what the run of it is called, which no file says: its nodes' identities are of it
 	Start      time.Time // the site time that a run begins at, zero for the wall's
 	Scale      float64
 	Places     map[string]Place

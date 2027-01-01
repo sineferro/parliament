@@ -39,12 +39,14 @@ var doubted = map[string]string{
 	NetworkUnknown: "network-unknown",
 	PlantUnknown:   "plant-unknown",
 	PartUnknown:    "part-unknown",
+	PartClock:      "part-clock",
 }
 
 // ofState is the doubts of what the site is, and not of how a run of it went. They outlive the run, and an operator can accept
 // them.
 var ofState = []string{doubted[CutShort], doubted[HalfRestored], doubted[Dropped], doubted[NewRun],
-	doubted[NodeFailed], doubted[NetworkFailed], doubted[NetworkUnknown], doubted[PlantUnknown], doubted[PartUnknown]}
+	doubted[NodeFailed], doubted[NetworkFailed], doubted[NetworkUnknown], doubted[PlantUnknown], doubted[PartUnknown],
+	doubted[PartClock]}
 
 // IsDoubt says whether a word is one that Doubts may give.
 func IsDoubt(word string) bool { return slices.Contains(slices.Collect(maps.Values(doubted)), word) }

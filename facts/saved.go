@@ -123,7 +123,7 @@ func (m *Model) Restore(s Saved, readings map[string]Reading) ([]Change, error) 
 	}
 	next.asked = map[string]int{}
 	maps.Copy(next.asked, s.Asked)
-	next.facts, next.lies, next.touched = m.facts, m.lies, m.touched
+	next.facts, next.lies, next.touched, next.far = m.facts, m.lies, m.touched, m.far
 	next.ac = nil // what is off in s was so when it was saved, and does not fall now
 	changes := next.settle()
 	*m = *next

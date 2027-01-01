@@ -164,7 +164,7 @@ func (k *Keeper) joinedNodes() (nodes map[string]nodeapi.Node, not map[string]st
 	}
 	for name, r := range k.above.machines() {
 		if state := r.shown().State; state == Joined {
-			not[name] = OfAPart
+			nodes[name] = k.above.to.Node(r.in.name, name)
 		} else if state != Absent {
 			not[name] = state
 		}

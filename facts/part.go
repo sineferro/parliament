@@ -116,6 +116,9 @@ func (m *Model) Tell(s Told) ([]Change, error) {
 	return m.settle(), nil
 }
 
+// Around says how the other ends of the links are that lead out of the part, before a Restore.
+func (m *Model) Around(far map[string]bool) { m.far = maps.Clone(far) }
+
 // LeadsOut says whether a port has a link that leads out of the part that the model is of, and whether it is known how the other
 // end is.
 func (m *Model) LeadsOut(enclosure, component string) (is, known bool) {

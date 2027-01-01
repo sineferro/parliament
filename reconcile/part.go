@@ -27,10 +27,8 @@ type Word struct {
 	Anew   *Anew        `json:"anew,omitempty"`   // in the first after somebody began, or lost the other
 	Inputs Inputs       `json:"inputs,omitempty"` // of enclosures, in place of what each was given before
 	Accept uint64       `json:"accept,omitempty"` // as Keeper.Accept, by the events of the part
+	Over   *Over        `json:"over,omitempty"`   // ends a Hold
 }
-
-// OfAPart is the word for an enclosure that a snapshot cannot have, as a part has its node.
-const OfAPart = "of-a-part"
 
 // Said is what the facts of a part are by an act, which has the number By, or 0.
 type Said struct {
@@ -38,10 +36,22 @@ type Said struct {
 	Facts facts.Told `json:"facts"`
 }
 
+// Over ends the Holds up to a number, as Keeper.Release does with Half. One that comes late does nothing any more.
+type Over struct {
+	Hold uint64            `json:"hold"`
+	Half map[string]string `json:"half,omitempty"`
+}
+
 // Anew says that the Inputs of a Word are all that there are.
 type Anew struct {
 	Site string            `json:"site"` // the run of the site
+	Cut  string            `json:"cut"`  // the digest of what the site file has for the part
+	Over Over              `json:"over"`
 	Runs map[string]string `json:"runs"` // by enclosure, the seed of the last run of its node that the site knows of
+
+	// What was accepted last, as Accept of a Word, which may have been lost with the part. It is of this run of the part.
+	Accepted uint64 `json:"accepted,omitempty"`
+	Of       string `json:"of,omitempty"`
 }
 
 // Inputs is what comes to machines from around them, by enclosure.
@@ -53,7 +63,8 @@ type Mark struct {
 	Events   uint64 `json:"events"`
 	Learnt   uint64 `json:"learnt"`
 	Machines uint64 `json:"machines"`
-	Up       bool   `json:"up"` // every node was read as the part began, or did not answer
+	Restore  uint64 `json:"restore,omitempty"` // the number of the last that the part did
+	Up       bool   `json:"up"`                // every node was read as the part began, or did not answer
 }
 
 // Report is what the keeper of a part says of its nodes: all that is new since a Mark of the same run, and else all since it
@@ -67,6 +78,9 @@ type Report struct {
 	Machines map[string]Machine `json:"machines,omitempty"` // those that are another than before, as they are now
 	Told     uint64             `json:"told"`               // the nodes were told of every Word up to this number
 	Lead     duration.Duration  `json:"lead"`               // the lead of its acts, by the base clock
+	Site     string             `json:"site"`               // the run of the site that the part goes by
+	Clock    time.Time          `json:"clock"`              // what the computer's clock says as this is given
+	Held     duration.Duration  `json:"held"`               // how long the part had the question by then
 }
 
 // Learnt is what the facts of a site go by: what an enclosure was read to hold, or that its node is gone, or that what was read
@@ -93,4 +107,6 @@ type Part struct {
 	State string    `json:"state" doc:"Whether it has answered yet, and still does."`
 	Why   string    `json:"why,omitempty" doc:"Why nothing is heard of it."`
 	Since time.Time `json:"since,omitzero" doc:"Since when that is so, in site time."`
+
+	ClockOff duration.Duration `json:"clockOff,omitzero" doc:"How far the clock of its computer is ahead of the site's, or behind it with a minus. Left out while the two agree as far as they have to."` //nolint:lll // a tag is one line
 }

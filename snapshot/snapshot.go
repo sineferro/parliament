@@ -169,7 +169,8 @@ func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) 
 	}
 	var step uint64
 	var doubts []string
-	shot, err := s.Keeper.Snapshot(ctx, nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}}, more,
+	act := nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}}
+	shot, err := s.Keeper.Snapshot(ctx, act, more, allowed.left,
 		func(ctx context.Context) {
 			step = s.Log.Last()
 			allowed.spend(ctx, func(ctx context.Context) {
@@ -261,12 +262,33 @@ func (s *Site) takes(ctx context.Context) error {
 	}
 	_, err = ofEach(ctx, ActScheduled, nodes, func(name string, n nodeapi.Node) (struct{}, error) {
 		all, err := nodeapi.Ask(ctx, s.Clock, patience, n.Entries)
-		if err == nil && s.Timing.Foreign(name, all) {
+		if err == nil && s.foreign(ctx, name, n, all) {
 			return struct{}{}, errPending // a node's snapshot would lose it
 		}
 		return struct{}{}, nil
 	})
 	return err
+}
+
+// across is a node that a part of the site has, and whose clock and schedule that part alone keeps.
+type across interface {
+	Foreign(ctx context.Context) (bool, error)
+	Check(ctx context.Context) error
+}
+
+func (s *Site) foreign(ctx context.Context, name string, n nodeapi.Node, all []nodeapi.Entry) bool {
+	if its, is := n.(across); is {
+		not, err := nodeapi.Ask(ctx, s.Clock, patience, its.Foreign)
+		return not && err == nil
+	}
+	return s.Timing.Foreign(name, all)
+}
+
+func (s *Site) check(ctx context.Context, name string, n nodeapi.Node) error {
+	if its, is := n.(across); is {
+		return its.Check(ctx)
+	}
+	return s.Timing.Check(ctx, name)
 }
 
 // joined is the nodes of all enclosures but those that have none.
@@ -347,7 +369,11 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 		return err
 	}
 	s.Keeper.Hold()
-	touched, err := s.become(ctx, snap, begun, nodes)
+	touched := false
+	allowed.spend(ctx, func(ctx context.Context) { err = notReached(s.Keeper.HoldParts(ctx)) })
+	if err == nil {
+		touched, err = s.become(ctx, allowed, snap, begun, nodes)
+	}
 	not := &Error{Enclosures: map[string]string{}} // for a site that ended meanwhile
 	if err == nil {
 		var unlike error
@@ -372,6 +398,18 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	}
 	not.Reason = HalfRestored
 	return err
+}
+
+// notReached is for the enclosures of parts that did not hold, nil for none.
+func notReached(enclosures []string) error {
+	if len(enclosures) == 0 {
+		return nil
+	}
+	no := &Error{Reason: NotRestored, Enclosures: map[string]string{}}
+	for _, name := range enclosures {
+		no.Enclosures[name] = string(errNoAnswer)
+	}
+	return no
 }
 
 // goOn has the site go on after a restore, at the scale that it had.
@@ -441,13 +479,13 @@ func (s *Site) versions(snap *Snapshot, enclosures map[string]string) string {
 }
 
 // become has every node and then the keeper take what a snapshot has of them. touched is that a node may have changed.
-func (s *Site) become(ctx context.Context, snap *Snapshot, begun uint64, nodes map[string]nodeapi.Node,
+func (s *Site) become(ctx context.Context, allowed *allowance, snap *Snapshot, begun uint64, nodes map[string]nodeapi.Node,
 ) (touched bool, err error) {
 	given := maps.Clone(nodes)
 	maps.DeleteFunc(given, func(name string, _ nodeapi.Node) bool { _, ok := snap.Nodes[name]; return !ok })
 	// One that missed the pause would run on from its snapshot.
-	if _, err := ofEach(ctx, NotRestored, given, func(name string, _ nodeapi.Node) (struct{}, error) {
-		return struct{}{}, s.Timing.Check(ctx, name)
+	if _, err := ofEach(ctx, NotRestored, given, func(name string, n nodeapi.Node) (struct{}, error) {
+		return struct{}{}, s.check(ctx, name, n)
 	}); err != nil {
 		return false, err
 	}
@@ -470,6 +508,13 @@ func (s *Site) become(ctx context.Context, snap *Snapshot, begun uint64, nodes m
 		}
 		return changed == ""
 	})
+	if err == nil {
+		allowed.spend(context.WithoutCancel(ctx), func(ctx context.Context) {
+			if not := s.Keeper.RestoreParts(ctx, snap.Site, restored); not != nil {
+				err = &Error{Reason: HalfRestored, Enclosures: not}
+			}
+		})
+	}
 	return true, err
 }
 

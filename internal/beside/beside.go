@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -134,10 +135,17 @@ const (
 	OtherSite = "other-site"  // it has things that this site has not
 	Refused   = "refused"     // it refuses the token, or what it was told
 	Split     = "split"       // it runs one part of its networks, and does not tell the others of cables and power
+
+	// Of a part of the site alone.
+	OtherFiles  = "other-files"  // it runs with another site file or name, or is cut otherwise
+	OtherParent = "other-parent" // another site has it, and was heard just now
 )
 
-// Words is all of them.
-var Words = []string{Free, NoAnswer, OtherSite, OutOfStep, Refused, Split}
+// Words is all of them for a simulator, and OfPart for a part of the site.
+var (
+	Words  = []string{Free, NoAnswer, OtherSite, OutOfStep, Refused, Split}
+	OfPart = []string{Free, NoAnswer, OtherFiles, OtherParent, OutOfStep, Refused}
+)
 
 // ErrRestarted is what a session of Keep ends with where the simulator began anew, and so was told nothing yet.
 var ErrRestarted = errors.New("beside: it is another run than before")
@@ -150,7 +158,7 @@ func Why(err error) string {
 		return OutOfStep
 	case refused && no.Reason == driven.Free:
 		return Free
-	case refused && (no.Reason == OtherSite || no.Reason == Split):
+	case refused && slices.Contains([]string{OtherSite, OtherFiles, OtherParent, Split}, no.Reason):
 		return no.Reason
 	case refused, errors.Is(err, secret.ErrOpen), errors.Is(err, secret.ErrToken):
 		return Refused

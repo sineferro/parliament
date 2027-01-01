@@ -141,3 +141,30 @@ func TestASiteInParts(t *testing.T) {
 		}
 	}
 }
+
+// What comes to the machines of a part is told them, also where nothing did before, as at the start and after a restore.
+func TestInputsOfParts(t *testing.T) {
+	run(t, two, func(w *world) {
+		s := w.snapshots()
+		snap, err := s.Take(w.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		gives := func(what string, value float64) {
+			w.keeper.Give(map[string][]reconcile.Input{"a-1": {{Signal: "inlet", Value: value}}}, nil)
+			w.rest(5 * time.Second)
+			m, err := w.nodes["a-1"].Machine(w.Context())
+			if got := m.State["i:inlet"].Text; err != nil || got != fmt.Sprintf("%.3f", value) {
+				t.Errorf("%s a-1 has %q, want %v, %v", what, got, value, err)
+			}
+			if got := w.partEvents(0); got != nil {
+				t.Errorf("%s it was told that %q", what, got)
+			}
+		}
+		gives("at first", 21)
+		if err := s.Restore(w.Context(), snap); err != nil {
+			t.Fatal(err)
+		}
+		gives("after a restore", 22)
+	})
+}

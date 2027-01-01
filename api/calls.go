@@ -193,7 +193,7 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid"},
 				http.StatusConflict:           {"not-exited"},
-				http.StatusBadGateway:         {"not-started"},
+				http.StatusBadGateway:         {"not-started", reconcile.PartUnknown},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, nil),
 			Do: operator.Does(s.start),

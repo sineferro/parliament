@@ -28,6 +28,7 @@ import (
 
 	"github.com/sineferro/libhootl/api/operator"
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/libhootl/net/httpserver"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/tyto/nodeapi"
@@ -37,6 +38,7 @@ import (
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/parts"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
@@ -610,6 +612,16 @@ func TestWhyANodeDoesNotStart(t *testing.T) {
 	}
 }
 
+// A start in a part of which nothing is heard says so, as an act of a node there does.
+func TestAStartInAPartThatIsLost(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, func(r *rig) { r.cfg.Start = func(context.Context, string) error { return parts.ErrLost } })
+	if status, got := r.call("POST", "/v0/enclosures/start", `{"enclosure": "b"}`); status != 502 ||
+		!reflect.DeepEqual(got, jsonOf(t, `{"reason": "part-unknown", "enclosure": "b"}`)) {
+		t.Errorf("answered %d %v", status, got)
+	}
+}
+
 func TestScale(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -820,6 +832,10 @@ func TestValid(t *testing.T) {
 		if got := whyNot(state, nil, false); !slices.Equal(got, c.want) {
 			t.Errorf("with %+v why is %v, want %v", c.is, got, c.want)
 		}
+	}
+	apart := reconcile.State{Parts: map[string]reconcile.Part{"p1": {ClockOff: duration.Of(-time.Second)}, "p2": {}}}
+	if got := whyNot(apart, nil, false); !slices.Equal(got, []string{"part-clock"}) {
+		t.Errorf("with the clock of a part off why is %v", got)
 	}
 }
 

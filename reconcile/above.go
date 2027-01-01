@@ -4,12 +4,14 @@ package reconcile
 
 import (
 	"context"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/events"
@@ -22,6 +24,8 @@ type Parts interface {
 	// Say has a part hear a word after all that it was told before, and gives what is closed once the nodes there were told, or
 	// nothing is heard of the part. It is called under a lock of the keeper, and waits for nothing.
 	Say(part string, w Word) <-chan struct{}
+	// Stand has a part do StandFor once it has heard all that was said to it. A part that is lost gives an error.
+	Stand(ctx context.Context, part string, s Stand) (Stood, error)
 	// Lead is how far ahead of its instant a word has to be said for every node to be in time, by the base clock.
 	Lead() time.Duration
 	// Node is that of an enclosure of a part, as the part reaches it.
@@ -37,6 +41,7 @@ type above struct {
 	to    Parts
 	parts map[string]*part
 	all   map[string]*remote // by enclosure of a part
+	hold  uint64             // the number of the last
 	begun bool               // the site's own nodes were added, and it has no others
 }
 
@@ -44,13 +49,17 @@ type part struct {
 	Part
 	name       string
 	of         *facts.Part
+	cut        string // Anew's
 	enclosures []string
 	said       *facts.Told // what it was told last, nil while it is not to be told
 	due        []Said      // and not told yet
 	given      Inputs      // what it was told of these
 	mark       Mark        // of the last Report
+	restore    uint64      // the number of the last that it was asked for
+	deaf       bool        // to what it says of its machines from before that, which the site is no more
 	heard      time.Time   // when that came, in site time
 	doubts     []doubt     // that were told of its nodes and not accepted, in their order
+	accepted   uint64      // the number there of the last that was
 }
 
 // doubt is an event of a part, and what number that has here and there.
@@ -76,7 +85,8 @@ func (a *above) accept(since uint64) {
 			}
 		}
 		if n > 0 {
-			a.to.Say(name, Word{Accept: p.doubts[n-1].there})
+			p.accepted = p.doubts[n-1].there // for Meet, as the part may be away
+			a.to.Say(name, Word{Accept: p.accepted})
 			p.doubts = p.doubts[n:]
 		}
 	}
@@ -95,7 +105,7 @@ func (k *Keeper) Cut(parts *site.Parts, to Parts) {
 	k.above = &above{to: to, parts: map[string]*part{}, all: map[string]*remote{}}
 	for _, name := range parts.Names() {
 		s := parts.Site(name)
-		p := &part{Part: Part{State: Joining}, name: name, of: facts.PartOf(s)}
+		p := &part{Part: Part{State: Joining}, name: name, of: facts.PartOf(s), cut: s.Digest()}
 		for enclosure := range s.Enclosures {
 			p.enclosures = append(p.enclosures, enclosure)
 			k.above.all[enclosure] = &remote{Machine: Machine{Is: Enclosure{State: Absent}}, in: p}
@@ -264,7 +274,10 @@ func (k *Keeper) Meet(name string, say func(Word)) {
 	p := k.above.parts[name]
 	is := p.of.Of(k.model, k.model.Save(), k.knows)
 	p.said, p.due, p.given = &is, nil, k.inputsOf(p)
-	anew := &Anew{Site: k.log.Run(), Runs: map[string]string{}}
+	anew := &Anew{Site: k.log.Run(), Cut: p.cut, Over: Over{k.above.hold, k.half}, Runs: map[string]string{}}
+	if p.accepted > 0 {
+		anew.Accepted, anew.Of = p.accepted, p.mark.Run
+	}
 	for _, enclosure := range p.enclosures {
 		if seed := k.troubles.runs[enclosure]; seed != "" {
 			anew.Runs[enclosure] = seed
@@ -289,9 +302,9 @@ func (k *Keeper) Hear(name string, r Report) {
 	if p.State == Unknown {
 		k.log.Append(events.Event{At: now, Kind: events.PartBack, Key: name})
 	}
-	p.Part, p.heard = Part{State: Joined}, now
+	p.Part, p.heard = Part{State: Joined, ClockOff: p.ClockOff}, now
 	if p.mark.Run != "" && p.mark.Run != r.Next.Run {
-		p.doubts = nil // which that had
+		p.deaf, p.doubts, p.accepted = false, nil, 0 // which that had
 		// The nodes that it started ended with it, and it reads any other anew.
 		for _, enclosure := range p.enclosures {
 			if k.above.all[enclosure].reads != nil {
@@ -300,6 +313,9 @@ func (k *Keeper) Hear(name string, r Report) {
 		}
 	}
 	p.mark = r.Next
+	if p.deaf && r.Next.Restore != p.restore {
+		r.Learnt, r.Machines = nil, nil // the next one from after it has all anew
+	}
 	evs := r.Events
 	tell := func(n int) {
 		for _, e := range evs[:n] {
@@ -328,9 +344,52 @@ func (k *Keeper) Hear(name string, r Report) {
 			k.troubles.runs[enclosure] = m.Is.Seed
 		}
 	}
+	if r.Whole {
+		k.hearDoubts(p, r, now)
+	}
 	if len(r.Machines) > 0 {
 		k.recable()
 		poke(k.dirt)
+	}
+}
+
+// hearDoubts tells of what went wrong in the nodes of a part, and nobody accepted, before the site heard it, which then has no
+// event of that. It requires k.mu.
+func (k *Keeper) hearDoubts(p *part, r Report, now time.Time) {
+	for _, name := range slices.Sorted(maps.Keys(r.Machines)) {
+		tell := func(kind, key string) {
+			had := func(d doubt) bool { return d.kind == kind && d.enclosure == name && d.key == key }
+			if slices.ContainsFunc(p.doubts, had) {
+				return
+			}
+			here := k.log.Append(events.Event{At: now, Kind: kind, Enclosure: name, Key: key})
+			p.doubts = append(p.doubts, doubt{here, r.Next.Events, kind, name, key})
+		}
+		is := r.Machines[name].Is
+		if is.NewRun {
+			tell(events.NewRun, "")
+		}
+		for _, what := range is.Failed {
+			tell(events.NodeFailed, what)
+		}
+	}
+}
+
+// ClockOff notes how far the clock of a part's computer is ahead of this one's, 0 for as near as it has to be, and tells of it as
+// that begins and ends.
+func (k *Keeper) ClockOff(name string, by time.Duration) {
+	now := k.timing.Now()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	p := k.above.parts[name]
+	was := p.ClockOff.Duration
+	p.ClockOff = duration.Of(by.Round(time.Millisecond))
+	if (was == 0) != (by == 0) {
+		e := events.Event{At: now, Kind: events.PartClock, Key: name, Value: "off"}
+		if by != 0 {
+			e.Value = p.ClockOff.String()
+		}
+		k.log.Append(e)
 	}
 }
 

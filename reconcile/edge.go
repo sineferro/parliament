@@ -87,10 +87,12 @@ func (k *Keeper) edgeReads() map[string]facts.Reading {
 }
 
 // readingOf is what a node holds of keys, of those that can be read.
-func (n *node) readingOf(keys []string) facts.Reading {
+func (n *node) readingOf(keys []string) facts.Reading { return readingIn(n.state, keys) }
+
+func readingIn(state map[string]nodeapi.Value, keys []string) facts.Reading {
 	holds := facts.Reading{}
 	for _, key := range keys {
-		if v, ok := n.state[key]; ok && v.Validity == "" {
+		if v, ok := state[key]; ok && v.Validity == "" {
 			holds[key] = v.Text
 		}
 	}

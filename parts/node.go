@@ -89,11 +89,29 @@ var methods = map[string]func(context.Context, nodeapi.Node, NodeCall) (any, err
 // Node does a NodeCall.
 func (p *Part) Node(ctx context.Context, c NodeCall) NodeAnswer {
 	do, is := methods[c.Method]
+	switch c.Method { // these are of what the part knows of it
+	case "foreign":
+		do, is = func(ctx context.Context, n nodeapi.Node, c NodeCall) (any, error) {
+			all, err := n.Entries(ctx)
+			return err == nil && p.timing.Foreign(c.Enclosure, all), err
+		}, true
+	case "check":
+		do, is = func(ctx context.Context, _ nodeapi.Node, c NodeCall) (any, error) {
+			return nil, p.timing.Check(ctx, c.Enclosure)
+		}, true
+	}
 	n := p.keeper.NodeOf(c.Enclosure)
 	if !is || n == nil {
 		return NodeAnswer{Word: "no-answer"}
 	}
 	answer, err := do(ctx, n, c)
+	if m, is := answer.(nodeapi.Machine); is && err == nil {
+		p.mu.Lock()
+		if p.machines != nil {
+			p.machines[c.Enclosure] = m
+		}
+		p.mu.Unlock()
+	}
 	if no, is := errors.AsType[*nodeapi.Refusal](err); is {
 		return NodeAnswer{Status: no.Status, Word: no.Reason}
 	}
@@ -117,18 +135,23 @@ func (p *Part) Node(ctx context.Context, c NodeCall) NodeAnswer {
 
 // remote is a node of a part.
 type remote struct {
-	program   Program
+	in        *session
 	enclosure string
 }
 
 // Node is that of reconcile.Parts.
 func (p *Parts) Node(part, enclosure string) nodeapi.Node {
-	return remote{p.all[part].program, enclosure}
+	return remote{p.all[part], enclosure}
 }
 
 func (r remote) ask(ctx context.Context, c NodeCall) (json.RawMessage, error) {
 	c.Enclosure = r.enclosure
-	is, err := r.program.Node(ctx, c)
+	ctx, cancel, err := r.in.within(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	is, err := r.in.program.Node(ctx, c)
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("%w: its part: %w", nodeapi.ErrNoAnswer, err)
@@ -249,3 +272,11 @@ func (r remote) Restorable(ctx context.Context, snapshot json.RawMessage) error 
 func (r remote) Restore(ctx context.Context, snapshot json.RawMessage) error {
 	return r.done(ctx, NodeCall{Method: "restore", Body: snapshot})
 }
+
+// Foreign says whether something waits in the schedule of the node that the site did not put there, and Check is that of its
+// part's Timing: only the part knows.
+func (r remote) Foreign(ctx context.Context) (bool, error) {
+	return get[bool](ctx, r, NodeCall{Method: "foreign"})
+}
+
+func (r remote) Check(ctx context.Context) error { return r.done(ctx, NodeCall{Method: "check"}) }

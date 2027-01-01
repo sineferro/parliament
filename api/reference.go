@@ -102,7 +102,7 @@ var words = map[string][]string{
 	"Node.state": {reconcile.Absent, reconcile.Joining, reconcile.Joined, reconcile.Lost,
 		reconcile.TokenRefused, reconcile.Unknown},
 	"Part.state":             {reconcile.Joining, reconcile.Joined, reconcile.Unknown},
-	"Part.why":               beside.Words,
+	"Part.why":               beside.OfPart,
 	"Network.kind":           {fabrics.Ethernet, fabrics.Infiniband, fabrics.NVLink},
 	"Network.reason":         fabrics.Reasons,
 	"Network.phase":          {fabrics.Down, fabrics.Starting, fabrics.Up, fabrics.Failed, fabrics.Unknown},

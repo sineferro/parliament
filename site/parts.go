@@ -4,6 +4,9 @@ package site
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -166,6 +169,17 @@ func (p *Parts) Names() []string { return p.names }
 
 // Of is the part that an enclosure is in, "" for what no part has.
 func (p *Parts) Of(enclosure string) string { return p.of[enclosure] }
+
+// Digest tells a site from that of another file, or one of another name, between two programs of one release. What a
+// roost says is not in it.
+func (s *Site) Digest() string {
+	text, err := json.Marshal([]any{s.Name, s})
+	if err != nil {
+		panic(err) // it was read from a file
+	}
+	sum := sha256.Sum256(text)
+	return hex.EncodeToString(sum[:])
+}
 
 // Site is the site as a part has it: its enclosures, and of what the site shares that which these are on. A link that leads out
 // of the part is there, and the enclosure at its other end is not.

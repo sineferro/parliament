@@ -8,15 +8,18 @@
 package parts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/sineferro/libhootl/api/client"
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/internal/beside"
@@ -37,6 +40,8 @@ type Program interface {
 	Know(ctx context.Context, o reconcile.Operator) (reconcile.Known, error)
 	Node(ctx context.Context, c NodeCall) (NodeAnswer, error)
 	Give(ctx context.Context, g reconcile.Given) (reconcile.GivenOutcome, error)
+	// Stand is Part's.
+	Stand(ctx context.Context, s reconcile.Stand) (reconcile.Stood, error)
 	// Start has the node of an enclosure run, and Records says how each is reached.
 	Start(ctx context.Context, enclosure string) error
 	Records(ctx context.Context) ([]fleet.Record, error)
@@ -49,6 +54,7 @@ const (
 	pause  = 100 * time.Millisecond // before something is tried again that got no answer
 	losing = 3                      // the questions in a row without an answer after which a part is lost
 	trip   = 50 * time.Millisecond  // what a word takes to a part and through it, as a loaded machine has it
+	apart  = trip / 2               // how far off the clock of a part's computer may be, so that a word has the rest of that
 )
 
 // Parts is the parts of one site. It is a reconcile.Parts and a timing.Parts.
@@ -71,10 +77,11 @@ type session struct {
 	wake    chan struct{}
 
 	mu      sync.Mutex
-	open    bool    // what is said is for it
-	met     bool    // and it was told all anew, so that it is waited for
-	words   []*word // that are not told yet, in their order
-	told    []*word // whose nodes may not be
+	open    bool          // what is said is for it
+	met     bool          // and it was told all anew, so that it is waited for
+	lost    chan struct{} // closed as it is not met any more
+	words   []*word       // that are not told yet, in their order
+	told    []*word       // whose nodes may not be
 	steps   beside.Steps
 	lead    time.Duration
 	records []fleet.Record
@@ -162,10 +169,12 @@ func (p *Parts) Check(ctx context.Context) (all []error) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, s := range p.all {
-		if !s.isMet() {
+		ctx, done, err := s.within(ctx)
+		if err != nil {
 			continue
 		}
 		wg.Go(func() {
+			defer done()
 			no, _ := s.program.Check(ctx) // one that does not answer is lost soon, and told the time when it is back
 			mu.Lock()
 			defer mu.Unlock()
@@ -178,18 +187,77 @@ func (p *Parts) Check(ctx context.Context) (all []error) {
 
 // Know is that of reconcile.Parts.
 func (p *Parts) Know(ctx context.Context, part string, o reconcile.Operator) (reconcile.Known, error) {
+	ctx, done, err := p.all[part].within(ctx)
+	if err != nil {
+		return reconcile.Known{}, err
+	}
+	defer done()
 	return p.all[part].program.Know(ctx, o)
 }
 
 // Give is that of reconcile.Parts.
 func (p *Parts) Give(ctx context.Context, part string, g reconcile.Given) (reconcile.GivenOutcome, error) {
+	ctx, done, err := p.all[part].within(ctx)
+	if err != nil {
+		return reconcile.GivenOutcome{}, err
+	}
+	defer done()
 	return p.all[part].program.Give(ctx, g)
+}
+
+// Stand is that of reconcile.Parts.
+func (p *Parts) Stand(ctx context.Context, part string, s reconcile.Stand) (reconcile.Stood, error) {
+	to := p.all[part]
+	ctx, done, err := to.within(ctx)
+	if err != nil {
+		return reconcile.Stood{}, err
+	}
+	defer done()
+	select {
+	case <-to.heard():
+	case <-ctx.Done():
+		return reconcile.Stood{}, client.ErrNoAnswer
+	}
+	return to.program.Stand(ctx, s)
+}
+
+// heard is closed once the nodes of the part were told of all that was said so far.
+func (s *session) heard() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, all := range [][]*word{s.words, s.told} {
+		if len(all) > 0 {
+			return all[len(all)-1].over
+		}
+	}
+	none := make(chan struct{})
+	close(none)
+	return none
 }
 
 func (s *session) isMet() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.met
+}
+
+// within is ctx for a question to the part, as nobody waits for one that is lost.
+func (s *session) within(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	s.mu.Lock()
+	met, lost := s.met, s.lost
+	s.mu.Unlock()
+	if !met {
+		return nil, nil, fmt.Errorf("%w: its part is lost", nodeapi.ErrNoAnswer)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-lost:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel, nil
 }
 
 func (s *session) say(w reconcile.Word) <-chan struct{} {
@@ -214,6 +282,9 @@ func (s *session) say(w reconcile.Word) <-chan struct{} {
 func (s *session) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.met {
+		close(s.lost)
+	}
 	s.open, s.met = false, false
 	for _, all := range [][]*word{s.told, s.words} {
 		for _, w := range all {
@@ -232,7 +303,7 @@ func (p *Parts) hold(ctx context.Context, keeper *reconcile.Keeper, s *session) 
 	s.mu.Unlock()
 	p.mu.Unlock()
 	// Lines that were said since are in the words, and each says all by itself.
-	var first reconcile.Word
+	var first reconcile.Word // which has Anew
 	keeper.Meet(s.name, func(w reconcile.Word) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -255,10 +326,10 @@ func (p *Parts) hold(ctx context.Context, keeper *reconcile.Keeper, s *session) 
 		return err
 	}
 	s.mu.Lock()
-	s.met = true
+	s.met, s.lost = true, make(chan struct{})
 	s.mu.Unlock()
 	return beside.Together(ctx, func(ctx context.Context) error { return p.tell(ctx, s) },
-		func(ctx context.Context) error { return p.hear(ctx, keeper, s) })
+		func(ctx context.Context) error { return p.hear(ctx, keeper, s, first.Anew.Site) })
 }
 
 // ask tries a request until there is an answer, or there was none a few times, or for long.
@@ -313,7 +384,8 @@ func (p *Parts) tell(ctx context.Context, s *session) error {
 	}
 }
 
-func (p *Parts) hear(ctx context.Context, keeper *reconcile.Keeper, s *session) error {
+// hear is for the run of the site that the part was told of.
+func (p *Parts) hear(ctx context.Context, keeper *reconcile.Keeper, s *session, site string) error {
 	told, run := uint64(0), ""
 	for {
 		var r reconcile.Report
@@ -321,15 +393,24 @@ func (p *Parts) hear(ctx context.Context, keeper *reconcile.Keeper, s *session) 
 		if run == "" {
 			wait = 0
 		}
+		var from, to time.Time
 		err := p.ask(ctx, func(ctx context.Context) (err error) {
+			from = p.base.Now()
 			r, err = s.program.News(ctx, keeper.Mark(s.name), told, wait)
+			to = p.base.Now()
 			return err
 		})
-		if err != nil {
+		if err := cmp.Or(err, ctx.Err()); err != nil {
 			return err
 		}
 		if run != "" && r.Next.Run != run {
 			return beside.ErrRestarted
+		}
+		if r.Site != site {
+			return &client.Refusal{Reason: beside.OtherParent}
+		}
+		if by, known := offBy(from, to, r.Clock, r.Held.Duration); known {
+			keeper.ClockOff(s.name, by)
 		}
 		told, run = r.Told, r.Next.Run
 		s.mu.Lock()
@@ -348,6 +429,21 @@ func (p *Parts) hear(ctx context.Context, keeper *reconcile.Keeper, s *session) 
 			}
 		}
 	}
+}
+
+// offBy is how far the clock of a part's computer is ahead, 0 for near enough, by what it said between from and to, after it had
+// the question for so long. What the way took says how well that is known. Where it does not tell, or where the clock is at the
+// edge, all stays as it was.
+func offBy(from, to, said time.Time, held time.Duration) (by time.Duration, known bool) {
+	said = said.Round(0) // as the clock has it, and not what has passed
+	least, most := said.Sub(to.Round(0)), said.Add(-held).Sub(from.Round(0))
+	switch {
+	case least > apart:
+		return least, true
+	case most < -apart:
+		return most, true
+	}
+	return 0, least > -apart/2 && most < apart/2
 }
 
 // read reads how the enclosures are reached, where that is not known or some began another run.
@@ -390,8 +486,9 @@ func (p *Parts) Clocks(ctx context.Context, reader bool) map[string]json.RawMess
 	for name, s := range p.all {
 		wg.Go(func() {
 			var is json.RawMessage
-			if s.isMet() {
+			if ctx, done, err := s.within(ctx); err == nil {
 				is, _ = s.program.Clocks(ctx, reader)
+				done()
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -402,9 +499,20 @@ func (p *Parts) Clocks(ctx context.Context, reader bool) map[string]json.RawMess
 	return all
 }
 
+// ErrLost is a part of which nothing is heard, or nothing any more.
+var ErrLost = errors.New("parts: nothing is heard of the part")
+
 // Start has the node of an enclosure of a part run.
 func (p *Parts) Start(ctx context.Context, part, enclosure string) error {
-	return p.all[part].program.Start(ctx, enclosure)
+	within, done, err := p.all[part].within(ctx)
+	if err != nil {
+		return ErrLost
+	}
+	defer done()
+	if err = p.all[part].program.Start(within, enclosure); errors.Is(err, client.ErrNoAnswer) {
+		return ErrLost
+	}
+	return err
 }
 
 // isTold is for the words up to a number.

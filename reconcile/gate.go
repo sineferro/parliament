@@ -164,6 +164,16 @@ func (k *Keeper) Part() {
 func (k *Keeper) Release(half map[string]string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.release(half)
+	if k.above != nil {
+		for name := range k.above.parts {
+			k.above.to.Say(name, Word{Over: &Over{k.above.hold, half}})
+		}
+	}
+}
+
+// release requires k.mu.
+func (k *Keeper) release(half map[string]string) {
 	k.half, k.parting = half, false
 	poke(k.dirt)
 	k.goOn()
