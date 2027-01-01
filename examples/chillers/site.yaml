@@ -26,6 +26,6 @@ plant:
   aisles: {hot-1: grilles}
 enclosures:
   cdu-1: {kind: cdu, at: pumps/cdu, feeds: {from: [board]}}
-  node-1: {kind: node, at: n1/node-1, feeds: {from: [node-1-a, node-1-b], need: 1}}   # either cord will do
-  node-2: {kind: node, at: n1/node-2, feeds: {from: [node-2-a, node-2-b], need: 1}}
+  node-1: {kind: node, at: n1/node-1, feeds: {from: {feed1: node-1-a, feed2: node-1-b}}}   # either cord will do
+  node-2: {kind: node, at: n1/node-2, feeds: {from: {feed1: node-2-a, feed2: node-2-b}}}
   "t1-tray-{1..4}": {kind: tray, at: "t1/tray-{1..4}", feeds: {from: [board]}}

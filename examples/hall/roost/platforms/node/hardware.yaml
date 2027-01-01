@@ -13,10 +13,11 @@ components:
   fan1: {kind: fan}
   fan2: {kind: fan}
   psu1: {kind: psu}
+  psu2: {kind: psu}
   chassis: {kind: chassis}
 power:
-  sources: {feed: {external: true}}
-  graph: {feed: [psu1]}
+  sources: {feed1: {external: true}, feed2: {external: true}}
+  graph: {feed1: [psu1], feed2: [psu2]}
 signals:
   chassis.power: {from: "on(host.power, 3000, 300)"}
 wiring:
