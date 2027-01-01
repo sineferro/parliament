@@ -3,8 +3,6 @@
 package facts
 
 import (
-	"maps"
-	"math"
 	"slices"
 	"strconv"
 
@@ -106,17 +104,17 @@ func (m *Model) State() State {
 		Feeds: map[string]FeedState{}, Buses: map[string]BusState{}, Loops: map[string]LoopState{}, Paths: map[string]PathState{},
 		Links: m.Links(), Leaks: map[string]string{}, Enclosures: map[string]EnclosureState{},
 	}
-	draws := m.draws()
 	for name, f := range m.site.Feeds {
-		s.Feeds[name] = FeedState{On: m.on(name), Supply: draws[name].supply(f.Capacity)}
+		s.Feeds[name] = FeedState{On: m.on(name), Supply: m.supply(name, f.Capacity)}
 	}
 	for name, b := range m.site.Buses {
 		from := m.givers(b)
 		shares := make(map[string]float64, len(from))
+		drawn := m.supply(name, b.Capacity)
 		for _, source := range from {
-			shares[source] = draws[name].watts / float64(len(from))
+			shares[source] = drawn.Drawn / float64(len(from))
 		}
-		s.Buses[name] = BusState{Up: m.up[name], Broken: m.broken[name], Supply: draws[name].supply(b.Capacity), Shares: shares}
+		s.Buses[name] = BusState{Up: m.up[name], Broken: m.broken[name], Supply: drawn, Shares: shares}
 	}
 	for name := range m.site.Loops {
 		s.Loops[name] = LoopState{State: m.loop(name)}
@@ -213,63 +211,6 @@ func (m *Model) powerless(enclosure string, powered site.States) string {
 	return ""
 }
 
-// draw is what is taken from a feed or a bus, and who takes from it and does not say how much.
-type draw struct {
-	watts  float64
-	unread []string
-}
-
-// over is by the milliwatt, as parts of whole watts may come to a little more than their sum.
-func (d draw) over(capacity float64) bool {
-	return capacity > 0 && math.Round(d.watts*1000) > math.Round(capacity*1000)
-}
-
-func (d draw) supply(capacity float64) Supply {
-	return Supply{Drawn: d.watts, Capacity: capacity, Over: d.over(capacity), Unread: d.unread}
-}
-
-// draws is what is taken from each feed and bus.
-func (m *Model) draws() map[string]draw {
-	draws := make(map[string]draw, len(m.takes))
-	for source := range m.takes {
-		draws[source] = m.draw(source)
-	}
-	return draws
-}
-
-// draw is what is taken from a feed or a bus. An enclosure takes its load equally from those of its own that give power, or
-// by those of its feeds that have it where the site tells them apart.
-func (m *Model) draw(source string) draw {
-	var d draw
-	if !m.supplies(source) {
-		return d
-	}
-	for _, name := range m.takes[source] {
-		if !m.ac[name] {
-			continue
-		}
-		e, from, mine := m.site.Enclosures[name], 0, 0
-		sources := e.From
-		if e.By != nil {
-			sources = slices.Collect(maps.Values(e.By))
-		}
-		for _, s := range sources {
-			if m.supplies(s) {
-				from++
-			}
-			if s == source {
-				mine++
-			}
-		}
-		if watts, ok := m.load(name); ok {
-			d.watts += watts * float64(mine) / float64(from)
-		} else {
-			d.unread = append(d.unread, name)
-		}
-	}
-	return d
-}
-
 // givers is the enclosures that deliver to a bus, which share what is drawn from it equally.
 func (m *Model) givers(b site.Bus) []string {
 	var from []string
@@ -289,7 +230,7 @@ func (m *Model) Share(enclosure string) (watts float64, known bool) {
 	}
 	for _, name := range m.gives[enclosure] {
 		d := m.draw(name)
-		if d.watts == 0 && len(d.unread) > 0 {
+		if d.watts == 0 && d.unread > 0 {
 			return 0, false
 		}
 		watts += d.watts / float64(len(m.givers(m.site.Buses[name])))

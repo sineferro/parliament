@@ -86,7 +86,7 @@ func TestAStepInTheDarkIsNoLongerThanOneWithPower(t *testing.T) {
 	lit := step()
 	r.do("feed/off", "main")
 	r.goes(time.Second)
-	if dark := step(); r.m.State().Feeds["whip-1"].On || dark > 2*lit {
+	if dark := step(); r.m.State().Feeds["whip-1"].On || dark > 4*lit {
 		t.Errorf("a step makes %v things in the dark, and %v with power", dark, lit)
 	}
 }

@@ -33,6 +33,7 @@ type Model struct {
 	cools map[string][]string // by enclosure, the loops that serve it
 	at    map[string]int      // where in facts each of the site's own is
 	holds map[string][]string // by enclosure, those in it that are told of its PERST, sorted
+	slots map[string][]slot   // by enclosure, where it is in takes
 	perst map[string]int      // where in facts the PERST of each of these is
 	index map[string]int      // where in the site's order each link is, by name
 
@@ -60,7 +61,8 @@ type Model struct {
 	stale  bool // Settle has something to do
 	graph  *Graph
 
-	touched map[string]bool // Touched's
+	touched map[string]bool   // Touched's
+	tallies map[string]*tally // by feed and bus, what is taken from it
 }
 
 // lie is what the nodes at the ends of a cable are to hold of it. The link is up where it is neither out nor dark.
@@ -106,7 +108,7 @@ func New(s *site.Site) *Model {
 		loops: map[string]string{}, leaks: map[string]string{}, readings: map[string]Reading{}, gone: map[string]bool{},
 		outdated: map[string]bool{},
 		loss:     map[string]float64{}, delay: map[string]duration.Duration{}, cables: slices.Clone(s.Links),
-		moving: map[string]int{}, touched: map[string]bool{},
+		moving: map[string]int{}, touched: map[string]bool{}, slots: map[string][]slot{},
 	}
 	for name, e := range s.Enclosures {
 		k := s.Kinds[e.Kind]
@@ -126,6 +128,11 @@ func New(s *site.Site) *Model {
 			m.holds[in] = append(m.holds[in], name)
 		}
 	}
+	for source, takers := range m.takes {
+		for i, name := range takers {
+			m.slots[name] = append(m.slots[name], slot{source, i})
+		}
+	}
 	for _, name := range sorted(s.Buses) {
 		for _, source := range s.Buses[name].From {
 			m.gives[source] = append(m.gives[source], name)
@@ -136,6 +143,7 @@ func New(s *site.Site) *Model {
 			m.cools[served] = append(m.cools[served], name)
 		}
 	}
+	m.tallies = m.tallied()
 	m.lies = make([]lie, len(m.cables))
 	m.settle()
 	clear(m.touched)
@@ -255,6 +263,7 @@ func (m *Model) read(enclosure string, r Reading) error {
 	}
 	m.readings[enclosure] = kept
 	delete(m.gone, enclosure)
+	m.count(enclosure)
 	return nil
 }
 
@@ -265,6 +274,7 @@ func (m *Model) Drop(enclosure string) ([]Change, error) {
 		return nil, ErrUnknown
 	}
 	m.gone[enclosure] = true
+	m.count(enclosure)
 	return m.settleOne(enclosure), nil
 }
 
@@ -550,6 +560,7 @@ func (m *Model) settle() []Change {
 			m.outdated[name] = true
 		}
 	}
+	m.tally()
 	m.cause = make(map[string]string, len(m.site.Enclosures))
 	for name := range m.site.Enclosures {
 		m.cause[name] = m.powerless(name, m.kind(name).Powered)
@@ -649,12 +660,11 @@ func (m *Model) list() []Change {
 	for i, l := range m.cables {
 		all = append(all, Change{Key: KeyLink + nameOf(l), Value: word(m.lay(i).up(), "up", "down"), Cable: m.cable(i)})
 	}
-	draws := m.draws()
 	for _, name := range feeds {
-		own(KeyFeedOver, name, word(draws[name].over(m.site.Feeds[name].Capacity), "true", "false"))
+		own(KeyFeedOver, name, word(m.draw(name).over(m.site.Feeds[name].Capacity), "true", "false"))
 	}
 	for _, name := range buses {
-		own(KeyBusOver, name, word(draws[name].over(m.site.Buses[name].Capacity), "true", "false"))
+		own(KeyBusOver, name, word(m.draw(name).over(m.site.Buses[name].Capacity), "true", "false"))
 	}
 	return all
 }
