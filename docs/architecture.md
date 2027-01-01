@@ -102,8 +102,9 @@ No other package imports it.
 
 ## What comes from updraft
 
-[updraft](https://github.com/sineferro/updraft) has the physics of power and heat. `plant` makes its plant file of the site's
-places and the user's own, steps it, and keeps its state. `api` and `graph` show what it says, by its own types.
+[updraft](https://github.com/sineferro/updraft) has the physics of power and heat. `plant` has the roost resolve the plant that
+the site names, with what stands in the site, has updraft build it, steps it, and keeps its state. `api` and `graph` show
+what it says, by its own types.
 
 ## What comes from roost
 

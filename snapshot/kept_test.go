@@ -123,7 +123,7 @@ func TestWhatFollowedFromThePlant(t *testing.T) {
 	other := ours
 	other.Site = "z"
 	planted, plant := demo(), json.RawMessage(`{"a":1}`)
-	planted.Plant = &site.Plant{}
+	planted.Plant = "hall"
 	for _, c := range []struct {
 		name string
 		s    *site.Site

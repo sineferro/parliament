@@ -5,19 +5,10 @@ package site
 import (
 	"slices"
 
+	"github.com/sineferro/roost/format/naming"
 	"github.com/sineferro/roost/platform/physics"
 	"github.com/sineferro/roost/platform/statekey"
 )
-
-// Plant names the file that has the numbers of a site's rooms, loops, breakers and what cools them, in the form of updraft, and
-// says which of its kinds each thing is that the halls of the roost only have by name. The file is not read here. Its rooms,
-// loops, feeds and kinds of devices go by the names that the site has for its halls, loops, feeds and kinds.
-type Plant struct {
-	File   string
-	Racks  map[string]string // by a rack's name in the roost, the kind that says how tight it is
-	Doors  map[string]string // by the same, the kind of its cooled door
-	Aisles map[string]string // by the name of a contained aisle, the kind of what closes it off
-}
 
 // Edge is the keys at which a machine of the kind tells what it does to the hall, the loops and the feeds around it, and the
 // signals that take what comes to it from there. A kind without physics has none.
@@ -55,21 +46,10 @@ func (k *Kind) Edge() (tells, inputs []string) {
 	return tells, inputs
 }
 
-type filePlant struct {
-	File   string            `yaml:"file"`
-	Racks  map[string]string `yaml:"racks"`
-	Doors  map[string]string `yaml:"doors"`
-	Aisles map[string]string `yaml:"aisles"`
-}
-
 func (b *builder) plant(f *file) error {
-	if f.Plant == nil {
-		return nil
+	if f.Plant != "" && !naming.Valid(f.Plant) {
+		return broken("plant", ErrForm, "%q is no name of a plant", f.Plant)
 	}
-	if f.Plant.File == "" {
-		return broken("plant.file", ErrForm, "it is missing")
-	}
-	p := Plant(*f.Plant)
-	b.Plant = &p
+	b.Plant = f.Plant
 	return nil
 }

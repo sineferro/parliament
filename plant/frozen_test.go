@@ -34,9 +34,9 @@ func hashOf(t *testing.T, of any) string {
 	return fmt.Sprintf("%x", sum[:8])
 }
 
-func freeze(t *testing.T, siteFile, plantFile string) frozen {
+func freeze(t *testing.T, siteFile string) frozen {
 	t.Helper()
-	s, from := example(t, siteFile, plantFile)
+	s, from := example(t, siteFile, exampleRoost)
 	p, err := Build(s, from)
 	if err != nil {
 		t.Fatal(err)
@@ -81,12 +81,9 @@ func TestFrozen(t *testing.T) {
 	if err := json.Unmarshal(text, &want); err != nil {
 		t.Fatal(err)
 	}
-	for name, files := range map[string][2]string{
-		"hall":     {hallSite, hallPlant},
-		"chillers": {"../examples/chillers/site.yaml", "../examples/chillers/plant.yaml"},
-	} {
+	for name, file := range map[string]string{"hall": hallSite, "chillers": chillersSite} {
 		t.Run(name, func(t *testing.T) {
-			got, err := json.Marshal(freeze(t, files[0], files[1]))
+			got, err := json.Marshal(freeze(t, file))
 			if err != nil {
 				t.Fatal(err)
 			}

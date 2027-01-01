@@ -23,10 +23,10 @@ roost's, and what goes between racks is the site's.
 
 **A loop that loses what feeds it stays as it was, unless the site has a plant.** How long coolant goes on, and what gets warm
 first, is physics, and parliament has none. The site says what hangs on what, so that a program that knows can work it out. With
-a plant file that is updraft, which parliament steps as it steps flightpath. Without one a driver says what is lost.
+a plant of the roost, which updraft works out and parliament steps as it steps flightpath. Without one a driver says what is lost.
 
-**A machine without physics needs numbers in the plant file.** A guess at its watts would look like a reading, and leaving it out
-would make a feed that carries too little. So the kind has numbers, or the site is refused.
+**A machine without physics is refused.** A guess at its watts would look like a reading, and leaving it out
+would make a feed that carries too little. So its platform has the numbers, or the site is refused.
 
 **Which source is on which feed of a machine is written, never guessed.** A list of two sources says how many of them it takes,
 and not which power supply is on which. For a machine with several feeds such a list is refused with the map to write, as either

@@ -6,8 +6,9 @@ size: [600, 1200, 1100]
 units: 24
 foot: 90                # from the floor to unit 1
 inset: 100              # from the rack's front to that of a machine
+physics: {from: invented, leak: 0.96, gap: 0.18, hotShare: 0.1}      # the leak is published
 slots:
   cdu: {platform: cdu, unit: 1}
   "tray-{1..2}": {platform: tray, unit: 6}
 manifolds:
-  main: {fedBy: cdu, serves: ["tray-{1..2}"]}
+  main: {fedBy: cdu, serves: ["tray-{1..2}"], drop: {flow: 24, drop: 15}}

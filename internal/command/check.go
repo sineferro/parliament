@@ -54,7 +54,7 @@ another computer.`,
 			}
 		}
 		var heat string
-		if s.Plant != nil && *roost != "" {
+		if s.Plant != "" && *roost != "" {
 			p, err := readPlant(s, args[0], *roost)
 			if err != nil {
 				return err
@@ -75,11 +75,11 @@ func planted(p *plant.Plan) (string, error) {
 	var b strings.Builder
 	outside, inside := p.Devices()
 	fmt.Fprintf(&b, "plant: %d enclosures say what they draw and give off, and updraft works out %d\n", outside, inside)
-	for _, kind := range p.Idle() {
-		fmt.Fprintf(&b, "plant: no enclosure is of the kind %s\n", kind)
+	if p.Replaced() {
+		b.WriteString("plant: its file says what stands where, and what the site says counts\n")
 	}
 	for _, feed := range p.Loose() {
-		fmt.Fprintf(&b, "plant: warning: the plant file has no feed %s, so it has power whatever happens in the plant\n", feed)
+		fmt.Fprintf(&b, "plant: warning: the plant has no feed %s, so it has power whatever happens in the plant\n", feed)
 	}
 	for _, pairs := range p.Paired() {
 		fmt.Fprintf(&b, "plant: %s\n", pairs)

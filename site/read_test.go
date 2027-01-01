@@ -597,7 +597,7 @@ enclosures: {t: {kind: k, at: r1}, "c{1..2}": {kind: k, in: t, part: "s{1..2}"}}
 	f.Add([]byte(fed(two, "from: {feed-a: whip-1, feed-b: whip-2}")))
 	f.Add([]byte(hall + `repeat: [{for: {a: ["{1,3}"], b: [x, y]}, enclosures: {"e{a}-{{a}..4}": {kind: tray, at: "row1"}}}]`))
 	f.Add([]byte(pod))
-	f.Add([]byte(pod + "plant: {file: p.yaml, racks: {a: b}, doors: {a: c}, aisles: {hot: d}}\n"))
+	f.Add([]byte(pod + "plant: hall\n"))
 	f.Add([]byte(pod + `loops: {a: {at: r1/panel, from: [leaf], need: 1, serves: ["r{1..2}/door", lone/main]}}`))
 	f.Fuzz(func(t *testing.T, text []byte) {
 		s, err := ReadWith(bytes.NewReader(text), laid)

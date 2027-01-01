@@ -128,23 +128,20 @@ func readSite(path, roost string) (*site.Site, error) {
 			s.Enclosures[name] = e
 		}
 	}
-	if s.Plant != nil && !filepath.IsAbs(s.Plant.File) {
-		s.Plant.File = filepath.Join(dir, s.Plant.File)
-	}
 	return s, nil
 }
 
 // readPlant reads the plant of a site that was read by a roost, nil for one that names none.
 func readPlant(s *site.Site, path, roost string) (*plant.Plan, error) {
-	if s.Plant == nil {
+	if s.Plant == "" {
 		return nil, nil
 	}
 	if roost == "" {
 		return nil, exitcode.Usagef("%s: plant: the roost says what stands where in it: give it by --roost", path)
 	}
-	p, err := plant.Read(s)
+	p, err := plant.Read(s, roost)
 	if err != nil {
-		file := s.Plant.File
+		file := filepath.Join(roost, "plants", s.Plant+".yaml")
 		if errors.As(err, new(plant.InSite)) {
 			file = path
 		}

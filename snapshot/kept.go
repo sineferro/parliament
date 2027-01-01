@@ -64,7 +64,7 @@ func ReadKept(path string) (*Kept, error) {
 // taken, but for what followed from the plant: that goes by names itself, and says anew what follows. Where none was changed the
 // rest goes on: what was doubted, and which runs the nodes were in.
 func (k *Kept) For(of Of, s *site.Site) (*reconcile.Kept, error) {
-	if s.Plant == nil {
+	if s.Plant == "" {
 		k.Facts.Acts = slices.DeleteFunc(k.Facts.Acts, func(a facts.Act) bool { return a.Plant })
 	}
 	if k.Of.Site == of.Site && k.Of.Name == of.Name {

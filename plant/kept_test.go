@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sineferro/roost/format/plantfile"
 	"maps"
 	"slices"
 	"strings"
@@ -19,9 +20,9 @@ import (
 )
 
 // aloft is the example with PDUs, a transfer switch, a generator and chillers, with supplies in it that can be broken.
-func aloft(t *testing.T) (*site.Site, updraft.Plant) {
+func aloft(t *testing.T) (*site.Site, *plantfile.File) {
 	t.Helper()
-	return example(t, "../examples/chillers/site.yaml", "../examples/chillers/plant.yaml")
+	return example(t, chillersSite, exampleRoost)
 }
 
 // stands is all that is switched off, cut or broken in the plant, and what the site has as off.
@@ -148,20 +149,21 @@ func TestAGeneratorThatIsOffStaysSo(t *testing.T) {
 
 // changed is aloft with a PDU, an air handler, a server and its cord that were not there, each before others by its name, and
 // without a tray, a chiller and the probe.
-func changed(t *testing.T) (*site.Site, updraft.Plant) {
+func changed(t *testing.T) (*site.Site, *plantfile.File) {
 	t.Helper()
 	s, from := aloft(t)
-	from.PDUs["a-strip"] = updraft.PDU{Kind: "strip", On: "board"}
-	s.Feeds["a-cord"], from.Feeds["a-cord"] = site.Feed{}, updraft.Feed{On: "a-strip/1"}
+	from.PDUs["a-strip"] = plantfile.PDU{Kind: "strip", On: "board"}
+	s.Feeds["a-cord"], from.Feeds["a-cord"] = site.Feed{}, plantfile.Feed{On: "a-strip/1"}
 	e := s.Enclosures["node-1"]
 	e.From, e.Need = []string{"a-cord"}, 1
 	e.At = site.Position{Place: "hall"}
 	s.Enclosures["a-node"] = e
-	hall := from.Rooms["hall"]
+	hall := from.Halls["hall"]
 	hall.AirHandlers["a-unit"] = hall.AirHandlers["unit"]
 	delete(s.Enclosures, "t1-tray-4")
 	l := s.Loops["trays"]
 	l.Serves = slices.DeleteFunc(slices.Clone(l.Serves), func(e string) bool { return e == "t1-tray-4" })
+	l.Left.Serves = slices.DeleteFunc(slices.Clone(l.Left.Serves), func(e string) bool { return e == "t1-tray-4" })
 	s.Loops["trays"] = l
 	chilled := from.Kinds.Loops["chilled"]
 	chillers := *chilled.Chillers
@@ -244,15 +246,15 @@ func TestEachThingIsCarried(t *testing.T) {
 	made := func(more bool) *rig {
 		s, from := aloft(t)
 		from.Probes["other"] = from.Probes["front"]
-		delay, most, period := 5., 5000., 60.
-		from.Kinds.Capping = map[string]updraft.CappingKind{"program": {Delay: &delay}}
-		program := updraft.Capping{Kind: "program", Limit: 1e5, Most: &most, Of: []string{"n1/node-1"}}
-		from.Capping = map[string]updraft.Capping{"program": program}
-		job := updraft.Job{Of: []string{"t1/t1-tray-1"}, Low: 0.2, High: 0.9, Period: period}
-		from.Jobs = map[string]updraft.Job{"job": job}
+		most := 5000.
+		from.Kinds.Capping = kindsOf(t, "capping: {program: {from: invented, delay: 5}}").Capping
+		program := plantfile.Capping{Kind: "program", Limit: 1e5, Most: &most, Of: []string{"n1/node-1"}}
+		from.Capping = map[string]plantfile.Capping{"program": program}
+		job := plantfile.Job{From: "invented", Of: []string{"t1/tray-1"}, Low: 0.2, High: 0.9, Period: 60, Share: 0.5}
+		from.Jobs = map[string]plantfile.Job{"job": job}
 		if more {
 			from.Probes["another"], from.Capping["another"] = from.Probes["front"], program
-			job.Of = []string{"t1/t1-tray-2"}
+			job.Of = []string{"t1/tray-2"}
 			from.Jobs["another"] = job
 		}
 		return rigOf(t, s, from)
@@ -304,17 +306,17 @@ func TestABreakerThatMoved(t *testing.T) {
 // What the site says of a feed, a loop and an enclosure holds in a plant that has changed, and no older word of it is taken for a
 // new one, though the site counts from 0 again where its own file has changed.
 func TestWhatTheSiteSaysOfAChangedPlant(t *testing.T) {
-	with := func(change func(s *site.Site, p *updraft.Plant)) *Plan {
+	with := func(change func(s *site.Site, p *plantfile.File)) *Plan {
 		s, from := hall(t)
-		change(s, &from)
+		change(s, from)
 		plan, err := Build(s, from)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return plan
 	}
-	another := func(_ *site.Site, p *updraft.Plant) {
-		p.Rooms["hall"].AirHandlers["another"] = p.Rooms["hall"].AirHandlers["unit-{1..2}"]
+	another := func(_ *site.Site, p *plantfile.File) {
+		p.Halls["hall"].AirHandlers["another"] = p.Halls["hall"].AirHandlers["unit-1"]
 	}
 	out := func(name string, is bool) facts.Act {
 		return facts.Act{Enclosure: &facts.EnclosureAct{Enclosure: name, Out: is}}
@@ -322,7 +324,7 @@ func TestWhatTheSiteSaysOfAChangedPlant(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		do, undo func(r *rig)
-		change   func(s *site.Site, p *updraft.Plant)
+		change   func(s *site.Site, p *plantfile.File)
 		was, is  string
 	}{
 		{"a breaker that opened after somebody closed it", func(r *rig) {
@@ -340,7 +342,7 @@ func TestWhatTheSiteSaysOfAChangedPlant(t *testing.T) {
 		{"a pump unit that is out", func(r *rig) { r.fact(out("cdu-1", true)) }, func(r *rig) { r.fact(out("cdu-1", false)) },
 			another, "true lost true false", "true ok true true"},
 		{"the same, and its pumps are others now", func(r *rig) { r.fact(out("cdu-1", true)) },
-			func(r *rig) { r.fact(out("cdu-1", false)) }, func(_ *site.Site, p *updraft.Plant) {
+			func(r *rig) { r.fact(out("cdu-1", false)) }, func(_ *site.Site, p *plantfile.File) {
 				kind := p.Kinds.Loops[p.Loops["trays"].Kind]
 				kind.Pumps++
 				p.Kinds.Loops[p.Loops["trays"].Kind] = kind
@@ -383,7 +385,7 @@ func TestWhatComesBackInAChangedPlant(t *testing.T) {
 	kept := r.p.Keep()
 	r.fact(feed("power", true))
 	s, from = withBus(t)
-	from.Rooms["hall"].AirHandlers["another"] = from.Rooms["hall"].AirHandlers["unit-{1..2}"]
+	from.Halls["hall"].AirHandlers["another"] = from.Halls["hall"].AirHandlers["unit-1"]
 	plan, err := Build(s, from)
 	if err != nil {
 		t.Fatal(err)
@@ -417,7 +419,7 @@ func TestAWaitThatIsTooLongNow(t *testing.T) {
 	r.fact(feed("street", false))
 	r.goes(5 * time.Second)
 	starts, board := 3., from.Feeds["board"]
-	from.Feeds["genset"] = updraft.Feed{Generator: &updraft.Generator{Starts: &starts}}
+	from.Feeds["genset"] = plantfile.Feed{Generator: &plantfile.Generator{Starts: starts}}
 	from.Feeds["board"] = board
 	plan, err := Build(s, from)
 	if err != nil {
@@ -436,12 +438,17 @@ func TestAWaitThatIsTooLongNow(t *testing.T) {
 // What a state has at each place is what the names say. The numbers in them would come in another order as text.
 func TestTheNamesOfAState(t *testing.T) {
 	s, from := aloft(t)
-	units := from.Rooms["hall"].AirHandlers
-	units["unit-{1..11}"] = units["unit"]
-	from.Probes["front-{2..11}"] = from.Probes["front"]
-	delay, most := 5., 5000.
-	from.Kinds.Capping = map[string]updraft.CappingKind{"program": {Delay: &delay}}
-	from.Capping = map[string]updraft.Capping{"p{9..10}": {Kind: "program", Limit: 1e5, Most: &most, Of: []string{"n1/node-1"}}}
+	units := from.Halls["hall"].AirHandlers
+	for i := range 11 {
+		units[fmt.Sprintf("unit-%d", i+1)] = units["unit"]
+	}
+	for i := range 10 {
+		from.Probes[fmt.Sprintf("front-%d", i+2)] = from.Probes["front"]
+	}
+	most := 5000.
+	from.Kinds.Capping = kindsOf(t, "capping: {program: {from: invented, delay: 5}}").Capping
+	program := plantfile.Capping{Kind: "program", Limit: 1e5, Most: &most, Of: []string{"n1/node-1"}}
+	from.Capping = map[string]plantfile.Capping{"p9": program, "p10": program}
 	r := rigOf(t, s, from)
 	m, start, has := r.p.Plan.model, r.p.is.Plant, r.p.has
 	after := func(verb updraft.Verb, of string) updraft.State {

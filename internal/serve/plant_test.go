@@ -3,8 +3,9 @@
 package serve
 
 import (
-	"bytes"
 	"encoding/json"
+	"github.com/sineferro/roost/format/plantfile"
+	"github.com/sineferro/roost/format/roostdir"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/sineferro/libhootl/testing/await"
-	"github.com/sineferro/libhootl/testing/isolate"
 	"github.com/sineferro/roost/platform/physics"
 	"github.com/sineferro/tyto/nodeapi"
 	"github.com/sineferro/tyto/nodeapi/fake"
@@ -37,20 +37,32 @@ func heatedHall(t *testing.T) (Config, <-chan string) {
 		t.Fatal(err)
 	}
 	cfg := attaching(t, serveNode(t, fake.Config{}))
-	text, err := os.ReadFile(hall + "plant.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Plant.File = filepath.Join(isolate.SocketDir(t), "plant.yaml")
-	text = bytes.Replace(text, []byte("\n    tray:"), []byte("\n    other:"), 1)
-	if err := os.WriteFile(s.Plant.File, text, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	k := s.Kinds["tray"]
 	k.Physics = &physics.Device{Feeds: []physics.Feed{{}}, Tells: map[string]string{physics.Exhaust: "out"},
 		Coolant: []physics.Coolant{{Inlet: "cold", Flow: "cold.flow",
 			Stream: physics.Stream{Tells: map[string]string{physics.Heat: "heat", physics.Passes: "passes"}}}}}
 	s.Kinds["tray"] = k
+	roost, err := roostdir.Open(hall + "roost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { roost.Close() })
+	data, err := os.ReadFile(hall + "roost/plants/hall.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := plant.Lookup(roost)
+	platform := find.Platform
+	find.Platform = func(name string) (*physics.Device, error) { // so that the trays say what they do
+		if name == "tray" {
+			return k.Physics, nil
+		}
+		return platform(name)
+	}
+	file, err := plantfile.Read(data, nil, find)
+	if err != nil {
+		t.Fatal(err)
+	}
 	told := make(chan string, 1000)
 	tokens := map[string]string{}
 	var lines strings.Builder
@@ -77,7 +89,7 @@ func heatedHall(t *testing.T) (Config, <-chan string) {
 	}
 	s.Scale = oursScale
 	cfg.Fleet.Site, cfg.Fleet.Tokens = s, tokens
-	if cfg.Plant, err = plant.Read(s); err != nil {
+	if cfg.Plant, err = plant.Build(s, file); err != nil {
 		t.Fatal(err)
 	}
 	return cfg, told

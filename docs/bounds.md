@@ -23,7 +23,7 @@ its line here. Times are of the real clock, whatever the scale of the site, but 
 | The level of a switch, the rails, the planes and the number of a port in a network | 16, 64, 8 and 254 | `site.maxLevel`, `site.maxRails`, `site.MaxPlanes`, `site.maxNumber` | |
 | A scenario | 1 MiB, 1000 steps, ranges of 4096 | `scenario.MaxBytes`, `scenario.MaxSteps`, `scenario.MaxRange` | |
 | A file of networks | 1 MiB | `fabrics.maxFile` | |
-| A plant file | 4 MiB | that of updraft's `plant` | |
+| A plant of the roost | 64 KiB | that of roost's `format/plantfile` | |
 | A lab file | 1 MiB | `lab.maxBytes` | |
 | The machines of a lab, the ports of each and its slots | 999, 10 and 8 | `lab.maxMachines`, `lab.maxPorts`, `lab.maxSlots` | |
 | The virtual functions of a slot, and all functions of a machine that has any | 127 and 128 | `lab.maxVirtual`, `lab.maxOfAll` | |
@@ -135,7 +135,7 @@ width, loss and delay, count as some 6 MB. The size of an answer is for one that
 | A step of the plant, in site time | 1 s, or 100 ms of the real clock if that is more | `plant.stepTime` | |
 | How late a step may come | 3 steps | `plant.lateSteps` | `plant-late`, until it is no longer so |
 | What one step makes up for | 60 steps | `plant.mostSteps` | The rest is left out |
-| The watts and the l/min that a machine says | 1 GW, and 60 000 at 1 kPa | `plant.mostWatts`, `plant.mostFlow` | It counts as this much |
+| The watts and the l/min that a machine says | 1 GW, and 60 000 at 1 kPa | `plant.mostWatts`, that of updraft's `device` | It counts as this much |
 
 ## Networks inside
 

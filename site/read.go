@@ -62,7 +62,7 @@ type file struct {
 	Kinds      map[string]fileKind    `yaml:"kinds"`
 	Networks   map[string]fileNetwork `yaml:"networks"`
 	Repeat     []fileRepeat           `yaml:"repeat"`
-	Plant      *filePlant             `yaml:"plant"`
+	Plant      string                 `yaml:"plant"`
 	fileParts  `yaml:",inline"`
 }
 

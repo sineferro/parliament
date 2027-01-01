@@ -28,7 +28,7 @@
             "type": "string"
           },
           "of": {
-            "description": "What it is done to, as `hall/unit-1`, by the names of the plant file and of the site.",
+            "description": "What it is done to, as `hall/unit-1`, by the names of the plant and of the site.",
             "type": "string"
           },
           "to": {

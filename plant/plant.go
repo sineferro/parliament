@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sineferro/roost/platform/physics"
 	"github.com/sineferro/updraft/edge"
 	updraft "github.com/sineferro/updraft/plant"
+	"github.com/sineferro/updraft/plant/fromroost"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -34,10 +34,7 @@ const (
 
 	startsAt = 22 // C, of a plant that comes to no rest
 
-	perMinute = 60   // m3/min in one m3/s
-	litres    = 6e4  // l/min in one m3/s
-	mostWatts = 1e9  // of a machine
-	mostFlow  = 6e4  // l/min at 1 kPa, the 1 m3/s above which updraft takes no step
+	mostWatts = 1e9  // of a part of a machine
 	brief     = 1e-6 // s, the shortest step of updraft
 )
 
@@ -74,7 +71,7 @@ type Config struct {
 type Plant struct {
 	Config
 
-	has names
+	has updraft.Names
 
 	mu    sync.Mutex
 	is    state
@@ -142,11 +139,7 @@ func New(c Config) (*Plant, error) {
 	for _, name := range c.Plan.inside {
 		p.is.Seen.AC[name] = true
 	}
-	st, err := c.Plan.model.Status(s, out)
-	if err != nil {
-		return nil, err
-	}
-	p.has = c.Plan.names(st)
+	p.has = c.Plan.names()
 	now := c.Keeper.Edge()
 	if c.Kept != nil {
 		if err := p.goOn(c.Kept, now.Words); err != nil {
@@ -433,56 +426,40 @@ func (p *Plant) told(s updraft.State, read map[string]facts.Reading) updraft.Tol
 	return all
 }
 
-// out is what crosses the edge of a machine, within what a model can bear, by what its node answers. What has no value there is
-// not drawn or given off, as of a machine that is off. Only its coolant paths let pass what they did: a cold plate stays open.
+// out is what crosses the edge of a machine, within what a model can bear, by what its node answers. A cord that is on what
+// another is on takes no share of what is split.
 func (m *machine) out(read facts.Reading, live map[string]bool, was edge.Out) (out edge.Out, is bool) {
 	is = true
-	getOr := func(key string, without, least, most float64) float64 {
-		text, says := read[key]
+	on := make([]bool, len(m.cords))
+	for i, source := range m.cords {
+		on[i] = live[source] && slices.Index(m.cords, source) == i
+	}
+	out = m.edge.Out(m.reader(read, &is, math.Inf(1)), on, was)
+	return out, is
+}
+
+// reader gives the numbers of what a node answers. A text that is no number, or one further from 0 than most, clears is.
+func (m *machine) reader(read facts.Reading, is *bool, most float64) func(signal string) (float64, bool) {
+	return func(signal string) (float64, bool) {
+		text, says := read[m.key(signal)]
 		if !says {
-			return without
+			return 0, false
 		}
 		x, err := strconv.ParseFloat(text, 64)
-		if err != nil || x != x {
-			is = false
+		if err != nil || !(math.Abs(x) <= most) {
+			*is = false
 		}
-		return min(max(x, least), most)
-	}
-	get := func(key string, least, most float64) float64 { return getOr(key, 0, least, most) }
-	out = edge.Out{Feeds: make([]float64, len(m.sources)), Coolant: make([]edge.Branch, len(m.is.Coolant))}
-	powered := m.powered(live)
-	for _, d := range m.draw() {
-		watts := get(d.key, 0, mostWatts)
-		if i := slices.Index(m.sources, d.source); i >= 0 {
-			out.Feeds[i] += watts
-			continue
+		if x != x {
+			return 0, false
 		}
-		for i, source := range m.sources {
-			if live[source] {
-				out.Feeds[i] += watts / float64(powered)
-			}
-		}
+		return x, true
 	}
-	out.Exhaust = get(quantity(m.is.Tells[physics.Exhaust]), -mostWatts, mostWatts)
-	if signal := m.is.Tells[physics.Shed]; signal != "" {
-		out.Shed = get(quantity(signal), -mostWatts, mostWatts)
-	}
-	if signal := m.is.Tells[physics.Speed]; signal != "" {
-		out.Speed = get(quantity(signal), 0, 1)
-	} else if powered > 0 {
-		out.Speed = 1
-	}
-	for i, c := range m.is.Coolant {
-		out.Coolant[i] = edge.Branch{Heat: get(quantity(c.Tells[physics.Heat]), -mostWatts, mostWatts),
-			Passes: getOr(quantity(c.Tells[physics.Passes]), was.Coolant[i].Passes*litres, 0, mostFlow) / litres}
-	}
-	return out, is
 }
 
 // powered is how many of the cords of a machine have power.
 func (m *machine) powered(live map[string]bool) (n int) {
-	for _, source := range m.sources {
-		if live[source] {
+	for i, source := range m.cords {
+		if live[source] && slices.Index(m.cords, source) == i {
 			n++
 		}
 	}
@@ -500,25 +477,14 @@ const (
 func (p *Plant) inputs(s updraft.State, read map[string]facts.Reading) map[string][]reconcile.Input {
 	all := make(map[string][]reconcile.Input, len(p.Plan.machines))
 	for _, m := range p.Plan.machines {
-		in := p.Plan.model.Next(s, p.Plan.devices[m.enclosure])
 		var to []reconcile.Input
-		temperature := func(signal string, c float64) {
-			if signal != "" {
-				to = append(to, reconcile.Input{Signal: signal, Value: c, Near: nearC})
+		m.edge.In(p.Plan.model.Next(s, p.Plan.devices[m.enclosure]), func(signal string, value float64) {
+			in := reconcile.Input{Signal: signal, Value: value, Near: nearC}
+			if m.flows[signal] {
+				in.Near, in.Part = 0, nearFlow
 			}
-		}
-		flow := func(signal string, of edge.Stream, unit float64) {
-			if signal != "" && of.Told {
-				to = append(to, reconcile.Input{Signal: signal, Value: of.Flow * unit, Part: nearFlow})
-			}
-		}
-		temperature(m.is.Air.Inlet, in.Air.Temperature)
-		temperature(m.is.Air.Sensor, in.Air.Sensor)
-		flow(m.is.Air.Flow, in.Air.Stream, perMinute)
-		for i, c := range m.is.Coolant {
-			temperature(c.Inlet, in.Coolant[i].Temperature)
-			flow(c.Flow, in.Coolant[i].Stream, litres)
-		}
+			to = append(to, in)
+		})
 		if m.capped {
 			if cap, is := m.holds(read[m.enclosure], p.Plan.model.Cap(s, p.Plan.devices[m.enclosure])); is {
 				to = append(to, cap)
@@ -538,29 +504,21 @@ func (m *machine) holds(read facts.Reading, watts float64) (in reconcile.Input, 
 		return in, true
 	}
 	is = true
-	sum := func(key string) (of float64, has bool) {
+	drawn := m.all.Out(m.reader(read, &is, mostWatts), []bool{true}, edge.Out{})
+	var parts, draw float64
+	for _, key := range m.cap.Parts {
 		text, has := read[key]
 		if !has {
-			return 0, false
+			continue
 		}
 		of, err := strconv.ParseFloat(text, 64)
 		if err != nil || !(math.Abs(of) <= mostWatts) {
 			is = false
 		}
-		return of, true
+		parts++
+		draw += of
 	}
-	var all, parts, draw float64
-	for _, d := range m.draw() {
-		of, _ := sum(d.key)
-		all += of
-	}
-	for _, key := range m.cap.Parts {
-		if of, has := sum(key); has {
-			parts++
-			draw += of
-		}
-	}
-	rest := max(0, all-draw) // all may lack a value itself
+	rest := max(0, drawn.Feeds[0]-draw) // all may lack a value itself
 	in.Value = max(0, math.Floor((watts-rest)/parts))
 	return in, is && parts > 0
 }
@@ -581,7 +539,7 @@ func (p *Plant) tell(now time.Time, all []updraft.Event) {
 // Act is something that somebody does to the plant.
 type Act struct {
 	Do string   `json:"do" doc:"What is done, as 'airHandler/off'."`
-	Of string   `json:"of" doc:"What it is done to, as 'hall/unit-1', by the names of the plant file and of the site."`
+	Of string   `json:"of" doc:"What it is done to, as 'hall/unit-1', by the names of the plant and of the site."`
 	To *float64 `json:"to,omitempty" doc:"The number that some take."`
 }
 
@@ -621,7 +579,7 @@ func (p *Plan) acts(a Act) ([]updraft.Act, error) {
 		return nil, fmt.Errorf("%w: %w", ErrAct, err)
 	}
 	acts := make([]updraft.Act, len(names))
-	// What is done to a device is done to an enclosure. Any other verb names what the plant file has, though an enclosure may be
+	// What is done to a device is done to an enclosure. Any other verb names what the plant has, though an enclosure may be
 	// called so too.
 	device := slices.ContainsFunc(updraft.Verbs(), func(h updraft.Help) bool {
 		return h.Do == updraft.Verb(a.Do) && strings.HasPrefix(h.Of, "a device")
@@ -701,39 +659,31 @@ func (p *Plant) Doubts() (why []string) {
 	return why
 }
 
-// Sources is how many numbers of the plant come from where, and those that were left out: updraft's, and the depth of the aisles.
+// Sources is how many numbers of the plant come from where, and those that were left out.
 func (p *Plan) Sources() (from map[updraft.From]int, invented []updraft.Filled) {
-	invented = append(p.model.Filled(), p.open...)
+	invented = slices.Clone(p.filled)
 	slices.SortFunc(invented, func(a, b updraft.Filled) int { return strings.Compare(a.Place, b.Place) })
 	return p.model.Origins(), invented
 }
 
 // device is the name of an enclosure in the model.
-func (p *Plan) device(enclosure string) string { return p.model.Devices()[p.devices[enclosure]] }
+func (p *Plan) device(enclosure string) string { return p.listed[p.devices[enclosure]] }
 
 // Devices is how many machines say themselves what they do, and how many updraft works out.
 func (p *Plan) Devices() (outside, inside int) { return len(p.machines), len(p.inside) }
 
-// Idle is the kinds of devices of the plant file that no enclosure is of.
-func (p *Plan) Idle() []string { return p.idle }
-
-// Loose is the feeds of the site that the plant file leaves out, though it has others. They have power whatever happens in the
+// Loose is the feeds of the site that the plant leaves out, though it has others. They have power whatever happens in the
 // plant.
 func (p *Plan) Loose() []string { return p.loose }
 
 // Paired says which circuit of each kind hangs on which loop, where a loop serves one of several.
-func (p *Plan) Paired() []string { return counted(p.paired) }
+func (p *Plan) Paired() []fromroost.Counted { return p.paired }
 
 // Uncooled says which loops serve enclosures that have no circuit, and so take no heat from them.
-func (p *Plan) Uncooled() []string { return counted(p.uncooled) }
+func (p *Plan) Uncooled() []fromroost.Counted { return p.uncooled }
 
-// counted is each text with its number.
-func counted(all map[string]int) (texts []string) {
-	for _, text := range sorted(all) {
-		texts = append(texts, fmt.Sprintf("%s (enclosures: %d)", text, all[text]))
-	}
-	return texts
-}
+// Replaced says whether the plant's file says itself what stands where, which the site's then replaces.
+func (p *Plan) Replaced() bool { return p.stands }
 
 // Unmoving is the fans of its kinds that stand in no stream of air, by their places.
 func (p *Plan) Unmoving() []string { return p.model.Unmoving() }

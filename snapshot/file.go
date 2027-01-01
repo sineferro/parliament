@@ -85,7 +85,7 @@ func OfSite(s *site.Site, name, accounts string) (Of, error) {
 // state says whether it fits.
 func asWritten(s *site.Site) *site.Site {
 	is := *s
-	is.Start, is.Scale, is.Networks, is.Plant = time.Time{}, 0, nil, nil
+	is.Start, is.Scale, is.Networks, is.Plant = time.Time{}, 0, nil, ""
 	is.Kinds, is.Links = maps.Clone(s.Kinds), slices.Clone(s.Links)
 	for name, k := range is.Kinds {
 		if k.Left.Feed {

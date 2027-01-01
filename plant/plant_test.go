@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sineferro/roost/format/plantfile"
+	"github.com/sineferro/updraft/device"
 	"log/slog"
 	"maps"
 	"math"
@@ -97,13 +99,13 @@ func newRig(t testing.TB, outside bool) *rig {
 	t.Helper()
 	s, from := hall(t)
 	if outside {
-		outsideTrays(s, &from)
+		outsideTrays(s, from)
 	}
 	return rigOf(t, s, from)
 }
 
 // outsideTrays has the trays of the hall be machines that say themselves what they do. Four parts of each take a cap.
-func outsideTrays(s *site.Site, p *updraft.Plant) {
+func outsideTrays(s *site.Site, p *plantfile.File) {
 	of := physics.Passage{Full: 0.2, Stops: 170}
 	face := physics.Face{Intake: of, Total: of, Misreads: 0.3}
 	k := s.Kinds["tray"]
@@ -114,18 +116,19 @@ func outsideTrays(s *site.Site, p *updraft.Plant) {
 			Stream: physics.Stream{Tells: map[string]string{physics.Heat: "heat", physics.Passes: "passes"}}}}}
 	k.Cap = &site.Cap{Signal: "cap", Parts: []string{"q:gpu1", "q:gpu2", "q:gpu3", "q:gpu4"}}
 	s.Kinds["tray"] = k
-	delete(p.Kinds.Devices, "tray")
+	heard(p, "tray", k.Physics)
 }
 
 // capTrays has a program hold the trays of the first rack to so many watts together.
-func capTrays(p *updraft.Plant, limit float64) {
-	delay, most := 5., 5000.
-	p.Kinds.Capping = map[string]updraft.CappingKind{"program": {Delay: &delay}}
-	p.Capping = map[string]updraft.Capping{"trays": {Kind: "program", Limit: limit, Most: &most,
-		Of: []string{"t1/t1-tray-{1..4}"}}}
+func capTrays(t testing.TB, p *plantfile.File, limit float64) {
+	t.Helper()
+	most := 5000.
+	p.Kinds.Capping = kindsOf(t, "capping: {program: {from: invented, delay: 5}}").Capping
+	p.Capping = map[string]plantfile.Capping{"trays": {Kind: "program", Limit: limit, Most: &most,
+		Of: []string{"t1/tray-1", "t1/tray-2", "t1/tray-3", "t1/tray-4"}}}
 }
 
-func rigOf(t testing.TB, s *site.Site, from updraft.Plant) *rig {
+func rigOf(t testing.TB, s *site.Site, from *plantfile.File) *rig {
 	t.Helper()
 	plan, err := Build(s, from)
 	if err != nil {
@@ -373,20 +376,22 @@ func TestTheWaterOfALoop(t *testing.T) {
 }
 
 // chained has the trays cooled by the facility's loop, and that by two chillers.
-func chained(from *updraft.Plant) {
+func chained(from *plantfile.File) {
 	kind := from.Kinds.Loops["chilled"]
-	restart := 30.
-	kind.Exchanger = updraft.Exchanger{}
-	kind.Chillers = &updraft.Chillers{Number: 2, Watts: 60000, COP: 4, Restart: &restart}
+	kind.Exchanger = nil
+	kind.Chillers = &plantfile.Chillers{Number: 2, Watts: 60000, COP: 4, Restart: 30}
 	from.Kinds.Loops["chillers"] = kind
 	plates := from.Kinds.Loops["plates"]
 	plates.Passes = 20
 	from.Kinds.Loops["behind"] = plates
-	from.Loops["facility"] = updraft.Loop{Kind: "chillers", Set: 20, Feeds: []string{"cooling"},
-		ChillerFeeds: []string{"cooling", "power"}}
+	facility := from.Loops["trays"]
+	facility.Kind, facility.Water, facility.Set, facility.Running = "chillers", nil, 20, kind.Pumps
+	facility.Hold, facility.Held = "speed", 1
+	facility.Feeds, facility.ChillerFeeds = []string{"cooling"}, []string{"cooling", "power"}
+	from.Loops["facility"] = facility
 	for _, name := range []string{"trays", "own-loop"} {
 		l := from.Loops[name]
-		l.Kind, l.Water, l.Loop = "behind", updraft.Water{}, "facility"
+		l.Kind, l.Water, l.Loop = "behind", nil, "facility"
 		from.Loops[name] = l
 	}
 }
@@ -394,7 +399,7 @@ func chained(from *updraft.Plant) {
 // Of a loop that another one cools, no water is a number that could stop: the site's word on that other one stops its pumps.
 func TestALoopBehindChillers(t *testing.T) {
 	s, from := hall(t)
-	chained(&from)
+	chained(from)
 	r := rigOf(t, s, from)
 	runs := func() (n int) {
 		for _, c := range r.p.Status().Plant.Loops["facility"].Chillers {
@@ -430,13 +435,11 @@ func TestALoopBehindChillers(t *testing.T) {
 
 // Somebody breaks a supply of a machine that updraft works out, by its name in the site: the other takes all.
 func TestABrokenSupply(t *testing.T) {
-	s, from := hall(t)
-	node := from.Kinds.Devices["node"]
-	node.Supplies = map[string]updraft.Supply{"psu1": {Cord: 1, Rated: 3000}, "psu2": {Cord: 2, Rated: 3000}}
-	from.Kinds.Devices["node"] = node
+	s, from := example(t, hallSite, exampleRoost)
 	s.Feeds["other"] = site.Feed{}
 	e := s.Enclosures["n1-node-1"]
 	e.From = []string{"power", "other"}
+	e.By = map[string]string{"feed1": "power", "feed2": "other"}
 	s.Enclosures["n1-node-1"] = e
 	r := rigOf(t, s, from)
 	watts := func() float64 { return r.p.Status().Plant.Feeds["other"].Watts }
@@ -460,7 +463,7 @@ func TestABrokenSupply(t *testing.T) {
 // The example with two chillers loses the street. Its board is dark until the generator runs, and with it all that hangs on it,
 // the chillers too. Each server has a cord in either strip, so a bank that is off takes one cord of each and stops none.
 func TestTheChillersExample(t *testing.T) {
-	s, from := example(t, "../examples/chillers/site.yaml", "../examples/chillers/plant.yaml")
+	s, from := example(t, chillersSite, exampleRoost)
 	r := rigOf(t, s, from)
 	of := func(name string) float64 { return r.p.Status().Plant.Feeds[name].Watts }
 	works := func() (n int) {
@@ -505,7 +508,7 @@ func newBus(t *testing.T) *rig {
 }
 
 // withBus is the hall with the second leaf on a bus that the first one feeds.
-func withBus(t *testing.T) (*site.Site, updraft.Plant) {
+func withBus(t *testing.T) (*site.Site, *plantfile.File) {
 	t.Helper()
 	s, from := hall(t)
 	s.Buses = map[string]site.Bus{"bar": {From: []string{"leaf-1"}, Need: 1}}
@@ -588,7 +591,7 @@ func newBehind(t *testing.T) *rig {
 	s.Feeds["main"] = site.Feed{}
 	power := from.Feeds["power"]
 	power.On = "main"
-	from.Feeds["power"], from.Feeds["main"] = power, updraft.Feed{}
+	from.Feeds["power"], from.Feeds["main"] = power, plantfile.Feed{}
 	return rigOf(t, s, from)
 }
 
@@ -660,22 +663,22 @@ func TestWhatIsAskedInTheDark(t *testing.T) {
 
 // newSwitched is the hall with the feed of its machines behind a transfer switch, from main to other.
 // Both are utilities, but where starts says how long a generator that is the other takes.
-func newSwitched(t *testing.T, is updraft.Transfer, starts *float64) *rig {
+func newSwitched(t *testing.T, is plantfile.Transfer, starts *float64) *rig {
 	t.Helper()
 	s, from := hall(t)
 	s.Feeds["main"], s.Feeds["other"] = site.Feed{}, site.Feed{}
 	power := from.Feeds["power"]
 	power.On, power.Transfer = "main", &is
 	is.Other = "other"
-	from.Feeds["power"], from.Feeds["main"], from.Feeds["other"] = power, updraft.Feed{}, updraft.Feed{}
+	from.Feeds["power"], from.Feeds["main"], from.Feeds["other"] = power, plantfile.Feed{}, plantfile.Feed{}
 	if starts != nil {
-		from.Feeds["other"] = updraft.Feed{Generator: &updraft.Generator{Starts: starts}}
+		from.Feeds["other"] = plantfile.Feed{Generator: &plantfile.Generator{Starts: *starts}}
 	}
 	return rigOf(t, s, from)
 }
 
-func transfer(waits, gap, returns float64) updraft.Transfer {
-	return updraft.Transfer{Waits: &waits, Gap: &gap, Returns: &returns}
+func transfer(waits, gap, returns float64) plantfile.Transfer {
+	return plantfile.Transfer{Waits: waits, Gap: gap, Returns: returns}
 }
 
 const (
@@ -763,9 +766,9 @@ func TestAnIdleGeneratorOfARunThatGoesOn(t *testing.T) {
 func TestAnEmptyBatteryOfARunThatGoesOn(t *testing.T) {
 	s, from := hall(t)
 	s.Feeds["main"] = site.Feed{}
-	from.Kinds.UPS = map[string]updraft.UPSKind{"small": {Rated: 2e5, Runtimes: [][2]float64{{1, 5}, {0.25, 20}},
-		Charge: updraft.Charge{Watts: 1000}}}
-	from.Feeds["power"], from.Feeds["main"] = updraft.Feed{On: "main", UPS: "small"}, updraft.Feed{}
+	from.Kinds.UPS = kindsOf(t,
+		"ups: {small: {from: invented, rated: 2e5, runtimes: [[1, 5], [0.25, 20]], charge: {watts: 1000}}}").UPS
+	from.Feeds["power"], from.Feeds["main"] = plantfile.Feed{On: "main", UPS: "small"}, plantfile.Feed{}
 	r := rigOf(t, s, from)
 	r.goes(time.Second)
 	r.fact(feed("main", false))
@@ -788,7 +791,7 @@ func TestAFeedBeforeAnotherOfARunThatGoesOn(t *testing.T) {
 	s.Feeds["z-main"] = site.Feed{}
 	power := from.Feeds["power"]
 	power.On = "z-main"
-	from.Feeds["power"], from.Feeds["z-main"] = power, updraft.Feed{}
+	from.Feeds["power"], from.Feeds["z-main"] = power, plantfile.Feed{}
 	r := rigOf(t, s, from)
 	r.goes(time.Second)
 	r.do("feed/off", "z-main")
@@ -811,7 +814,7 @@ func TestATransferSwitch(t *testing.T) {
 	soon := 5.
 	for _, c := range []struct {
 		name   string
-		is     updraft.Transfer
+		is     plantfile.Transfer
 		starts *float64
 		acts   string
 	}{
@@ -1199,8 +1202,8 @@ func TestALostNodeInTheDark(t *testing.T) {
 // A program of the plant caps the four parts of each tray, alike, at what its other parts leave of its watts.
 func TestACapReachesTheParts(t *testing.T) {
 	s, from := hall(t)
-	outsideTrays(s, &from)
-	capTrays(&from, 16000)
+	outsideTrays(s, from)
+	capTrays(t, from, 16000)
 	r := rigOf(t, s, from)
 	given := func(tray string) (all []reconcile.Input) {
 		return slices.DeleteFunc(slices.Clone(r.given[tray]), func(in reconcile.Input) bool { return in.Signal != "cap" })
@@ -1279,8 +1282,17 @@ func TestACapReachesTheParts(t *testing.T) {
 }
 
 func TestTheWattsOfEachFeed(t *testing.T) {
-	m := machine{sources: []string{"a", "b"}, by: map[string]string{"psu1": "a", "psu2": "b"}, is: &physics.Device{
-		Tells: map[string]string{physics.Exhaust: "out"}}, load: "q:all"}
+	// heard is a machine on the cords a and b, each feed of which is on the one that on names, -1 for none in particular.
+	heard := func(is *physics.Device, on ...int) machine {
+		t.Helper()
+		edge, err := device.EdgeOf(is)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return machine{cords: []string{"a", "b"}, is: is, edge: edge.Cords(on), load: "q:all"}
+	}
+	feeds := []physics.Feed{{Name: "psu1"}, {Name: "psu2"}}
+	m := heard(&physics.Device{Feeds: feeds, Tells: map[string]string{physics.Exhaust: "out", physics.Draw: loadSignal}}, -1, -1)
 	read, live := facts.Reading{"q:all": "900", "q:one": "300", "q:two": "500", "q:out": "800"},
 		map[string]bool{"a": true, "b": true}
 	watts := func(want ...float64) {
@@ -1293,13 +1305,17 @@ func TestTheWattsOfEachFeed(t *testing.T) {
 	watts(450, 450)
 	live["a"] = false
 	watts(0, 900)
-	m.is.Feeds = []physics.Feed{{Name: "psu1", Tells: map[string]string{physics.Draw: "one"}},
-		{Name: "psu2", Tells: map[string]string{physics.Draw: "two"}}}
+	m = heard(&physics.Device{Feeds: []physics.Feed{{Name: "psu1", Tells: map[string]string{physics.Draw: "one"}},
+		{Name: "psu2", Tells: map[string]string{physics.Draw: "two"}}}, Tells: map[string]string{physics.Exhaust: "out"}}, 0, 1)
 	watts(300, 500)
 	live["b"] = false
 	if out, _ := m.out(read, live, edge.Out{}); out.Speed != 0 {
 		t.Error("the fans of a machine without power turn")
 	}
+	// Two cords on one feed of the site take one share of what is split, as the one feed that they are.
+	m = heard(&physics.Device{Feeds: feeds, Tells: map[string]string{physics.Exhaust: "out", physics.Draw: loadSignal}}, -1, -1)
+	m.cords, live = []string{"a", "b", "a"}, map[string]bool{"a": true, "b": true}
+	watts(450, 450, 0)
 }
 
 func TestALateStep(t *testing.T) {
@@ -1344,10 +1360,10 @@ func TestActsRefused(t *testing.T) {
 		do, of string
 		want   error
 	}{{"x", "power", ErrAct}, {"airHandler/off", "hall/x", ErrAct}, {"device/off", "t1-tray-1", ErrOutside},
-		{"device/off", "t1/t1-tray-1", ErrOutside}, {"load", "t1-tray-1/chips", ErrOutside},
-		{"cap", "t{1..2}/t{1..2}-tray-{1..4}", ErrOutside}, {"device/off", "n1-node-1", ErrEnclosure},
-		{"supply/fail", "t1-tray-1/psu1", ErrOutside}, {"supply/mend", "t1/t1-tray-1", ErrOutside},
-		{"x", "t1-tray-1", ErrAct}, {"device/on", "n1/n1-node-{1..2}", ErrEnclosure},
+		{"device/off", "t1/tray-1", ErrOutside}, {"load", "t1-tray-1/chips", ErrOutside},
+		{"cap", "t{1..2}/tray-{1..4}", ErrOutside}, {"device/off", "n1-node-1", ErrEnclosure},
+		{"supply/fail", "t1-tray-1/psu1", ErrOutside}, {"supply/mend", "t1/tray-1", ErrOutside},
+		{"x", "t1-tray-1", ErrAct}, {"device/on", "n1/node-{1..2}", ErrEnclosure},
 		{"device/off", "none", ErrAct}, {"load", "", ErrAct},
 		{"load", "n1-node-{1..", ErrAct}, {"load", "n1-node-{1..3}", ErrAct}} {
 		if err := r.p.Do(Act{Do: c.do, Of: c.of}); !errors.Is(err, c.want) {
@@ -1368,13 +1384,14 @@ func TestTheStateOfAnotherPlant(t *testing.T) {
 		name  string
 		set   float64
 		suits bool
-	}{{"unit-{1..2}", 25, true}, {"spare-{1..2}", 22, false}} {
+	}{{"unit", 25, true}, {"spare", 22, false}} {
 		s, from := hall(t)
-		of := from.Rooms["hall"].AirHandlers
-		unit := of["unit-{1..2}"]
-		unit.Set = c.set
-		delete(of, "unit-{1..2}")
-		of[c.name] = unit
+		unitsOf(from, func(name string, units map[string]plantfile.AirHandler) {
+			unit := units[name]
+			unit.Set = c.set
+			delete(units, name)
+			units[strings.Replace(name, "unit", c.name, 1)] = unit
+		})
 		if got := rigOf(t, s, from).p.Suits(saved); got != c.suits {
 			t.Errorf("with %s at %v C it suits: %v", c.name, c.set, got)
 		}

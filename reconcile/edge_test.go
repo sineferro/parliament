@@ -34,7 +34,7 @@ func runEdged(t *testing.T, test func(r edged)) {
 		k := s.Kinds["tray"]
 		k.Physics = &physics.Device{Air: physics.Air{Inlet: "in", Flow: "in.flow"},
 			Tells: map[string]string{physics.Exhaust: "out"}}
-		s.Kinds["tray"], s.Plant = k, &site.Plant{File: "x"}
+		s.Kinds["tray"], s.Plant = k, "x"
 	}, func(rg *rig) {
 		cfg := tray()
 		cfg.Inputs = []string{"in", "in.flow"}
@@ -323,7 +323,7 @@ func TestTheEdgeOfAMachineInDoubt(t *testing.T) {
 // What sits in a machine tells nothing by itself, as the machine has it in its own.
 func TestTheEdgesOfASite(t *testing.T) {
 	k := site.Kind{Physics: &physics.Device{Tells: map[string]string{physics.Exhaust: "out"}}}
-	s := &site.Site{Plant: &site.Plant{}, Kinds: map[string]site.Kind{"tray": k, "bare": {}},
+	s := &site.Site{Plant: "x", Kinds: map[string]site.Kind{"tray": k, "bare": {}},
 		Enclosures: map[string]site.Enclosure{"a": {Kind: "tray"}, "b": {Kind: "bare"}, "inner": {Kind: "tray", In: "a"}}}
 	if got := edgesOf(s); len(got) != 1 || !slices.Contains(got["a"], "q:out") {
 		t.Errorf("the edges are %q", got)

@@ -15,15 +15,12 @@ kinds:
 feeds:
   street: {at: hall}
   board: {at: hall, capacity: 60000}
-  "node-{1..2}-a": {at: n1}                  # a cord of a server each, which plant.yaml puts on an outlet
+  "node-{1..2}-a": {at: n1}                  # a cord of a server each, which the plant of the roost puts on an outlet
   "node-{1..2}-b": {at: n1}
 loops:
   trays: {at: hall, from: [cdu-1], serves: [t1/main]}
-  facility: {at: hall, serves: [cdu-1]}      # which the chillers of plant.yaml cool
-plant:
-  file: plant.yaml
-  racks: {node-rack: strips, tray-rack: pipes}
-  aisles: {hot-1: grilles}
+  facility: {at: hall, serves: [cdu-1]}      # which the chillers of the plant of the roost cool
+plant: chillers                                             # ../hall/roost/plants/chillers.yaml
 enclosures:
   cdu-1: {kind: cdu, at: pumps/cdu, feeds: {from: [board]}}
   node-1: {kind: node, at: n1/node-1, feeds: {from: {feed1: node-1-a, feed2: node-1-b}}}   # either cord will do

@@ -156,7 +156,7 @@ type changed struct {
 func edgesOf(s *site.Site) map[string][]string {
 	all := map[string][]string{}
 	for name, e := range s.Enclosures {
-		if k := s.Kinds[e.Kind]; s.Plant != nil && k.Physics != nil && e.In == "" {
+		if k := s.Kinds[e.Kind]; s.Plant != "" && k.Physics != nil && e.In == "" {
 			all[name], _ = k.Edge()
 		}
 	}

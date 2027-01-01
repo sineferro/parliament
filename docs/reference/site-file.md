@@ -19,7 +19,7 @@ It is one YAML document of at most 4 MiB. A key that is not listed here is refus
 | `enclosures` | The nodes, by name: at most 4096 |
 | `links` | A list of the cables: at most 131072 |
 | `networks` | What cables make one network, by name: [fabrics](../guides/fabric-report.md) are worked out from them |
-| `plant` | What works out the power and the heat of the site |
+| `plant` | The plant of the roost that works out the power and the heat of the site |
 | `repeat` | A list of parts that are there several times, as the racks of a row |
 
 ## Names
@@ -382,42 +382,35 @@ served and run like any other.
 
 ## `plant`
 
-What works out the power and the heat of the site. Without it neither is.
+The name of a [plant of the roost](https://github.com/sineferro/roost), `plants/NAME.yaml`, by which the power and the heat of
+the site are worked out. Without it neither is.
 
-    plant:
-      file: plant.yaml
-      racks: {node-rack: strips, door-rack: strips}
-      doors: {door-rack: passive}
-      aisles: {hot-1: grilles}
+    plant: hall
 
-| Key | Holds | Without it |
-|---|---|---|
-| `file` | The plant file of [updraft](https://github.com/sineferro/updraft): the numbers of rooms, air handlers, loops and breakers, and its kinds. A relative path is of the site file's directory | Refused |
-| `racks` | For a rack, by its name in the roost, the kind that says how tight it is | updraft fills its numbers in, and marks them as invented |
-| `doors` | For the same, the kind of its cooled door | Refused where a rack of the site has one |
-| `aisles` | For a contained aisle, by its name in the hall, the kind of what closes it off | It has no gaps, tiles or grilles |
+The plant has what carries power, cools and caps. What the halls, the racks and the doors are made of is in their files of the
+roost, and what is in a machine is in the `physics` of its platform. A site with a plant needs the roost, by `--roost`.
 
-Nothing is said twice. The site and the halls of its roost say what stands where, which side it breathes from, what feeds it,
-and what each loop serves, so a plant file with racks, devices or aisles is refused. Its names are those of the site:
+The site says what stands where, which feeds each machine, and what each loop serves, in place of any `stands` of the plant's
+file, which is for running the plant without a site. So names are those of the site:
 
-- **A room** has the name of a hall that has a layout. A rack in it says by `at` where it stands, or what is in
-  the rack is refused.
+- **A hall** of the plant has the name of a hall of the site that has a layout, and its `layout` is the site's. A site may have
+  several, each with its own entry under `halls`. A rack in one says by `at` where it stands, or what is in the rack is refused.
+- **A rack** goes by its place, and what is in a slot of it as `PLACE/SLOT`. An enclosure in no slot goes by its own name, in
+  the open room of its hall, or in air of 22 C where it is in none.
 - **A loop** has the name of the site's. Where that has a `from`, its pumps hang on the feeds of those enclosures, and the plant
-  file names none for them. A loop that serves nothing but what feeds other loops, as the water of the building, may be left out:
-  updraft has that water as numbers of each loop. While such a loop is lost, no water comes to those behind it. It is in the plant
-  file where chillers cool it, and the loops behind it name it there. Of an enclosure on several loops [the first circuit hangs on
+  names none for them. A loop that serves nothing but what feeds other loops, as the water of the building, may be left out:
+  updraft has that water as numbers of each loop. While such a loop is lost, no water comes to those behind it. It is in the
+  plant where chillers cool it, and the loops behind it name it there. Of a machine on several loops [the first circuit hangs on
   the first by name](../guides/power-and-heat.md), and so on.
-- **A feed** has the name of the site's, or is before one of these. One that the plant file leaves out has no breaker. One may
-  be on an outlet of a PDU, whose name [is no feed of the
-  site](../guides/power-and-heat.md#pdus-transfer-switches-and-generators). Neither a feed nor a PDU has the name of an
-  enclosure. A bus of the site is none: what is drawn from it is drawn again by the enclosures that feed it.
-- **What a program caps** in `of` is a rack by its place, an enclosure in a rack as `PLACE/NAME`, and any other by its name. One
-  whose platform has `physics` needs a signal that [takes the cap](../guides/power-and-heat.md#caps), or it is refused.
-- **A kind of device** has the name of a kind of the site whose platform has no `physics`, and has parts of its own, by which
-  updraft works out those enclosures. A kind that is neither is refused, as is one that is both.
+- **A feed** has the name of the site's, or is before one of these. One that the plant leaves out has no breaker. One may be on
+  an outlet of a PDU, whose name [is no feed of the site](../guides/power-and-heat.md#pdus-transfer-switches-and-generators).
+  Neither a feed nor a PDU has the name of an enclosure. A bus of the site is none: what is drawn from it is drawn again by the
+  enclosures that feed it.
+- **What a program caps** in `of` is a rack by its place, an enclosure in a slot as `PLACE/SLOT`, and any other by its name. A
+  platform whose `physics` names signals needs one that [takes the cap](../guides/power-and-heat.md#caps), or it is refused.
 
-Each row has a space in front and one behind. Where no contained aisle is there, that is an open one of the row's own, as
-`row-3-front`, and [1.2 m deep](../stand-ins.md#power-and-heat). The [guide](../guides/power-and-heat.md) has the rest.
+Each row of a hall has a space in front and one behind. Where no contained aisle is there, that is an open one of the row's own,
+as `row-3/front`. The [guide](../guides/power-and-heat.md) has the rest.
 
 ## `repeat`
 

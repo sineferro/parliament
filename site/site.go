@@ -29,7 +29,7 @@ type Site struct {
 	Enclosures map[string]Enclosure
 	Networks   map[string]Network
 	Links      []Link
-	Plant      *Plant `json:",omitempty"` // what works out its power and its heat, nil for nothing
+	Plant      string `json:",omitempty"` // the plant of the roost that works out its power and heat, "" for none
 
 	// What the roost has for the places that are laid out: a hall, or a rack, whether it stands in such a hall or in none.
 	// Both are nil where no place has a layout, and where the file was read without a roost.

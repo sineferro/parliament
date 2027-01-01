@@ -22,11 +22,7 @@ loops:
   own-loop: {at: own, serves: [own/main]}                 # its rack says that cdu-own feeds it
   doors: {at: hall, serves: [n3/door, "d{1..2}/door"]}    # chilled water, from outside of the site
   facility: {at: hall, serves: [cdu-1, cdu-own]}
-plant:                                                     # what works out the power and the heat of all this
-  file: plant.yaml
-  racks: {node-rack: strips, door-rack: strips, tray-rack: pipes, own-rack: pipes}
-  doors: {door-rack: passive}
-  aisles: {hot-1: grilles}
+plant: hall                                                # of the roost: plants/hall.yaml, which works out the power and the heat
 enclosures:
   cdu-1: {kind: cdu, at: pumps/cdu, feeds: {from: [power]}}
   cdu-own: {kind: cdu, at: own/cdu, feeds: {from: [power]}}
