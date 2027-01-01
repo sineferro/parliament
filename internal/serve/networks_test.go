@@ -73,6 +73,13 @@ func (d *driver) event(after uint64, kind, key, value string) {
 // TestAFlightpathBeside has a site go on, and say what it does not know, while the flightpath that runs its networks
 // comes and goes.
 func TestAFlightpathBeside(t *testing.T) {
+	t.Run("whole", func(t *testing.T) { besideAFlightpath(t, nil) })
+	t.Run("in parts", func(t *testing.T) {
+		besideAFlightpath(t, map[string][]string{"r1": nil})
+	})
+}
+
+func besideAFlightpath(t *testing.T, parts map[string][]string) {
 	cfg := inside(t, "Ethernet 25", "{ethernet: {}}", site.JoinsAny)
 	dir := filepath.Dir(cfg.Fleet.Dir)
 	const token = "a-token-that-is-long-enough"
@@ -101,7 +108,11 @@ func TestAFlightpathBeside(t *testing.T) {
 	if cfg.Networks, err = fabrics.ReadConfig(file, "site.yaml", cfg.Fleet.Site, false); err != nil {
 		t.Fatal(err)
 	}
-	d := drive(t, cfg)
+	above, lose := cfg, (func(string) func())(nil)
+	if parts != nil {
+		above, lose = apart(t, cfg, parts)
+	}
+	d := drive(t, above)
 	d.event(0, "network-unknown", "", "no-answer")
 	was := d.networks()
 	if n := was.Networks["net"]; n.Phase != "unknown" || n.Reason != "no-answer" || !slices.Contains(was.Why, "network-unknown") {
@@ -127,6 +138,23 @@ func TestAFlightpathBeside(t *testing.T) {
 	}
 	if got := d.networks().Networks[fake.Network].Faults; len(got) != 1 {
 		t.Errorf("restored, the faults are %+v", got)
+	}
+
+	if parts != nil { // one is lost while it is away
+		seq := d.status().Seq
+		there.Store(false)
+		d.event(seq, "network-unknown", "", "no-answer")
+		back := lose("r1")
+		d.event(seq, "part-unknown", "r1", "no-answer")
+		d.act("facts/path", `{"path": "cable", "out": true}`)
+		back()
+		d.event(seq, "part-back", "r1", "")
+		there.Store(true)
+		d.event(seq, "network", fake.Network, "up")
+		if is := d.status(); is.Facts.Links[0].Up || !is.Facts.Paths["cable"].Out {
+			t.Errorf("once all are back the cable is %+v", is.Facts)
+		}
+		d.act("facts/path", `{"path": "cable", "out": false}`)
 	}
 
 	d.act("networks/fault", `{"network": "`+fake.Network+`", "kind": "api-down", "on": false}`)

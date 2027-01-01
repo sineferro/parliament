@@ -107,7 +107,15 @@ func heatedHall(t *testing.T) (Config, <-chan string) {
 // that loop lost.
 func TestASiteWithAPlant(t *testing.T) {
 	t.Parallel()
+	t.Run("whole", func(t *testing.T) { withAPlant(t, func(cfg Config) Config { return cfg }) })
+	t.Run("in parts", func(t *testing.T) {
+		withAPlant(t, func(cfg Config) Config { return inParts(t, cfg, map[string][]string{"t1": nil}) })
+	})
+}
+
+func withAPlant(t *testing.T, in func(Config) Config) {
 	cfg, told := heatedHall(t)
+	cfg = in(cfg)
 	d := drive(t, cfg)
 	defer d.stop()
 	await.Within(t, told, "what the plant tells the tray") // the temperature and the flow of its coolant at once
@@ -213,6 +221,13 @@ func TestAnUpdraftBeside(t *testing.T) {
 	if program == "" {
 		t.Skip("PARLIAMENT_UPDRAFT names no updraft")
 	}
+	t.Run("whole", func(t *testing.T) { besideAnUpdraft(t, program, nil) })
+	t.Run("in parts", func(t *testing.T) {
+		besideAnUpdraft(t, program, map[string][]string{"t1": nil})
+	})
+}
+
+func besideAnUpdraft(t *testing.T, program string, parts map[string][]string) {
 	cfg, told := heatedHall(t)
 	dir := t.TempDir()
 	at, token := filepath.Join(dir, "s"), filepath.Join(dir, "token")
@@ -229,7 +244,11 @@ func TestAnUpdraftBeside(t *testing.T) {
 		return kill
 	}
 	cfg.Updraft = &beside.Place{Settings: beside.Settings{Address: "unix:" + at, TokenFile: token}}
-	d := drive(t, cfg)
+	above, lose := cfg, (func(string) func())(nil)
+	if parts != nil {
+		above, lose = apart(t, cfg, parts)
+	}
+	d := drive(t, above)
 	d.event(0, "plant-unknown", "", "no-answer")
 	kill := starts()
 	<-told
@@ -248,7 +267,15 @@ func TestAnUpdraftBeside(t *testing.T) {
 		not.Reason != "plant-unknown" {
 		t.Errorf("a snapshot answered %d %s", code, not.Reason)
 	}
+	back := func() {}
+	if parts != nil { // one is lost while it is away
+		back = lose("t1")
+		d.event(last, "part-unknown", "t1", "no-answer")
+	}
 	d.act("facts/feed", `{"feed": "power", "on": false}`)
+	if back(); parts != nil {
+		d.event(last, "part-back", "t1", "")
+	}
 	if err := os.Remove(at); err != nil {
 		t.Fatal(err)
 	}

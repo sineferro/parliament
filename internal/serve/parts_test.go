@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,11 +25,19 @@ import (
 // inParts runs each of some parts of a site by a program of its own, and gives the config of the one above them.
 func inParts(t *testing.T, cfg Config, of map[string][]string) Config {
 	t.Helper()
+	above, _ := apart(t, cfg, of)
+	return above
+}
+
+// apart is inParts, and gives what ends the program of a part, which gives what begins it anew.
+func apart(t *testing.T, cfg Config, of map[string][]string) (above Config, lose func(name string) (back func())) {
+	t.Helper()
 	cut, err := cfg.Fleet.Site.Cut(of)
 	if err != nil {
 		t.Fatal(err)
 	}
-	above := cfg
+	above = cfg
+	stops, begins := map[string]func(){}, map[string]func(){}
 	above.Whole, above.Fleet.Site = cfg.Fleet.Site, cut.Site("")
 	above.Parts = &fabrics.Parts{Parts: cut, At: map[string]beside.Place{}}
 	for _, name := range cut.Names() {
@@ -38,17 +47,21 @@ func inParts(t *testing.T, cfg Config, of map[string][]string) Config {
 		part.Listen, part.TokenFile = "unix:"+filepath.Join(dir, "s"), filepath.Join(dir, "token")
 		part.Fleet.Dir, part.Fleet.Site = filepath.Join(dir, "run"), cut.Site(name)
 		above.Parts.At[name] = beside.Place{Settings: beside.Settings{Address: part.Listen, TokenFile: part.TokenFile}}
-		ctx, stop := context.WithTimeout(context.Background(), 2*time.Minute)
-		ended := make(chan error, 1)
-		go func() { ended <- Run(ctx, part, func(Ready) {}) }()
-		t.Cleanup(func() {
-			stop()
-			if err := <-ended; err != nil {
-				t.Errorf("the part %s ended with %v", name, err)
-			}
-		})
+		begins[name] = func() {
+			ctx, stop := context.WithTimeout(context.Background(), 2*time.Minute)
+			ended := make(chan error, 1)
+			go func() { ended <- Run(ctx, part, func(Ready) {}) }()
+			stops[name] = sync.OnceFunc(func() {
+				stop()
+				if err := <-ended; err != nil {
+					t.Errorf("the part %s ended with %v", name, err)
+				}
+			})
+			t.Cleanup(stops[name])
+		}
+		begins[name]()
 	}
-	return above
+	return above, func(name string) func() { stops[name](); return begins[name] }
 }
 
 // A site shows the machines of its parts as its own, says how they are reached, and starts their nodes.
@@ -160,7 +173,7 @@ func TestASiteWithoutAPart(t *testing.T) {
 	d.stop()
 	cfg.From = file
 	no := new(snapshot.Error)
-	if err := Run(d.T.Context(), cfg, func(Ready) { t.Error("it is ready") }); !errors.As(err, &no) ||
+	if err := Run(t.Context(), cfg, func(Ready) { t.Error("it is ready") }); !errors.As(err, &no) ||
 		no.Reason != snapshot.NotJoined || no.Enclosures["n-1"] != "unknown" {
 		t.Errorf("as a snapshot it ended with %v", err)
 	}
