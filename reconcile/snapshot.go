@@ -194,7 +194,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 		clear(n.alone)
 		n.forgetFeeds()
 		for _, key := range s.Refused[name] {
-			n.alone[key] = true
+			n.alone[key], k.refusers[n] = true, true
 			n.errand(key).refused()
 		}
 		for _, key := range s.Stuck[name] {

@@ -73,6 +73,8 @@ type Timing struct {
 	mu       sync.Mutex
 	course   course
 	members  map[string]*member
+	far      float64 // what it takes to reach the slowest member that answers, unless stale
+	stale    bool
 	found    map[string]found
 	busy     int  // the calls under way that no change of scale may cross
 	changing bool // a change of scale is under way, or waits for busy to be 0
@@ -116,7 +118,7 @@ func New(base clock.Clock, start time.Time, scale float64, tell func(events.Even
 		start = origin
 	}
 	return &Timing{base: base, origin: origin, tell: tell, course: course{{site: start.Round(0).UTC(), scale: scale}},
-		members: map[string]*member{}, found: map[string]found{}, moved: make(chan struct{})}
+		members: map[string]*member{}, far: float64(minLead), found: map[string]found{}, moved: make(chan struct{})}
 }
 
 func (t *Timing) now() float64 { return float64(t.base.Now().Sub(t.origin)) }
@@ -161,15 +163,36 @@ func (t *Timing) ahead(acts int) float64 {
 	return min(reach, float64(maxLead)) + min(reach/leadTrips*float64(max(acts-1, 0))/atOnce, float64(maxSend))
 }
 
-// reach is what it takes to reach the slowest node.
+// reach is what it takes to reach the slowest node. It goes over them only once the slowest is no longer what it was.
 func (t *Timing) reach() float64 {
-	lead := float64(minLead)
-	for _, m := range t.members {
-		if !m.lost {
-			lead = max(lead, leadTrips*m.trip)
+	if t.stale {
+		t.far, t.stale = float64(minLead), false
+		for _, m := range t.members {
+			t.far = max(t.far, m.needs())
 		}
 	}
-	return lead
+	return t.far
+}
+
+// needs is what it takes to reach m, which counts for nothing while it does not answer.
+func (m *member) needs() float64 {
+	if m.lost {
+		return 0
+	}
+	return leadTrips * m.trip
+}
+
+// weighed takes in what it takes to reach m now, which was was before. It requires t.mu.
+func (t *Timing) weighed(m *member, was float64) {
+	if t.members[m.enclosure] != m {
+		return
+	}
+	switch is := m.needs(); {
+	case is >= t.far:
+		t.far = is
+	case was >= t.far && is < was:
+		t.stale = true
+	}
 }
 
 // Site is the site time of an instant of a node's clock, by what held then, and how far that may be off to either side. It
@@ -217,6 +240,7 @@ func (t *Timing) join(ctx context.Context, enclosure string, n nodeapi.Node) err
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.members[enclosure] = m
+	t.weighed(m, 0)
 	return nil
 }
 
@@ -224,6 +248,9 @@ func (t *Timing) join(ctx context.Context, enclosure string, n nodeapi.Node) err
 func (t *Timing) Leave(enclosure string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if m := t.members[enclosure]; m != nil && m.needs() >= t.far {
+		t.stale = true
+	}
 	delete(t.members, enclosure)
 }
 
@@ -552,6 +579,8 @@ func (t *Timing) read(ctx context.Context, m *member, readings int) (line, error
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	was := m.needs()
+	defer t.weighed(m, was)
 	for _, trip := range trips[:readings] {
 		m.trips[m.next], m.next = trip, (m.next+1)%tries
 	}
@@ -586,7 +615,9 @@ func (t *Timing) reached(m *member, err error) {
 	if errors.Is(err, nodeapi.ErrNoAnswer) {
 		t.mu.Lock()
 		defer t.mu.Unlock()
+		was := m.needs()
 		m.lost = true
+		t.weighed(m, was)
 	}
 }
 

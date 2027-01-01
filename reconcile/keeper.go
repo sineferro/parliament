@@ -109,14 +109,15 @@ type Keeper struct {
 	// keeper tells the log of a change it tells under mu, so that the order of the log is that of the changes.
 	mu sync.Mutex
 
-	model   *facts.Model
-	inputs  map[string][]Input           // Give's
-	turn    uint64                       // Edge's
-	wants   map[string]map[string]target // by enclosure and machine key, what follows from the model
-	powerAt map[string]instant           // by enclosure, when its power, delivery or hold of PERST last changed
-	told    map[fact]instant             // when each fact that the log was told of last changed
-	news    map[string]instant           // by enclosure, the readings that settleReadings has yet to follow
-	cabled  chan struct{}                // closed and replaced where Cables may be others
+	model    *facts.Model
+	inputs   map[string][]Input           // Give's
+	turn     uint64                       // Edge's
+	wants    map[string]map[string]target // by enclosure and machine key, what follows from the model
+	powerAt  map[string]instant           // by enclosure, when its power, delivery or hold of PERST last changed
+	told     map[fact]instant             // when each fact that the log was told of last changed
+	news     map[string]instant           // by enclosure, the readings that settleReadings has yet to follow
+	cabled   chan struct{}                // closed and replaced where Cables may be others
+	refusers map[*node]bool               // those that refused something, for the lead. It forgets them as it finds none in them
 
 	nodes    map[string]*node
 	last     map[string]*node     // the last to join, whether or not it left
@@ -156,7 +157,7 @@ func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clo
 		ended: make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1),
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
-		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}),
+		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}), refusers: map[*node]bool{},
 		nodes: map[string]*node{}, last: map[string]*node{}, hardware: map[string]*hardware{}, troubles: newTroubles(),
 		lines: lines{last: map[string]<-chan struct{}{}}}
 	k.gate.eased = sync.NewCond(&k.mu)

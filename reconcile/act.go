@@ -66,7 +66,11 @@ func (k *Keeper) Lead() time.Duration {
 // lead requires k.mu.
 func (k *Keeper) lead() time.Duration {
 	alone := 0
-	for _, n := range k.nodes {
+	for n := range k.refusers {
+		if len(n.alone) == 0 || k.nodes[n.enclosure] != n {
+			delete(k.refusers, n)
+			continue
+		}
 		alone = max(alone, len(n.alone))
 	}
 	saving := time.Duration(0)

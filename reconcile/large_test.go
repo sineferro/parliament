@@ -303,3 +303,24 @@ func BenchmarkLarge(b *testing.B) {
 		}
 	}
 }
+
+// The lead goes over those nodes that refused something, and no others: it is asked for at each wake.
+func TestLeadIsOfThoseThatRefused(t *testing.T) {
+	s := racks(1)
+	clk := clock.NewDriven(epoch)
+	d := &direct{clk: clk, scale: 1, from: epoch, baseFrom: epoch, perAct: time.Second}
+	k := New(s, facts.New(s), d, events.New(1000), clk, Pace{})
+	n := k.enroll(Newcomer{Enclosure: "r0-tray-0"})
+	was := k.Lead()
+	n.alone["nobody.was-told"] = true
+	want(t, "with what no refusal put there", k.Lead(), was)
+	delete(n.alone, "nobody.was-told")
+	k.refused(n, order{key: "a"})
+	k.refused(n, order{key: "b"})
+	want(t, "with two that it refused", k.Lead(), was+2*time.Second)
+	clear(n.alone)
+	want(t, "in its next life", k.Lead(), was)
+	k.refused(n, order{key: "a"})
+	k.enroll(Newcomer{Enclosure: "r0-tray-0"})
+	want(t, "with another in its place", k.Lead(), was)
+}

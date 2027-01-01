@@ -165,7 +165,7 @@ func (k *Keeper) heard(n *node, o order, at time.Time, err error) {
 
 // refused remembers that the node will not have it, unless something else is wanted by now. It requires k.mu.
 func (k *Keeper) refused(n *node, o order) {
-	n.alone[o.key] = true
+	n.alone[o.key], k.refusers[n] = true, true
 	if k.stands(n.enclosure, o) {
 		n.errand(o.key).refused()
 	}
