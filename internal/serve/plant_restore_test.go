@@ -78,7 +78,7 @@ func TestNoActOfThePlantOutlastsARestore(t *testing.T) {
 		base, log := clock.Real(), events.New(100000)
 		tm := timing.New(base, time.Time{}, 1, func(e events.Event) { log.Append(e) })
 		k := reconcile.New(s, facts.New(s), tm, log, base, reconcile.Pace{})
-		p, err := plant.New(plant.Config{Plan: plan, Keeper: k, Time: tm, Log: log, Logger: slog.New(slog.DiscardHandler)})
+		p, err := plant.New(ctx, plant.Config{Plan: plan, Keeper: k, Time: tm, Log: log, Logger: slog.New(slog.DiscardHandler)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +125,7 @@ func TestNoActOfThePlantOutlastsARestore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := p.Do(plant.Act{Do: "breaker/open", Of: "up"}); err != nil {
+			if err := p.Do(ctx, plant.Act{Do: "breaker/open", Of: "up"}); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(after)

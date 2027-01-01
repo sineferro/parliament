@@ -43,7 +43,8 @@ make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath
 ```
 
 `PARLIAMENT_FLIGHTPATH` names a flightpath program in the same way. With it the tests that every form of running the networks
-has to pass, in `fabrics`, run with a real one beside the site too, and without it that one is skipped.
+has to pass, in `fabrics`, run with a real one beside the site too, and without it that one is skipped. `PARLIAMENT_UPDRAFT` names
+an updraft for those of `plant` and `internal/serve`.
 
 Most of them are in `internal/command/e2e`, and need Linux. They start the test binary itself as parliament, so that what is
 signalled and killed is the real thing. `TestDriven` in `internal/serve` has the twelve tests of [the

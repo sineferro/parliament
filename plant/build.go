@@ -39,7 +39,8 @@ const loadSignal = "the load"
 // Plan is the plant of a site, and how the two speak of the same things.
 type Plan struct {
 	model    *updraft.Model
-	of       updraft.Plant // what the model is of
+	of       updraft.Plant    // what the model is of
+	resolved *plantfile.Plant // what the two are made of
 	site     *site.Site
 	machines []machine      // that say themselves what they do, by name
 	inside   []string       // the enclosures that updraft works out, sorted
@@ -179,6 +180,7 @@ func Build(s *site.Site, file *plantfile.File) (*Plan, error) {
 		return nil, refused(err)
 	}
 	b.loads(resolved)
+	b.resolved = resolved
 	built, err := fromroost.Build(resolved)
 	if err != nil {
 		return nil, refused(err)

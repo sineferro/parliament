@@ -85,7 +85,7 @@ func everything(of Of) (*Snapshot, Kept) {
 		Found: map[string]timing.Found{"tray-1": {Seed: "a-seed", Scale: 2}}}}
 	snap := &Snapshot{Of: of, Doubts: []string{"late"}, Nodes: map[string]Node{},
 		Step: 7, Fabric: &Part{Step: 7, State: []byte("a state")},
-		Plant: json.RawMessage(`{"plant":{},"seen":{}}`),
+		Heat: &Part{Step: 7, State: []byte("another state")},
 		Site: reconcile.Saved{Facts: held, Refused: map[string][]string{"tray-1": {"unit.power"}},
 			Stuck: map[string][]string{"tray-1": {"nv0.link"}}}}
 	for i, act := range waiting {

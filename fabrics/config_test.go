@@ -360,3 +360,49 @@ func TestAFlightpathBeside(t *testing.T) {
 		}
 	}
 }
+
+// Where an updraft runs is said by the same settings, with networks beside it or none, and only for a site with a plant.
+func TestAnUpdraftBeside(t *testing.T) {
+	s, err := site.Read(strings.NewReader(planned))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("a-token-that-is-long-enough"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const good = "updraft: {address: 'https://air:8450', tokenFile: token}\n"
+	for _, c := range []struct {
+		plant, text string
+		runs        bool
+		where       string
+	}{
+		{"hall", good, false, ""},
+		{"hall", good + "networks: {lan: {ethernet: {}}}", true, ""},
+		{"hall", good + "flightpath: {address: 'unix:/run/fp.sock', tokenFile: token}", true, ""},
+		{"", good, false, "updraft: "},
+		{"hall", strings.Replace(good, "https", "http", 1), false, "updraft.address: "},
+		{"hall", strings.Replace(good, ": token", ": gone", 1), false, "updraft.tokenFile: "},
+		{"hall", "restart: 5s", false, "networks: "},
+	} {
+		file := filepath.Join(dir, "simulators.yaml")
+		if err := os.WriteFile(file, []byte(head+c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s.Plant = c.plant
+		got, err := ReadConfig(file, "planned.yaml", s, false)
+		if c.where != "" {
+			if err == nil || !strings.Contains(err.Error(), c.where) {
+				t.Errorf("%q gives %v, want it at %s", c.text, err, c.where)
+			}
+			continue
+		}
+		if err != nil || got.Runs() != c.runs || got.Updraft == nil || got.Updraft.Address != "https://air:8450" {
+			t.Errorf("%q gives %+v, %v", c.text, got, err)
+			continue
+		}
+		if at, err := got.Updraft.Access(); err != nil || at.Token() != "a-token-that-is-long-enough" {
+			t.Errorf("its token is not found by the directory of the file: %v", err)
+		}
+	}
+}

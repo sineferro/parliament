@@ -113,7 +113,7 @@ func large(b *testing.B, rows int, dark bool) {
 	behind(from, rows*10)
 	r := rigOf(b, s, from)
 	if dark {
-		if err := r.p.Do(Act{Do: "feed/off", Of: "main"}); err != nil {
+		if err := r.p.Do(r.Context(), Act{Do: "feed/off", Of: "main"}); err != nil {
 			b.Fatal(err)
 		}
 		r.goes(time.Second)

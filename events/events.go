@@ -67,10 +67,11 @@ const (
 	NetworkRefused = "network-refused"
 	NetworkUnknown = "network-unknown"
 
-	Plant       = "plant"
-	PlantAct    = "plant-act"
-	PlantLate   = "plant-late"
-	PlantStands = "plant-stands"
+	Plant        = "plant"
+	PlantAct     = "plant-act"
+	PlantLate    = "plant-late"
+	PlantStands  = "plant-stands"
+	PlantUnknown = "plant-unknown"
 )
 
 // Kinds is every kind of an Event, and what it says to a reader of the operator API.
@@ -118,5 +119,7 @@ var Kinds = map[string]string{
 	PlantLate: "The plant is worked out late, so its machines are told late of what comes to them. The value is how much time " +
 		"had passed since its last step, or `off` once it is on time again.",
 	PlantStands: "The plant could not be worked out, and stands still until it can. `error` has why for people.",
-	Accepted:    "An operator took the site as it is. The value is the doubts that this ended.",
+	PlantUnknown: "Nothing is heard of the plant, as the updraft beside the site is gone or does not go by it. The machines " +
+		"keep what they were told last. The value is why, in the words of `unknown` of the plant, and `error` has it for people.",
+	Accepted: "An operator took the site as it is. The value is the doubts that this ended.",
 }

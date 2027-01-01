@@ -214,10 +214,10 @@ func (a *alone) ticks(refailed <-chan struct{}) (stop func()) {
 			return
 		}
 		i := a.all["lan"]
-		if i.acting.take(ctx) != nil {
+		if i.acting.Take(ctx) != nil {
 			return
 		}
-		defer i.acting.give()
+		defer i.acting.Give()
 		if a.base.Waiters() >= timers {
 			a.base.Advance(again)
 		}
@@ -288,8 +288,8 @@ func TestAFaultOfASnapshotIsGivenUp(t *testing.T) {
 func TestAnActGivesUpAsItsContextEnds(t *testing.T) {
 	a := newAlone(t, lan)
 	a.begin()
-	a.must(a.all["lan"].acting.take(t.Context()))
-	defer a.all["lan"].acting.give()
+	a.must(a.all["lan"].acting.Take(t.Context()))
+	defer a.all["lan"].acting.Give()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	stop := fabricapi.FaultAct{Network: "lan", Fault: fabric.Fault{Kind: "switch-stop", Of: "leaf-1"}, On: true}
@@ -307,12 +307,12 @@ func TestAFaultThatARestoreDoesNotMend(t *testing.T) {
 	a := newAlone(t, lan)
 	a.begin()
 	a.fault("lan", "switch-stop", "leaf-1", true)
-	a.must(a.all["lan"].acting.take(t.Context()))
+	a.must(a.all["lan"].acting.Take(t.Context()))
 	over := a.refailing(nil)
 	a.must(a.base.BlockUntil(1, patience))
 	a.base.Advance(refailIn)
 	a.heard(0, events.NetworkRefused, "lan/switch-stop/leaf-1", reconcile.NoAnswer)
-	a.all["lan"].acting.give()
+	a.all["lan"].acting.Give()
 	<-over
 }
 
@@ -327,10 +327,10 @@ func TestARestoreBeginsTheTimeAnew(t *testing.T) {
 	}
 	owe("leaf-8")
 	a.must(a.base.BlockUntil(1, patience)) // it was tried for
-	a.must(a.all["lan"].acting.take(t.Context()))
+	a.must(a.all["lan"].acting.Take(t.Context()))
 	a.base.Advance(giveUp)
 	owe("leaf-9")
-	a.all["lan"].acting.give()
+	a.all["lan"].acting.Give()
 	from, over := a.base.Now(), make(chan struct{})
 	close(over)
 	defer a.ticks(over)()

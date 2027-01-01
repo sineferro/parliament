@@ -52,7 +52,7 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 	fl.StringVar(&cfg.AttachTokens, "attach-tokens", "",
 		"a file, mode 0600: the operator token of all attached nodes, or a YAML map of enclosures to tokens and logins")
 	fl.StringVar(&simulators, "simulators", "",
-		"a YAML file of the networks to run over the site's cables, inside or in a flightpath beside the site (default none)")
+		"a YAML file of the networks to run over the site's cables, and of where flightpath and updraft run if beside the site")
 	fl.StringVar(&cfg.Listen, "listen", "127.0.0.1:0",
 		"the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path")
 	fl.StringVar(&cfg.TokenFile, "token-file", "",
@@ -116,11 +116,15 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 			cfg.Fleet.Dir = filepath.Join(cache, "parliament", cfg.Fleet.Name)
 		}
 		if simulators != "" {
-			if cfg.Networks, err = readSimulators(simulators, file, cfg.Fleet.Site, cfg.InsecureFiles); err != nil {
+			c, err := readSimulators(simulators, file, cfg.Fleet.Site, cfg.InsecureFiles)
+			if err != nil {
 				return err
 			}
-			if err := cfg.Networks.Programs(); err != nil {
+			if err := c.Programs(); err != nil {
 				return exitcode.Usage.Of(yamlfile.At(simulators, err))
+			}
+			if cfg.Updraft = c.Updraft; c.Runs() {
+				cfg.Networks = c
 			}
 			cfg.Version = program.Version()
 		}
@@ -142,7 +146,7 @@ func insecureFiles(cmd *cobra.Command, to *bool) {
 		"take files of tokens, keys and accounts that others than their owner can read")
 }
 
-// readSimulators reads the file of what simulates a site's networks, and its errors have their exit codes.
+// readSimulators reads the file of what simulates a site beside its nodes, and its errors have their exit codes.
 func readSimulators(path, siteFile string, s *site.Site, insecure bool) (*fabrics.Config, error) {
 	c, err := fabrics.ReadConfig(path, siteFile, s, insecure)
 	if errors.Is(err, fabrics.ErrOpen) {

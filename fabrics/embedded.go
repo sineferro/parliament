@@ -25,6 +25,7 @@ import (
 	"github.com/sineferro/libhootl/clock"
 
 	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/reconcile"
 )
 
@@ -51,7 +52,7 @@ type inside struct {
 	more   func(*fabricapi.At)
 	period func(context.Context) (fabric.Period, error) // nil where cables can have no limit
 
-	acting turn          // held by an act, so that what a restore owes is not made after it was mended
+	acting beside.Turn   // held by an act, so that what a restore owes is not made after it was mended
 	stir   chan struct{} // has one where the network owes something else
 
 	// embedded.mu is held.
@@ -86,7 +87,7 @@ func embed(ctx context.Context, c *Config, s Site) (*embedded, error) {
 	}
 	for _, name := range sortedKeys(c.networks) {
 		of := c.networks[name]
-		i := &inside{name: name, kind: of.kind, acting: make(turn, 1), stir: make(chan struct{}, 1),
+		i := &inside{name: name, kind: of.kind, acting: beside.NewTurn(), stir: make(chan struct{}, 1),
 			told: network.Status{Phase: network.Down}, more: func(*fabricapi.At) {}}
 		source := e.cables.Part(fabric.Portion{Cable: func(l fabric.Link) bool { return of.joins(l.A, l.B) }, Port: of.has,
 			Follows: of.kind == Ethernet})
@@ -347,10 +348,10 @@ func (e *embedded) Fault(ctx context.Context, a fabricapi.FaultAct) error {
 	if err != nil {
 		return err
 	}
-	if err := i.acting.take(ctx); err != nil {
+	if err := i.acting.Take(ctx); err != nil {
 		return err
 	}
-	defer i.acting.give()
+	defer i.acting.Give()
 	if a.On {
 		return refusal(i.Fail(ctx, a.Fault))
 	}

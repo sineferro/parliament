@@ -124,20 +124,6 @@ func statusOf(n fabricapi.Network) Status {
 
 func faultOf(f fabric.Fault) reconcile.Fault { return reconcile.Fault{Kind: string(f.Kind), Of: f.Of} }
 
-// turn is held by one at a time, who may call the simulator meanwhile.
-type turn chan struct{}
-
-func (t turn) take(ctx context.Context) error {
-	select {
-	case t <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (t turn) give() { <-t }
-
 // Networks is those of a site. It is safe for concurrent use.
 type Networks struct {
 	site    Site
@@ -149,13 +135,13 @@ type Networks struct {
 	begun   chan struct{} // closed once they are to run
 	met     simulator     // by Open, for the first session, nil for none
 
-	sending turn // and with it all to mu
+	sending beside.Turn // and with it all to mu
 	steps   beside.Steps
 	wiring  *wiring // with mu too where it is set
 	sent    fabricapi.FactsState
 	bmcs    map[string]known
 
-	reading turn // held by who tells the log, and with it what follows
+	reading beside.Turn // held by who tells the log, and with it what follows
 	run     string
 	next    uint64 // the last event that the log was told of
 
@@ -185,7 +171,7 @@ type known struct {
 // Open has networks that Start runs. The error is of one in this process that can never run as it is configured, or of an address
 // or a directory that another program has. A flightpath beside it that is not there is no error, and is waited for a moment.
 func Open(ctx context.Context, c *Config, s Site) (*Networks, error) {
-	n := &Networks{site: s, restart: c.restart, begun: make(chan struct{}), sending: make(turn, 1), reading: make(turn, 1),
+	n := &Networks{site: s, restart: c.restart, begun: make(chan struct{}), sending: beside.NewTurn(), reading: beside.NewTurn(),
 		bmcs: map[string]known{}, is: map[string]Status{}, changed: make(chan struct{}), acts: map[string]act{}}
 	for _, name := range sortedKeys(c.networks) {
 		of := c.networks[name]
@@ -287,21 +273,21 @@ func (n *Networks) greet(ctx context.Context, sim simulator) error {
 	if is.Part != "" {
 		return fmt.Errorf("the flightpath is a part of a split one, run with --part: %w", no(beside.Split))
 	}
-	if err := n.sending.take(ctx); err != nil {
+	if err := n.sending.Take(ctx); err != nil {
 		return err
 	}
 	n.wire(is)
-	n.sending.give()
+	n.sending.Give()
 	if err := n.sendLine(ctx, sim, new(beside.Steps)); err != nil {
 		return err
 	}
 	if err := n.send(ctx, sim, true); err != nil {
 		return err
 	}
-	if err := n.reading.take(ctx); err != nil {
+	if err := n.reading.Take(ctx); err != nil {
 		return err
 	}
-	defer n.reading.give()
+	defer n.reading.Give()
 	n.run = is.Run // of before it was told all, so that one that began anew since is found to have
 	if is, err = ask(ctx, n, answering, sim.Status); err != nil {
 		return err
@@ -353,10 +339,10 @@ func (n *Networks) wire(is fabricapi.Status) {
 
 // send tells the simulator all facts at once, if they are others than it was told last, or anew.
 func (n *Networks) send(ctx context.Context, sim simulator, anew bool) error {
-	if err := n.sending.take(ctx); err != nil {
+	if err := n.sending.Take(ctx); err != nil {
 		return err
 	}
-	defer n.sending.give()
+	defer n.sending.Give()
 	cables, _ := n.site.Cables()
 	state := n.wiring.factsOf(cables)
 	if bmcs := n.bmcsOf(cables); bmcs != nil {
@@ -478,11 +464,11 @@ func (n *Networks) follow(ctx context.Context, sim simulator) error {
 		if err := n.look(ctx, sim); err != nil {
 			return err
 		}
-		if err := n.reading.take(ctx); err != nil {
+		if err := n.reading.Take(ctx); err != nil {
 			return err
 		}
 		after := n.next
-		n.reading.give()
+		n.reading.Give()
 		if _, err := ask(ctx, n, listening+answering, func(ctx context.Context) (eventlog.Changes[fabricapi.Event], error) {
 			return sim.Changes(ctx, after, listening)
 		}); err != nil {
@@ -493,10 +479,10 @@ func (n *Networks) follow(ctx context.Context, sim simulator) error {
 
 // look tells the log of all that has happened by now.
 func (n *Networks) look(ctx context.Context, sim simulator) error {
-	if err := n.reading.take(ctx); err != nil {
+	if err := n.reading.Take(ctx); err != nil {
 		return err
 	}
-	defer n.reading.give()
+	defer n.reading.Give()
 	for {
 		c, err := ask(ctx, n, answering, func(ctx context.Context) (eventlog.Changes[fabricapi.Event], error) {
 			return sim.Changes(ctx, n.next, 0)
@@ -695,10 +681,10 @@ func (n *Networks) startAgain(ctx context.Context, sim simulator, name string) e
 
 // refresh has the status have what no event tells, as one more failure for the same reason.
 func (n *Networks) refresh(ctx context.Context, sim simulator) {
-	if n.reading.take(ctx) != nil {
+	if n.reading.Take(ctx) != nil {
 		return
 	}
-	defer n.reading.give()
+	defer n.reading.Give()
 	is, err := ask(ctx, n, answering, sim.Status)
 	if err != nil || is.Run != n.run || is.Seq != n.next { // an event is on its way, and the status with it
 		return

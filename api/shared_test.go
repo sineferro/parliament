@@ -79,10 +79,11 @@ var (
 			"409 no-feed", "409 site-holds", "409 unknown-port",
 			"503 stopping"},
 		"snapshot": {"409 not-held", "409 half-restored", "409 act-scheduled", "409 no-snapshot", "409 not-joined",
-			"409 network-unknown", "409 scale-refused"},
+			"409 network-unknown", "409 plant-unknown", "409 scale-refused"},
 		"restore": {"409 driven", "500 not-written", "409 no-snapshot", "409 not-joined",
 			"409 not-restored", "409 other-accounts", "409 other-name",
-			"409 network-unknown", "409 other-networks", "409 other-plant", "409 other-roost", "409 scale-refused",
+			"409 network-unknown", "409 other-networks", "409 other-plant", "409 other-roost",
+			"409 plant-unknown", "409 scale-refused",
 			"409 site-stands"},
 	}
 )

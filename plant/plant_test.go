@@ -21,12 +21,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/roost/platform/physics"
 	"github.com/sineferro/updraft/edge"
 	updraft "github.com/sineferro/updraft/plant"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
@@ -34,6 +36,7 @@ import (
 // rig is a plant whose site is a model of the facts and what the test says of the machines. It stands in for a keeper, whose own
 // tests have the nodes.
 type rig struct {
+	dial func(*Plan) (simulator, error) // nil for a plant in this process
 	testing.TB
 	p     *Plant
 	s     *site.Site
@@ -124,18 +127,26 @@ func capTrays(t testing.TB, p *plantfile.File, limit float64) {
 	t.Helper()
 	most := 5000.
 	p.Kinds.Capping = kindsOf(t, "capping: {program: {from: invented, delay: 5}}").Capping
-	p.Capping = map[string]plantfile.Capping{"trays": {Kind: "program", Limit: limit, Most: &most,
+	p.Capping = map[string]plantfile.Capping{"trays": {Kind: "program", From: "invented", Limit: limit, Most: &most,
 		Of: []string{"t1/tray-1", "t1/tray-2", "t1/tray-3", "t1/tray-4"}}}
 }
 
 func rigOf(t testing.TB, s *site.Site, from *plantfile.File) *rig {
+	t.Helper()
+	return rigBeside(t, s, from, nil)
+}
+
+// rigBeside is rigOf with the plant in what dial gives, nil for this process.
+func rigBeside(t testing.TB, s *site.Site, from *plantfile.File, dial func(*Plan) (simulator, error)) *rig {
 	t.Helper()
 	plan, err := Build(s, from)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := &rig{TB: t, s: s, m: facts.New(s), log: events.New(1000), now: time.Unix(1000, 0), read: map[string]facts.Reading{}}
-	r.p, err = New(Config{Plan: plan, Keeper: r, Time: r, Log: r.log, Logger: slog.New(slog.DiscardHandler)})
+	c := Config{Plan: plan, Keeper: r, Time: r, Log: r.log, Logger: slog.New(slog.DiscardHandler)}
+	r.dial = dial
+	r.starts(c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +154,20 @@ func rigOf(t testing.TB, s *site.Site, from *plantfile.File) *rig {
 }
 
 // says has every tray say what it does.
+// starts has the plant begin, wherever it is worked out.
+func (r *rig) starts(c Config) {
+	r.Helper()
+	if r.dial != nil {
+		c.Beside, c.Base, c.dial = &beside.Place{}, clock.Real(), func() (simulator, error) { return r.dial(c.Plan) }
+	}
+	var err error
+	if r.p, err = New(r.Context(), c); err != nil {
+		r.Fatal(err)
+	} else if r.p.sim == nil {
+		r.Logf("nothing is known of it: %+v", r.log.After(0, 10).Events)
+	}
+}
+
 func (r *rig) says(watts, heat float64) {
 	for name, e := range r.s.Enclosures {
 		if e.Kind == "tray" {
@@ -153,10 +178,40 @@ func (r *rig) says(watts, heat float64) {
 	}
 }
 
+// state is the plant's, of one in this process.
+func (r *rig) state() *updraft.State { return &r.p.inside.is }
+
+func (r *rig) step() {
+	r.Helper()
+	if err := r.p.step(r.Context()); err != nil {
+		r.Error(err)
+	}
+}
+
+func (r *rig) saves() []byte {
+	r.Helper()
+	b, err := r.p.Save(r.Context())
+	if err != nil {
+		r.Fatal(err)
+	}
+	return b
+}
+
+func (r *rig) suits(state []byte) bool { return r.p.Suits(r.Context(), state) == nil }
+
+func (r *rig) becomes(state []byte) (undo func()) {
+	r.Helper()
+	undo, err := r.p.Become(r.Context(), state)
+	if err != nil {
+		r.Fatal(err)
+	}
+	return undo
+}
+
 func (r *rig) goes(d time.Duration) {
 	for range d / time.Second {
 		r.now = r.now.Add(time.Second)
-		r.p.step()
+		r.step()
 	}
 }
 
@@ -166,7 +221,7 @@ func (r *rig) do(verb, of string, to ...float64) {
 	if to != nil {
 		a.To = &to[0]
 	}
-	if err := r.p.Do(a); err != nil {
+	if err := r.p.Do(r.Context(), a); err != nil {
 		r.Fatal(err)
 	}
 }
@@ -181,10 +236,7 @@ func (r *rig) kinds(of string) (all []string) {
 }
 
 // pumps is how many pumps of a loop run.
-func (r *rig) pumps(of string) int {
-	m := r.p.Plan.model
-	return m.Pumps(r.p.is.Plant)[slices.Index(m.Loops(), of)]
-}
+func (r *rig) pumps(of string) int { return r.p.now.Pumps[of] }
 
 func near(got, want, by float64) bool { return math.Abs(got-want) <= by }
 
@@ -355,7 +407,7 @@ func TestALoopComesBackAsItWas(t *testing.T) {
 		r.goes(2 * time.Second)
 	}
 	i := slices.Index(r.p.Plan.model.Loops(), "trays")
-	if is := r.p.is.Plant.Loops[i]; r.pumps("trays") != 1 || is.Water.Flow != 60 {
+	if is := r.state().Loops[i]; r.pumps("trays") != 1 || is.Water.Flow != 60 {
 		t.Errorf("%d pumps run, with %v l/min of water, want 1 and 60", r.pumps("trays"), is.Water.Flow)
 	}
 }
@@ -532,7 +584,7 @@ func TestABus(t *testing.T) {
 		}
 	}
 	is("at first", true)
-	if err := r.p.Do(Act{Do: "feed/off", Of: "bar"}); !errors.Is(err, ErrBus) {
+	if err := r.p.Do(r.Context(), Act{Do: "feed/off", Of: "bar"}); !errors.Is(err, ErrBus) {
 		t.Errorf("an act on it gives %v", err)
 	}
 	for _, broken := range []bool{true, false} {
@@ -896,10 +948,8 @@ func (r *rig) on(plan *Plan, plant json.RawMessage) *rig {
 		}
 		return a
 	}})
-	next.p, err = New(Config{Plan: plan, Keeper: next, Time: next, Log: next.log, Logger: slog.New(lines), Kept: plant})
-	if err != nil {
-		r.Fatal(err)
-	}
+	next.dial = r.dial
+	next.starts(Config{Plan: plan, Keeper: next, Time: next, Log: next.log, Logger: slog.New(lines), Kept: plant})
 	return next
 }
 
@@ -924,8 +974,9 @@ func TestAPlantOfARunThatGoesOn(t *testing.T) {
 		{"the loop is isolated", func(r *rig) { r.fact(loop("trays", facts.LoopIsolated)) }, loop("trays", facts.LoopOK),
 			"true isolated true false", "true isolated true false", "true ok true true"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		both(t, c.name, func(t *testing.T, moves func(*rig)) {
 			r := newBehind(t)
+			moves(r)
 			r.goes(time.Second)
 			c.do(r)
 			r.goes(3 * time.Second)
@@ -993,7 +1044,7 @@ func TestAStepWithoutTime(t *testing.T) {
 	r := newRig(t, false)
 	r.goes(time.Second)
 	r.do("breaker/open", "power")
-	r.p.step()
+	r.step()
 	if r.calls != 0 || r.p.Status().Stands {
 		t.Errorf("without time the site did %q, and the plant stands: %v", r.acts, r.p.Status().Stands)
 	}
@@ -1003,13 +1054,13 @@ func TestAStepWithoutTime(t *testing.T) {
 func TestAPlantThatStandsStill(t *testing.T) {
 	r := newRig(t, false)
 	r.goes(time.Second)
-	r.p.is.Plant.Into = -1 // no time that a plant can be at, so no step can be worked out
+	r.state().Into = -1 // no time that a plant can be at, so no step can be worked out
 	r.fact(feed("power", false))
 	r.goes(3 * time.Second)
 	if got := len(r.kinds(events.PlantStands)); got != 1 || !slices.Contains(r.p.Doubts(), events.PlantStands) {
 		t.Errorf("it told of it %d times, and doubts %q", got, r.p.Doubts())
 	}
-	r.p.is.Plant.Into = 0
+	r.state().Into = 0
 	r.goes(2 * time.Second)
 	if got, doubts := r.has(), r.p.Doubts(); got != "false lost false false" || len(doubts) > 0 {
 		t.Errorf("once it goes on it has %s, and doubts %q", got, doubts)
@@ -1080,7 +1131,7 @@ func TestASensorThatIsWrong(t *testing.T) {
 	r.goes(time.Minute)
 	given := r.given["t1-tray-1"]
 	i := slices.IndexFunc(given, func(in reconcile.Input) bool { return in.Signal == "in.shown" })
-	air := r.p.is.Plant.Devices[r.p.Plan.devices["t1-tray-1"]].Air
+	air := r.state().Devices[r.p.Plan.devices["t1-tray-1"]].Air
 	if i < 0 || given[i].Near != nearC || given[i].Value != air.Sensor || air.Sensor < air.Temperature+0.1 {
 		t.Errorf("it is told %+v, and the plant has %+v", given, air)
 	}
@@ -1097,7 +1148,7 @@ func TestTheInstantOfAnEvent(t *testing.T) {
 		began := r.now
 		for r.now.Sub(began) < 6*time.Minute {
 			r.now = r.now.Add(step)
-			r.p.step()
+			r.step()
 		}
 		var at time.Duration
 		dark := false
@@ -1168,7 +1219,7 @@ func TestAMachineThatSaysLess(t *testing.T) {
 				r.read[tray] = c.read
 			}
 			r.goes(time.Second)
-			got := *r.p.is.Plant.Devices[r.p.Plan.devices[tray]].Told
+			got := *r.state().Devices[r.p.Plan.devices[tray]].Told
 			if !reflect.DeepEqual(got, c.want) || r.p.Status().Stands {
 				t.Errorf("it is told as %+v, want %+v", got, c.want)
 			}
@@ -1183,7 +1234,7 @@ func TestALostNodeInTheDark(t *testing.T) {
 	r.goes(time.Second)
 	clear(r.read)
 	r.goes(time.Minute)
-	told := func() edge.Out { return *r.p.is.Plant.Devices[r.p.Plan.devices["t1-tray-1"]].Told }
+	told := func() edge.Out { return *r.state().Devices[r.p.Plan.devices["t1-tray-1"]].Told }
 	if got := told(); got.Coolant[0].Heat != 3000 || got.Exhaust != 1000 {
 		t.Errorf("with power it is told as %+v", got)
 	}
@@ -1233,7 +1284,7 @@ func TestACapReachesTheParts(t *testing.T) {
 	if len(got) != 1 || got[0].None || seconds < 5 {
 		t.Fatalf("%d s after it went above the limit it is given %+v", seconds, got)
 	}
-	watts := r.p.Plan.model.Cap(r.p.is.Plant, r.p.Plan.devices["t1-tray-1"])
+	watts := r.p.Plan.model.Cap(*r.state(), r.p.Plan.devices["t1-tray-1"])
 	if each := got[0].Value; each != math.Floor((watts-400)/4) || each < 700 || each >= 900 {
 		t.Errorf("each part may draw %v W, and the tray %v W", each, watts)
 	}
@@ -1253,7 +1304,7 @@ func TestACapReachesTheParts(t *testing.T) {
 			delete(r.read["t1-tray-1"], key)
 		}
 		r.goes(time.Second)
-		return given("t1-tray-1"), r.p.Plan.model.Cap(r.p.is.Plant, r.p.Plan.devices["t1-tray-1"])
+		return given("t1-tray-1"), r.p.Plan.model.Cap(*r.state(), r.p.Plan.devices["t1-tray-1"])
 	}
 	// The three draw 3300 W of the 4800 W, so the rest is more than before.
 	if got, watts := lacks("q:gpu3"); len(got) != 1 || got[0].None || got[0].Value != math.Floor((watts-1500)/3) || watts < 2000 {
@@ -1321,9 +1372,9 @@ func TestTheWattsOfEachFeed(t *testing.T) {
 func TestALateStep(t *testing.T) {
 	r := newRig(t, false)
 	r.now = r.now.Add(10 * time.Second)
-	r.p.step()
+	r.step()
 	r.now = r.now.Add(time.Hour)
-	r.p.step()
+	r.step()
 	if st := r.p.Status(); !st.Late || !near(st.Plant.Seconds, 70, 1e-6) || !st.At.Equal(r.now) {
 		t.Errorf("it went on for %v s to %v, late %v", st.Plant.Seconds, st.At, st.Late)
 	}
@@ -1339,7 +1390,7 @@ func TestAStepAcrossAChangeOfScale(t *testing.T) {
 	r.scale = 1200
 	step := func(d time.Duration) {
 		r.now = r.now.Add(d)
-		r.p.step()
+		r.step()
 	}
 	step(2 * time.Minute)
 	was := r.p.Status().Plant.Seconds
@@ -1366,7 +1417,7 @@ func TestActsRefused(t *testing.T) {
 		{"x", "t1-tray-1", ErrAct}, {"device/on", "n1/node-{1..2}", ErrEnclosure},
 		{"device/off", "none", ErrAct}, {"load", "", ErrAct},
 		{"load", "n1-node-{1..", ErrAct}, {"load", "n1-node-{1..3}", ErrAct}} {
-		if err := r.p.Do(Act{Do: c.do, Of: c.of}); !errors.Is(err, c.want) {
+		if err := r.p.Do(r.Context(), Act{Do: c.do, Of: c.of}); !errors.Is(err, c.want) {
 			t.Errorf("%s of %s gives %v", c.do, c.of, err)
 		}
 	}
@@ -1379,7 +1430,7 @@ func TestActsRefused(t *testing.T) {
 
 // A state is of a plant with the same things in it, whatever their numbers are.
 func TestTheStateOfAnotherPlant(t *testing.T) {
-	saved := newRig(t, false).p.Save()
+	saved := newRig(t, false).saves()
 	for _, c := range []struct {
 		name  string
 		set   float64
@@ -1392,7 +1443,7 @@ func TestTheStateOfAnotherPlant(t *testing.T) {
 			delete(units, name)
 			units[strings.Replace(name, "unit", c.name, 1)] = unit
 		})
-		if got := rigOf(t, s, from).p.Suits(saved); got != c.suits {
+		if got := rigOf(t, s, from).suits(saved); got != c.suits {
 			t.Errorf("with %s at %v C it suits: %v", c.name, c.set, got)
 		}
 	}
@@ -1402,13 +1453,13 @@ func TestTheStateOfAnotherPlant(t *testing.T) {
 func TestARestoreWhileItWaits(t *testing.T) {
 	r := newRig(t, false)
 	r.waits = make(chan time.Time)
-	saved := r.p.Save()
+	saved := r.saves()
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan struct{})
 	go func() { defer close(ended); r.p.Run(ctx) }()
 	<-r.waits
 	r.now = r.now.Add(-time.Hour)
-	r.p.Become(saved)
+	r.becomes(saved)
 	if got, want := <-r.waits, r.now.Add(time.Second); !got.Equal(want) {
 		t.Errorf("it waits for %v, want %v", got, want)
 	}
@@ -1420,14 +1471,14 @@ func TestStateAndBack(t *testing.T) {
 	r := newRig(t, false)
 	r.do("airHandler/off", "hall/unit-1")
 	r.goes(time.Minute)
-	saved := r.p.Save()
+	saved := r.saves()
 	was := r.p.Status().Plant
 	r.do("airHandler/off", "hall/unit-2")
 	r.goes(time.Minute)
 	later := r.p.Status().Plant
 	r.now = r.now.Add(-time.Hour) // as a restore may have it
-	undo := r.p.Become(saved)
-	if again := r.p.Save(); !bytes.Equal(again, saved) {
+	undo := r.becomes(saved)
+	if again := r.saves(); !bytes.Equal(again, saved) {
 		t.Errorf("it saves another state than it became:\n%s\n%s", again, saved)
 	}
 	// What a room shows is worked out anew, and may differ in a last digit.
@@ -1445,7 +1496,7 @@ func TestStateAndBack(t *testing.T) {
 		t.Errorf("it is at %v s, want %v", is.Seconds, later.Seconds)
 	}
 	for _, bad := range []string{"", "{}"} {
-		if r.p.Suits([]byte(bad)) {
+		if r.suits([]byte(bad)) {
 			t.Errorf("%q suits it", bad)
 		}
 	}
@@ -1455,11 +1506,11 @@ func TestStateAndBack(t *testing.T) {
 			t.Fatal(err)
 		}
 		delete(is["seen"].(map[string]any), lacks)
-		if bad, _ := json.Marshal(is); r.p.Suits(bad) {
+		if bad, _ := json.Marshal(is); r.suits(bad) {
 			t.Errorf("a state without the %s of the site suits it", lacks)
 		}
 	}
-	if !r.p.Suits(saved) {
+	if !r.suits(saved) {
 		t.Error("its own state does not suit it")
 	}
 }

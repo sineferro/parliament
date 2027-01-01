@@ -3,13 +3,16 @@
 package serve
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/sineferro/roost/format/plantfile"
 	"github.com/sineferro/roost/format/roostdir"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sineferro/libhootl/testing/await"
@@ -17,6 +20,7 @@ import (
 	"github.com/sineferro/tyto/nodeapi"
 	"github.com/sineferro/tyto/nodeapi/fake"
 
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/platforms"
 	"github.com/sineferro/parliament/site"
@@ -127,7 +131,12 @@ func TestASiteWithAPlant(t *testing.T) {
 				if code := d.call("POST", "snapshot", `{"file": `+jsonOf(file)+`}`, nil); code != http.StatusOK {
 					t.Fatalf("a snapshot is answered %d", code)
 				}
-				if b, err := os.ReadFile(file); err != nil || !strings.Contains(string(b), `"airHandlers"`) {
+				var has struct{ Heat struct{ State []byte } }
+				b, err := os.ReadFile(file)
+				if err == nil {
+					err = json.NewDecoder(bytes.NewReader(b[max(0, bytes.IndexByte(b, '{')):])).Decode(&has)
+				}
+				if err != nil || !strings.Contains(string(has.Heat.State), `"airHandlers"`) {
 					t.Errorf("the snapshot has nothing of the plant: %v", err)
 				}
 				return
@@ -184,5 +193,74 @@ func TestAPlantThatGoesOn(t *testing.T) {
 	defer d.stop()
 	if got := flow(d); got == 0 {
 		t.Error("a new beginning has the air handler off")
+	}
+}
+
+// A real updraft that is killed and comes back has the plant go on, while the site goes on without it.
+func TestAnUpdraftBeside(t *testing.T) {
+	t.Parallel()
+	program := os.Getenv("PARLIAMENT_UPDRAFT")
+	if program == "" {
+		t.Skip("PARLIAMENT_UPDRAFT names no updraft")
+	}
+	cfg, told := heatedHall(t)
+	dir := t.TempDir()
+	at, token := filepath.Join(dir, "s"), filepath.Join(dir, "token")
+	if err := os.WriteFile(token, []byte("a-token-of-the-test-that-is-long-enough"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	starts := func() (kill func()) {
+		cmd := exec.Command(program, "serve", "--driven", "--listen", "unix:"+at, "--token-file", token)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		kill = sync.OnceFunc(func() { cmd.Process.Kill(); cmd.Wait() })
+		t.Cleanup(kill)
+		return kill
+	}
+	cfg.Updraft = &beside.Place{Settings: beside.Settings{Address: "unix:" + at, TokenFile: token}}
+	d := drive(t, cfg)
+	d.event(0, "plant-unknown", "", "no-answer")
+	kill := starts()
+	<-told
+	if code := d.call("POST", "plant/act", `{"do": "airHandler/off", "of": "hall/unit-1"}`, nil); code != 204 {
+		t.Fatalf("an act answered %d", code)
+	}
+	last := d.status().Seq
+	kill()
+	d.event(last, "plant-unknown", "", "no-answer")
+	var not struct{ Reason string }
+	if code := d.call("POST", "plant/act", `{"do": "airHandler/on", "of": "hall/unit-1"}`, &not); code != 502 ||
+		not.Reason != "no-answer" {
+		t.Errorf("an act answered %d %s", code, not.Reason)
+	}
+	if code := d.call("POST", "snapshot", `{"file": "`+filepath.Join(dir, "snap")+`"}`, &not); code != 409 ||
+		not.Reason != "plant-unknown" {
+		t.Errorf("a snapshot answered %d %s", code, not.Reason)
+	}
+	d.act("facts/feed", `{"feed": "power", "on": false}`)
+	if err := os.Remove(at); err != nil {
+		t.Fatal(err)
+	}
+	starts()
+	for {
+		var is struct {
+			Unknown string
+			Plant   struct {
+				Feeds map[string]struct{ Live bool }
+				Halls map[string]struct {
+					AirHandlers map[string]struct{ Flow float64 }
+				}
+			}
+		}
+		if code := d.call("GET", "plant", "", &is); code != 200 {
+			t.Fatalf("the plant answered %d", code)
+		}
+		if is.Unknown == "" && !is.Plant.Feeds["power"].Live {
+			if flow := is.Plant.Halls["hall"].AirHandlers["unit-1"].Flow; flow != 0 {
+				t.Errorf("the air handler that was off blows %v", flow)
+			}
+			return
+		}
 	}
 }

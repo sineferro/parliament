@@ -50,7 +50,8 @@ Read [the concepts](docs/concepts.md) first. Then pick what you want to do:
    throughput, whether it is rail-optimized, and what is cabled wrong. For [a fabric that runs](docs/guides/routes-report.md),
    simulated or real, which cables hold up the patterns of MPI, and whether the routes can deadlock.
 6. **Run a lab**, a site with virtual machines in one container, by compose or in Kubernetes: [a lab](docs/guides/lab.md).
-7. **Work out the power and the heat** of a hall while its machines run: [a plant](docs/guides/power-and-heat.md).
+7. **Work out the power and the heat** of a hall while its machines run: [a plant](docs/guides/power-and-heat.md). It is
+   worked out in the same process, or in [an updraft beside it](docs/guides/updraft-beside.md).
 8. **Test in a workflow of GitHub**: [the action](docs/guides/github-action.md) starts a site for the steps after it.
 
 ## The commands

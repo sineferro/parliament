@@ -159,19 +159,20 @@ func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) {
 	// Another run of parliament may have had an attached node take one too.
 	taken := rand.Text()
-	var networks []byte
-	unsaved := ErrAway // until they say
+	var networks, plant []byte
+	unsaved, uncooled := ErrAway, ErrAway // until they say
 	if err := s.Networks.Ready(ctx); err != nil && ctx.Err() == nil {
-		return nil, unsavedFor(err)
+		return nil, unsavedFor(err, NetworkUnknown)
 	}
 	var step uint64
-	var plant json.RawMessage
 	var doubts []string
 	shot, err := s.Keeper.Snapshot(ctx, nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}}, more,
 		func(ctx context.Context) {
 			step = s.Log.Last()
-			networks, unsaved = s.Networks.Save(ctx)
-			plant = s.Plant.Save()
+			var both sync.WaitGroup
+			both.Go(func() { networks, unsaved = s.Networks.Save(ctx) })
+			both.Go(func() { plant, uncooled = s.Plant.Save(ctx) })
+			both.Wait()
 			doubts, _ = s.Log.Doubts()
 		})
 	if err != nil {
@@ -181,7 +182,9 @@ func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) 
 		return nil, &Error{Reason: NotJoined, Enclosures: shot.Not}
 	}
 	if unsaved != nil {
-		return nil, unsavedFor(unsaved)
+		return nil, unsavedFor(unsaved, NetworkUnknown)
+	} else if uncooled != nil {
+		return nil, unsavedFor(uncooled, PlantUnknown)
 	}
 	not := map[string]string{}
 	for _, r := range shot.Results {
@@ -198,10 +201,13 @@ func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) 
 	since, _ := s.Log.Doubts()
 	doubts = append(append([]string{}, doubts...), since...)
 	slices.Sort(doubts)
-	snap := &Snapshot{Of: s.Of, Site: shot.Saved, Step: step, Plant: plant, Doubts: slices.Compact(doubts),
+	snap := &Snapshot{Of: s.Of, Site: shot.Saved, Step: step, Doubts: slices.Compact(doubts),
 		At: shot.At, Seq: shot.Seq}
 	if networks != nil {
 		snap.Fabric = &Part{Step: step, State: networks}
+	}
+	if plant != nil {
+		snap.Heat = &Part{Step: step, State: plant}
 	}
 	snap.Nodes, err = ofEach(ctx, NoSnapshot, shot.Nodes, func(name string, n nodeapi.Node) (Node, error) {
 		body, err := nodeapi.Ask(ctx, s.Clock, patience, func(ctx context.Context) (json.RawMessage, error) {
@@ -223,10 +229,10 @@ func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) 
 	return snap, nil
 }
 
-// unsavedFor is why the networks gave nothing.
-func unsavedFor(err error) *Error {
+// unsavedFor is why the networks or the plant gave nothing. unknown is the word for those of it that do not answer.
+func unsavedFor(err error, unknown string) *Error {
 	if errors.Is(err, ErrAway) {
-		return &Error{Reason: NetworkUnknown}
+		return &Error{Reason: unknown}
 	}
 	return &Error{Reason: NoSnapshot, Note: err.Error()}
 }
@@ -293,10 +299,7 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	if err != nil {
 		return err
 	}
-	var networks []byte
-	if snap.Fabric != nil {
-		networks = snap.Fabric.State
-	}
+	networks, plant := snap.Fabric.state(), snap.Heat.state()
 	switch err := s.Networks.Suits(ctx, networks, snap.Site.Waiting); {
 	case errors.Is(err, ErrAway):
 		return &Error{Reason: NetworkUnknown}
@@ -305,7 +308,10 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	case err != nil:
 		return &Error{Reason: OtherNetworks}
 	}
-	if !s.Plant.Suits(snap.Plant) {
+	switch err := s.Plant.Suits(ctx, plant); {
+	case errors.Is(err, ErrAway):
+		return &Error{Reason: PlantUnknown}
+	case err != nil:
 		return &Error{Reason: OtherPlant}
 	}
 	if err := s.suits(ctx, snap, nodes); err != nil {
@@ -320,9 +326,11 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	}
 	s.stands = true
 	s.Keeper.Hold()
-	back := s.Plant.Become(snap.Plant)
-	touched, err := s.become(ctx, snap, begun, nodes)
-	if err != nil && !touched {
+	back, err := s.Plant.Become(ctx, plant)
+	var touched bool
+	if err != nil {
+		err = &Error{Reason: PlantUnknown}
+	} else if touched, err = s.become(ctx, snap, begun, nodes); err != nil && !touched {
 		back()
 	}
 	resume := context.WithoutCancel(ctx)           // the site is not to stand because its caller gave up

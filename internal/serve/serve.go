@@ -27,6 +27,7 @@ import (
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -68,6 +69,7 @@ type Config struct {
 
 	Networks *fabrics.Config // those that run inside, nil for none
 	Plant    *plant.Plan     // what works out the power and the heat of the site, nil for none
+	Updraft  *beside.Place   // where an updraft runs that does so, nil for this process
 	Version  string          // of the program, for whoever asks a network
 	Tyto     string          // the version of Fleet.Tyto, for the snapshots, "" where it is not known
 }
@@ -217,7 +219,7 @@ func run(ctx context.Context, cfg Config, starts func(), ready func(Ready)) erro
 		if err := s.inside(ctx, kept.networks); err != nil {
 			return err
 		}
-		if err := s.heated(kept, last != nil); err != nil {
+		if err := s.heated(ctx, kept, last != nil); err != nil {
 			return err
 		}
 		startKeeping := func() {
@@ -420,17 +422,18 @@ func (s *running) inside(ctx context.Context, dir string) error {
 }
 
 // heated has the plant go on from what was kept where the site does, and else begin at rest.
-func (s *running) heated(k *kept, goesOn bool) (err error) {
+func (s *running) heated(ctx context.Context, k *kept, goesOn bool) (err error) {
 	if s.cfg.Plant == nil {
 		return nil
 	}
-	c := plant.Config{Plan: s.cfg.Plant, Keeper: s.keeper, Time: s.timing, Log: s.log, Logger: s.cfg.Log}
+	c := plant.Config{Plan: s.cfg.Plant, Keeper: s.keeper, Time: s.timing, Log: s.log, Logger: s.cfg.Log,
+		Beside: s.cfg.Updraft, Base: s.cfg.Fleet.Clock}
 	if goesOn {
 		if c.Kept = k.last.Plant; c.Kept == nil {
 			s.cfg.Log.Info("the plant begins at rest, as the last run kept nothing of one")
 		}
 	}
-	if s.plant, err = plant.New(c); errors.Is(err, plant.ErrKept) {
+	if s.plant, err = plant.New(ctx, c); errors.Is(err, plant.ErrKept) {
 		return k.refused(snapshot.ErrKeptVersion)
 	} else if err != nil {
 		return err

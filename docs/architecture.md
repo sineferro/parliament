@@ -57,7 +57,8 @@ of the linter, as its table is closed: a package that has no place fails, and fi
    it, and only the opening knows which. The site says what was pulled, moved and switched, and flightpath what a link is then.
    `internal/beside` has what is no matter of networks: where such a program is, what numbers the steps that it is told, why it
    is not known how it is, and how it is taken back.
-   `plant` does the same with updraft: it steps the power and the heat by what `reconcile` last read, and has no equation.
+   `plant` does the same with updraft, in this process or beside it: it steps the power and the heat by what
+   `reconcile` last read, and has no equation. A step holds nothing that an act, an answer or the nodes wait for.
 5. **Drivers.** `api` shows and steers all that, and holds none of it. `graph` answers its questions in GraphQL: it walks the
    graph that `facts` works by, and has the names of the site file from the side that `facts` has no use for. `scenario` is a
    client of the API.
@@ -89,7 +90,7 @@ change to one of these goes there.
 | `internal/serve` | The API's TLS and its socket, from `tlsfiles` and `unixsocket` |
 | `snapshot` | The files of a state, whole or not there at all, from `sealed` |
 | `fleet` | The running of a node's process and its end, from `group`, and the lock on a run directory, from `dirlock` |
-| `fabrics`, `internal/beside` | How a layer is driven and asked, from `driven` and `client` |
+| `fabrics`, `plant`, `internal/beside` | How a layer is driven and asked, from `driven` and `client` |
 | `api`, `scenario`, `snapshot`, `internal/beside` | The reading of an answer or a file up to a limit, from `bounded` |
 
 ## What comes from flightpath
@@ -108,7 +109,8 @@ No other package imports it.
 ## What comes from updraft
 
 [updraft](https://github.com/sineferro/updraft) has the physics of power and heat. `plant` has the roost resolve the plant that
-the site names, with what stands in the site, has updraft build it, steps it, and keeps its state. `api` and `graph` show
+the site names, with what stands in the site, has updraft build it, steps it, and keeps its state. It asks for that by one
+interface in the words of updraft's API, and the library or a client is behind it. `api` and `graph` show
 what it says, by its own types.
 
 ## What comes from roost

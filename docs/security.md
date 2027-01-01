@@ -54,7 +54,8 @@ unless it is given a `clientCA`, and with a certificate it may be at any address
 
 **A flightpath beside the site** is told the logins of the BMCs on NVLink, and its token lets whoever has it change its
 networks. So parliament speaks to it over `https`, a Unix socket, or loopback, and refuses any other address. The token goes to
-no other, and is in no log.
+no other, and is in no log. [An updraft beside the site](guides/updraft-beside.md) is spoken to by the same rules. It is told no
+logins, and its token lets whoever has it change what the machines are told of their air, coolant and power.
 
 **Files with secrets.** The run directory is refused if its group or others may enter it, and one program at a time holds it. In
 it the token, the inventory with the logins, the logs and `kept` are for their owner alone. So is a snapshot, wherever it is

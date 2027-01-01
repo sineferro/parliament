@@ -5,8 +5,6 @@ package api
 import (
 	"context"
 	"fmt"
-	"github.com/sineferro/roost/format/plantfile"
-	"github.com/sineferro/roost/format/roostdir"
 	"log/slog"
 	"os"
 	"reflect"
@@ -16,9 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/roost/format/plantfile"
+	"github.com/sineferro/roost/format/roostdir"
 	"github.com/sineferro/roost/platform/physics"
 
 	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/platforms"
 	"github.com/sineferro/parliament/site"
@@ -79,7 +81,7 @@ func aHall(t *testing.T, change ...func(*plant.Config)) *rig {
 			f(&c)
 		}
 		withReaders(readerToken)(r)
-		r.cfg.Plant, err = plant.New(c)
+		r.cfg.Plant, err = plant.New(t.Context(), c)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,5 +192,24 @@ func TestAPlantThatIsLateIsADoubt(t *testing.T) {
 	r.until("a late step", func(e events.Event) bool { return e.Kind == events.PlantLate })
 	if got := r.get("/v0/status"); got["valid"] != false || !slices.Contains(got["why"].([]any), any("plant-late")) {
 		t.Errorf("as it is late the site is valid: %v, and the reasons are %v", got["valid"], got["why"])
+	}
+}
+
+// An updraft that is not there is a reason by itself and by what the log has of it, and is named once.
+func TestEachReasonIsThereOnce(t *testing.T) {
+	t.Parallel()
+	r := aHall(t, func(c *plant.Config) {
+		c.Beside = &beside.Place{Settings: beside.Settings{Address: "unix:/nowhere", TokenFile: "none"}, Dir: t.TempDir()}
+		c.Base = clock.Real()
+	})
+	named := 0
+	why, _ := r.get("/v0/status")["why"].([]any)
+	for _, word := range why {
+		if word == events.PlantUnknown {
+			named++
+		}
+	}
+	if named != 1 {
+		t.Errorf("it is not valid for %v", why)
 	}
 }

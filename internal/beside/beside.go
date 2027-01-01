@@ -113,6 +113,16 @@ func (s Settings) Read(dir string, insecure bool) (Access, error) {
 	return a, nil
 }
 
+// Place is Settings with what their files go by.
+type Place struct {
+	Settings
+	Dir      string // that relative paths are of
+	Insecure bool   // takes a token that others can read
+}
+
+// Access reads the files, as they may be others by now.
+func (p Place) Access() (Access, error) { return p.Read(p.Dir, p.Insecure) }
+
 // The words for why it is not known how a simulator is.
 const (
 	NoAnswer  = "no-answer"   // it is not there, hangs, or what answers is no API of its kind
@@ -167,6 +177,25 @@ func (s *Steps) Begin(send func(number uint64) error) error {
 	}
 	return err
 }
+
+// Turn is held by one at a time, who may call the simulator meanwhile. So who waits for it can give up.
+type Turn chan struct{}
+
+// NewTurn is one that nobody holds.
+func NewTurn() Turn { return make(Turn, 1) }
+
+// Take waits for the turn until ctx ends, whose error it gives then.
+func (t Turn) Take(ctx context.Context) error {
+	select {
+	case t <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Give ends the turn.
+func (t Turn) Give() { <-t }
 
 // again is the pause between two sessions.
 const again = time.Second

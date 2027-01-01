@@ -49,7 +49,13 @@ type Config struct {
 	beside   *beside.Settings // of that flightpath, nil for networks in this process
 	dir      string           // that its files are of
 	insecure bool
+
+	// Updraft is where one runs that works the plant of the site out, nil for none. This package does nothing with it.
+	Updraft *beside.Place
 }
+
+// Runs says whether there are any networks.
+func (c *Config) Runs() bool { return c.beside != nil || len(c.networks) > 0 }
 
 // configured has one of the three where the network runs in this process, and the ports are as the site has them.
 type configured struct {
@@ -73,6 +79,7 @@ type file struct {
 	Restart    *time.Duration      `yaml:"restart"`
 	Networks   map[string]fileKeys `yaml:"networks"`
 	Flightpath *beside.Settings    `yaml:"flightpath"`
+	Updraft    *beside.Settings    `yaml:"updraft"`
 }
 
 // fileKeys has what flightpath takes of each kind, by flightpath's names, so that a setting has one meaning, one default and one
@@ -107,9 +114,9 @@ func (r *reader) failed(where string, rule, err error) {
 	}
 }
 
-// ReadConfig reads the file of the networks of a site, whose own file has the other name, and the files that it names but for
-// programs. A relative path in it is of its own directory. With insecure it takes tokens and keys that others can read, and else
-// gives ErrOpen.
+// ReadConfig reads the file of what simulates a site beside its nodes, where the site's own file has the other name, and the
+// files that it names but for programs. A relative path in it is of its own directory. With insecure it takes tokens and keys
+// that others can read, and else gives ErrOpen.
 func ReadConfig(path, siteFile string, s *site.Site, insecure bool) (*Config, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -153,9 +160,13 @@ func read(r io.Reader, b *reader) (*Config, error) {
 	case f.Flightpath != nil && f.Networks != nil:
 		b.broken("networks", "the flightpath beside the site has files of its own for them")
 	case f.Flightpath != nil:
-		b.readBeside(*f.Flightpath)
-	case len(f.Networks) == 0:
-		b.broken("networks", "there are none")
+		b.readBeside("flightpath", *f.Flightpath)
+	case f.Updraft == nil && len(f.Networks) == 0:
+		b.broken("networks", "there are none, and no flightpath and no updraft")
+	}
+	if f.Updraft != nil {
+		b.readBeside("updraft", *f.Updraft)
+		c.Updraft = &beside.Place{Settings: *f.Updraft, Dir: b.dir, Insecure: b.insecure}
 	}
 	if f.Restart != nil {
 		if c.restart = *f.Restart; c.restart < 0 {
@@ -176,11 +187,11 @@ func read(r io.Reader, b *reader) (*Config, error) {
 }
 
 // readBeside reads the files too, so that what is wrong with them is told before the site runs.
-func (r *reader) readBeside(s beside.Settings) {
+func (r *reader) readBeside(where string, s beside.Settings) {
 	err := s.Check()
 	if err == nil && r.elsewhere {
-		r.whole("flightpath.tokenFile", s.TokenFile)
-		r.whole("flightpath.ca", s.CA)
+		r.whole(where+".tokenFile", s.TokenFile)
+		r.whole(where+".ca", s.CA)
 		return
 	}
 	rule := ErrConfig
@@ -188,7 +199,6 @@ func (r *reader) readBeside(s beside.Settings) {
 		rule = errNamed
 		_, err = s.Read(r.dir, r.insecure)
 	}
-	where := "flightpath"
 	if of, is := errors.AsType[*beside.SettingError](err); is {
 		where, err = where+"."+of.Key, of.Err
 	}

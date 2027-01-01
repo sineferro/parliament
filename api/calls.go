@@ -331,6 +331,7 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body", "invalid"},
 				http.StatusConflict:   {noPlant, nodeSaysThat, siteSaysThat, snapshot.HalfRestored},
+				http.StatusBadGateway: {reconcile.NoAnswer},
 			}, map[string]string{"invalid": "There is no such act, or nothing that it can be done to. `detail` has which."}),
 			Do: operator.Does(s.plantAct),
 		},
@@ -437,7 +438,7 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body"},
 				http.StatusConflict: {"exists", snapshot.NotJoined, snapshot.NoSnapshot, snapshot.ScaleRefused,
-					snapshot.ActScheduled, snapshot.HalfRestored, snapshot.NetworkUnknown},
+					snapshot.ActScheduled, snapshot.HalfRestored, snapshot.NetworkUnknown, snapshot.PlantUnknown},
 				http.StatusNotFound:            {"no-file"},
 				http.StatusInternalServerError: {"not-written"},
 				http.StatusServiceUnavailable:  {"stopping"},
@@ -457,7 +458,7 @@ func (s *server) calls() []operator.Call {
 				http.StatusConflict: {snapshot.OtherSite, snapshot.OtherName, snapshot.OtherAccounts, snapshot.OtherRoost,
 					snapshot.NotJoined, snapshot.NoSnapshot, snapshot.ScaleRefused, snapshot.NotRestored, snapshot.HalfRestored,
 					snapshot.SiteStands, snapshot.OtherNetworks, snapshot.OtherPlant,
-					snapshot.NetworkUnknown, snapshot.NetworkDown},
+					snapshot.NetworkUnknown, snapshot.NetworkDown, snapshot.PlantUnknown},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{"bad-body": "`file` is not there, or no whole path."}),
 			Do: operator.Gives(s.restore),

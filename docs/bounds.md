@@ -139,6 +139,19 @@ width, loss and delay, count as some 6 MB. The size of an answer is for one that
 | What one step makes up for | 60 steps | `plant.mostSteps` | The rest is left out |
 | The watts and the l/min that a machine says | 1 GW, and 60 000 at 1 kPa | `plant.mostWatts`, that of updraft's `device` | It counts as this much |
 
+These are of [an updraft beside the site](guides/updraft-beside.md) alone, in real time but for one:
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| A step or an act, with all that is asked of updraft for it. It is more than the 10 s for which a pod of updraft that hangs holds it up, twice the `--pod-timeout` of 5 s | 15 s | `plant.answering` | Nothing is known of the plant, until updraft answers again |
+| What goes on in the plant, for who asks | 1 s | `plant.showing` | It is shown as it was last seen |
+| The plant, as updraft takes it | 1 min | `plant.loading` | The same |
+| The plant's part of a restore | 30 s | `plant.restoring` | The restore is refused as `plant-unknown`, and no machine was touched |
+| The time without a step in which updraft hears nothing | 3 s | `plant.beating` | It is asked whether it is there |
+| The time between two of its snapshots by which it is taken back | 30 s | `plant.keeping` | The next one is asked for |
+| What comes of an act, in site time | 30 s | `plant.awaiting` | The site takes over what updraft has, as if nobody had asked for another |
+| The questions to updraft at the same time | 32 | `plant.atOnce` | The others wait |
+
 ## Networks inside
 
 | What | Limit | Constant | Past it |
@@ -148,9 +161,9 @@ width, loss and delay, count as some 6 MB. The size of an answer is for one that
 | The facts, as networks follow them one by one | 1 min | `fabrics.settling` | The same. A hang is found by the lines, every 3 s |
 | The start of a network | 1 min | `fabrics.starting` | It is asked for again |
 | The pause after a start that was refused | 1 s | `fabrics.pausing` | It is asked for again |
-| What the networks give for a snapshot, as the site's acts wait for it | 5 s | `reconcile.saving` | The snapshot is given up, as `network-unknown`, and the site goes on |
+| What the networks and the plant give for a snapshot, as the site's acts wait for it | 5 s | `reconcile.saving` | The snapshot is given up, as `network-unknown` or `plant-unknown`, and the site goes on |
 | The networks' part of a restore | 30 s | `fabrics.restoring` | `half-restored` |
-| The pause before a flightpath that was lost is asked again | 1 s | `beside.again` | |
+| The pause before a flightpath or an updraft that was lost is asked again | 1 s | `beside.again` | |
 | The file of its CA | 1 MiB | `beside.maxCA` | Refused |
 | The events of the networks in the process that were not looked at yet | 10000 | `fabrics.keptEvents` | The oldest go, and what is another than before is told |
 | The end of a network | 30 s | `fabrics.closing` | It cannot be started again yet |

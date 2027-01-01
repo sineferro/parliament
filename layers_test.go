@@ -47,7 +47,9 @@ var layers = map[string][]string{
 		flightpath + "/fabric", flightpath + "/network", flightpath + "/network/ether", flightpath + "/network/ib",
 		flightpath + "/network/nvlink", flightpath + "/nmxc/gpuid", flightpath + "/topology/cabling",
 		libhootl + "/clock", libhootl + "/files/yamlfile"},
-	"plant": {"events", "facts", "reconcile", "site", roost + "/format/layoutfile", roost + "/format/naming",
+	"plant": {"events", "facts", "internal/beside", "internal/each", "snapshot", libhootl + "/api/client",
+		libhootl + "/api/driven", libhootl + "/clock", updraft + "/plantapi", "reconcile", "site",
+		roost + "/format/layoutfile", roost + "/format/naming",
 		roost + "/format/plantfile", roost + "/format/roostdir", roost + "/platform/physics", roost + "/platform/statekey",
 		roost + "/yamlfile", updraft + "/device", updraft + "/edge", updraft + "/plant", updraft + "/plant/fromroost"},
 	"scenario": {libhootl + "/clock/duration", "events", "facts", "internal/each", tyto + "/nodeapi", "site",
@@ -60,7 +62,8 @@ var layers = map[string][]string{
 		libhootl + "/api/driven", libhootl + "/api/gqlcall"},
 	"network": {"facts", "internal/plain", "site", flightpath + "/topology/cabling", flightpath + "/topology/report",
 		flightpath + "/topology/routes", flightpath + "/topology/words"},
-	"internal/serve": {"api", "events", "fabrics", "facts", "fleet", "plant", tyto + "/nodeapi", "reconcile", "site", "snapshot",
+	"internal/serve": {"api", "events", "fabrics", "facts", "fleet", "internal/beside", "plant",
+		tyto + "/nodeapi", "reconcile", "site", "snapshot",
 		"timing", libhootl + "/api/endpoint", libhootl + "/cli/exitcode", libhootl + "/files/reread",
 		libhootl + "/files/secret"},
 	"internal/loopback": {},          // for tests
@@ -76,7 +79,8 @@ func TestLayers(t *testing.T) {
 	repocheck.Open(t, ".").Layers(t, repocheck.Layers{May: layers,
 		Guarded: []string{libhootl, flightpath, roost, tyto, updraft, "github.com/danielgtaylor/huma/v2",
 			"github.com/graph-gophers/graphql-go", "github.com/spf13/cobra", "net/http", "os/exec"},
-		ForTests: []string{"internal/loopback", "internal/realnode", tyto + "/nodeapi/fake", tyto + "/nodeapi/nodetest"}})
+		ForTests: []string{updraft + "/plantapi/fake", "internal/loopback", "internal/realnode",
+			tyto + "/nodeapi/fake", tyto + "/nodeapi/nodetest"}})
 }
 
 // make check runs every step of CI, but for these.

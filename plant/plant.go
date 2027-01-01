@@ -17,13 +17,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/updraft/edge"
 	updraft "github.com/sineferro/updraft/plant"
 	"github.com/sineferro/updraft/plant/fromroost"
+	"github.com/sineferro/updraft/plantapi"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/internal/beside"
+	"github.com/sineferro/parliament/internal/each"
 	"github.com/sineferro/parliament/reconcile"
+	"github.com/sineferro/parliament/snapshot"
 )
 
 const (
@@ -65,28 +70,68 @@ type Config struct {
 	Log    *events.Log
 	Logger *slog.Logger
 	Kept   json.RawMessage // what Keep gave in the run that this one goes on from, nil for none
+
+	Beside *beside.Place             // where an updraft is that works the plant out, nil for this process
+	Base   clock.Clock               // the wall's, for the limits of what that is asked
+	dial   func() (simulator, error) // nil to ask Beside
 }
 
 // Plant steps the plant of a site by the site's time. It is safe for concurrent use.
 type Plant struct {
 	Config
 
-	has updraft.Names
+	has    updraft.Names
+	inside *embedded // nil for an updraft beside the site
 
-	mu    sync.Mutex
-	is    state
-	out   updraft.Output // of the last step
-	at    time.Time      // site time of the last step
-	paced time.Duration  // how much site time a step was to take as of the last one
-	late  bool
-	wrong error              // of the last step, which left the plant as it was
-	again context.CancelFunc // has Run look at the time anew
+	turn    beside.Turn      // held by who asks the simulator for more than how it is, and with it all to mu
+	now     plantapi.Stepped // what the plant is like for the machines and the site, by what was heard last
+	seen    seen
+	stale   bool           // somebody did something since, so that other feeds may have power
+	done    []plantapi.Act // that
+	vain    map[string]bool
+	vainOf  string             // what vain is of
+	late    map[string]awaited // by `feed NAME` and `loop NAME`
+	link    link
+	mu      sync.Mutex    // never held over a call to the simulator
+	sim     simulator     // nil while nothing is known. Who changes it has the turn too
+	at      time.Time     // site time of the last step
+	paced   time.Duration // how much site time a step was to take as of the last one
+	isLate  bool
+	runs    bool               // since Run
+	wrong   error              // of the last step, which left the plant as it was
+	again   context.CancelFunc // has Run look at the time anew
+	last    memory
+	shown   plantapi.Plant // as of the last look at it
+	unknown string         // the word for why nothing is known, "" where it is
+	old     bool           // a part of an updraft beside the site is lost
+	broken  error          // the simulator may be anything, and is to be told all anew
 }
 
-// state is what a snapshot has.
-type state struct {
-	Plant updraft.State `json:"plant"`
-	Seen  seen          `json:"seen"`
+// memory is what the plant can be made again by.
+type memory struct {
+	instant  *instant       // of one in this process
+	snapshot []byte         // of one beside, nil for none
+	acts     []plantapi.Act // what somebody did since the snapshot, each thing once
+	run      string
+	seen     seen
+}
+
+// saved is a memory in a snapshot, and with Has in what is kept.
+type saved struct {
+	Plant  json.RawMessage `json:"plant,omitempty"`  // of a plant in the process
+	Beside []byte          `json:"beside,omitempty"` // of an updraft beside the site, which alone reads it
+	Acts   []plantapi.Act  `json:"acts,omitempty"`
+	Run    string          `json:"run,omitempty"`
+	Seen   seen            `json:"seen"`
+	Has    *updraft.Names  `json:"has,omitempty"`
+}
+
+func (m memory) saved() saved {
+	s := saved{Beside: m.snapshot, Acts: m.acts, Run: m.run, Seen: m.seen}
+	if m.instant != nil {
+		s.Plant = marshal(m.instant.is)
+	}
+	return s
 }
 
 // seen is what the plant went by last of what somebody does to the site.
@@ -113,7 +158,6 @@ func (s seen) clone() seen {
 
 // Why an act on the plant came to nothing.
 var (
-	ErrNoPlant = errors.New("plant: the site has none")
 	ErrAct     = errors.New("plant: it cannot be done")
 	ErrOutside = errors.New("plant: the enclosure's own node says what it does")
 	// The site has these, and the plant follows it.
@@ -121,38 +165,71 @@ var (
 	ErrEnclosure = errors.New("plant: the site says whether an enclosure has power")
 )
 
+// ErrAway is an updraft beside the site not being known to be there.
+var ErrAway = snapshot.ErrAway
+
 var errState = errors.New("plant: the state lacks what the site was")
 
 // New is the plant of a site that goes on from what was kept, or else begins at rest. Then none of the machines is there yet that
-// have nodes to say what they do.
-func New(c Config) (*Plant, error) {
-	p := &Plant{Config: c, at: c.Time.Now(), again: func() {}}
+// have nodes to say what they do. An updraft beside the site that is not there is no error, and is waited for a moment.
+func New(ctx context.Context, c Config) (*Plant, error) {
+	p := &Plant{Config: c, turn: beside.NewTurn(), at: c.Time.Now(), again: func() {}, has: c.Plan.names(),
+		late: map[string]awaited{}}
+	now := c.Keeper.Edge()
+	p.seen = p.beginning(now)
+	if c.Beside != nil {
+		return p, p.outside(ctx)
+	}
 	s, out, _, err := c.Plan.begins()
 	if err != nil {
 		return nil, err
 	}
-	p.is, p.out = state{Plant: s, Seen: seen{Feeds: map[string]int{}, Loops: map[string]int{}, Buses: map[string]bool{},
-		AC: map[string]bool{}, Pumps: map[string]bool{}, Dry: map[string]float64{}}}, out
-	for name := range c.Plan.site.Buses {
-		p.is.Seen.Buses[name] = true
-	}
-	for _, name := range c.Plan.inside {
-		p.is.Seen.AC[name] = true
-	}
-	p.has = c.Plan.names()
-	now := c.Keeper.Edge()
+	p.inside = &embedded{plan: c.Plan, instant: instant{c.Plan.model, s, out}}
+	p.sim = p.inside
 	if c.Kept != nil {
 		if err := p.goOn(c.Kept, now.Words); err != nil {
 			return nil, err
 		}
-		return p, nil
+	}
+	p.hear(0)
+	return p, nil
+}
+
+// beginning is what a plant at rest went by, for a site that is as edge has it.
+func (p *Plant) beginning(now reconcile.Edge) seen {
+	s := seen{Feeds: map[string]int{}, Loops: map[string]int{}, Buses: map[string]bool{}, AC: map[string]bool{},
+		Pumps: map[string]bool{}, Dry: map[string]float64{}}
+	for name := range p.Plan.site.Buses {
+		s.Buses[name] = true
+	}
+	for _, name := range p.Plan.inside {
+		s.AC[name] = true
 	}
 	for name, f := range now.Facts.Feeds {
 		if !f.On && !now.Words.Feeds[name].ByPlant {
-			p.is.Seen.Feeds[name] = -1 // a count that no feed has, so that the first step takes in that somebody switched it off
+			s.Feeds[name] = -1 // a count that no feed has, so that the first step takes in that somebody switched it off
 		}
 	}
-	return p, nil
+	return s
+}
+
+// hear has what is known be as a plant in this process is, after a step or something else. It requires the turn.
+func (p *Plant) hear(number uint64) {
+	i := p.inside.now()
+	w := i.would()
+	p.now = plantapi.Stepped{Number: number, Outside: i.outside(), Feeds: w.Feeds, Pumps: w.Pumps}
+	p.recall()
+}
+
+// recall has the memory of a plant in this process be as it is. It requires the turn.
+func (p *Plant) recall() {
+	if p.inside == nil {
+		return
+	}
+	i := p.inside.now()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.last = memory{instant: &i, seen: p.seen}
 }
 
 // begins is the plant with no node there that says what its machine does. It rests, unless it comes to no rest.
@@ -175,41 +252,67 @@ func (p *Plan) Begins() (is updraft.Status, rests bool, err error) {
 	return is, rests, err
 }
 
-// live is which feeds and buses of the site have power in the plant.
-func (p *Plant) live(s updraft.State) map[string]bool {
-	is, of := p.Plan.model.Live(s), map[string]bool{}
-	for i, name := range p.Plan.model.Feeds() {
-		of[name] = is[i]
-	}
-	return of
-}
-
-// pumping says which loops have a pump that runs.
-func (p *Plant) pumping(s updraft.State) map[string]bool {
-	run, of := p.Plan.model.Pumps(s), map[string]bool{}
-	for i, name := range p.Plan.model.Loops() {
-		of[name] = run[i] > 0
-	}
-	return of
-}
-
-// Run steps the plant from the site's time of now on, until ctx ends.
+// Run steps the plant from the site's time of now on, until ctx ends. An updraft beside the site is held on to, and told all anew
+// where it was lost. It is called once.
 func (p *Plant) Run(ctx context.Context) {
 	p.mu.Lock()
-	p.at = p.Time.Now()
+	p.at, p.runs = p.Time.Now(), true
 	p.mu.Unlock()
+	if p.Beside == nil {
+		p.steps(ctx) //nolint:errcheck // it ends with ctx
+		return
+	}
+	beside.Keep(ctx, p.Base, p.session, p.lose)
+}
+
+// steps is over once ctx ends or nothing is known of the plant any more, and says why.
+func (p *Plant) steps(ctx context.Context) error {
 	for ctx.Err() == nil {
 		p.mu.Lock()
 		until, cancel := context.WithCancel(ctx)
 		p.again = cancel
-		last := p.at
+		last, broken := p.at, p.broken
 		p.mu.Unlock()
+		if broken != nil {
+			cancel()
+			return broken
+		}
+		until, enough := p.limited(until, beating)
 		err := p.Time.UntilBy(until, func(scale float64) time.Time { return last.Add(every(scale)) })
+		enough()
 		cancel()
-		if err == nil {
-			p.step()
+		switch {
+		case err == nil:
+			err = p.step(ctx)
+		case errors.Is(err, context.DeadlineExceeded):
+			err = p.beat(ctx)
+		default:
+			err = nil
+		}
+		if err != nil {
+			return err
 		}
 	}
+	return ctx.Err()
+}
+
+// Old is the doubt of a plant of which a part stands on what it last was, as that part of the updraft beside the site is lost.
+const Old = "plant-old"
+
+// hears finds out whether that is so, which no step says. It requires the turn.
+func (p *Plant) hears(ctx context.Context) {
+	if p.Beside == nil {
+		return
+	}
+	ctx, cancel := p.limited(ctx, showing)
+	defer cancel()
+	is, err := p.sim.Status(ctx)
+	if err != nil {
+		return // who steps it finds that too
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.old = len(is.LostPods) > 0
 }
 
 // every is how much site time a step takes at a scale.
@@ -217,85 +320,207 @@ func every(scale float64) time.Duration {
 	return max(stepTime, time.Duration(scale*float64(reconcile.DefaultPace.Every)))
 }
 
-// step has the plant go on until now, and tells the machines and the site what came of it.
-func (p *Plant) step() {
-	p.mu.Lock()
-	// By the scale that it began with, if that was higher.
-	now, pace := p.Time.Now(), every(p.Time.Scale())
-	longest := max(pace, p.paced)
-	passed := now.Sub(p.at)
-	if passed <= 0 {
-		p.mu.Unlock()
-		return
+// limited is a context for what the simulator is asked. One in this process has no limit, as it does not wait.
+func (p *Plant) limited(ctx context.Context, most time.Duration) (context.Context, context.CancelFunc) {
+	if p.Beside == nil {
+		return ctx, func() {}
 	}
-	// After the look at the time: that stands from Become until the site is restored, so this has the facts that go with p.is.
-	edge := p.Keeper.Edge()
-	p.lateBy(now, passed, passed >= lateSteps*longest)
-	p.at, p.paced = now, pace
-	is, out, err := p.after(edge, min(passed, mostSteps*longest))
+	return clock.WithTimeout(ctx, p.Base, most)
+}
+
+// progress is a step on its way.
+type progress struct {
+	body  plantapi.Step
+	seen  seen
+	at    time.Time
+	paced time.Duration
+}
+
+// step has the plant go on until now, and tells the machines and the site what came of it. The error is why nothing is known of
+// the plant any more.
+func (p *Plant) step(ctx context.Context) error {
+	if err := p.take(ctx); err != nil {
+		return err
+	}
+	turn, acts, happened, err := p.advance(ctx)
+	if err == nil {
+		p.hears(ctx)
+	}
+	p.turn.Give()
 	if err != nil {
-		if p.wrong == nil {
-			p.Logger.Error("the plant stands still", "error", err)
-			p.Log.Append(events.Event{At: now, Kind: events.PlantStands, Error: err.Error()})
-		}
-		p.wrong = err
-		p.mu.Unlock()
-		return
+		return err
 	}
-	p.wrong = nil
-	p.is, p.out = is, out
-	p.tell(now, out.Events)
-	// Under p.mu, so that none comes of a plant that Become has replaced.
-	p.Keeper.Give(p.inputs(is.Plant, edge.Read), p.powerless(is.Plant, edge.Facts))
-	acts := p.leads(edge.Facts)
-	p.mu.Unlock()
 	if len(acts) > 0 {
 		// The next step has all that did not come of it, and that is still so. A node that does not take it is the keeper's to
 		// tell of.
-		if p.Keeper.ActIf(edge.Turn, acts...) == nil {
-			return // that has the site kept
+		if p.Keeper.ActIf(turn, acts...) == nil {
+			return nil // that has the site kept
 		}
 	}
-	if len(out.Events) > 0 {
+	if happened {
 		p.Keeper.Store()
 	}
+	return nil
 }
 
-// lateBy tells once that steps come late, and once that they do no more. It requires p.mu.
+// advance gives what the site is to do for what came of the step, and of which turn of its facts that is. It requires the turn.
+func (p *Plant) advance(ctx context.Context) (turn uint64, acts []facts.Act, happened bool, err error) {
+	ctx, cancel := p.limited(ctx, answering)
+	defer cancel()
+	now, pace := p.Time.Now(), every(p.Time.Scale())
+	p.mu.Lock()
+	// By the scale that it began with, if that was higher.
+	longest := max(pace, p.paced)
+	passed := now.Sub(p.at)
+	p.mu.Unlock()
+	if passed <= 0 {
+		return 0, nil, false, nil
+	}
+	// After the look at the time: that stands from Become until the site is restored, so this has the facts that go with p.seen.
+	edge := p.Keeper.Edge()
+	p.lateBy(now, passed, passed >= lateSteps*longest)
+	s := progress{seen: p.seen.clone(), at: now, paced: pace,
+		body: plantapi.Step{Number: p.now.Number + 1, Seconds: min(passed, mostSteps*longest).Seconds()}}
+	if err := p.after(ctx, &s, edge); reasonOf(err) == invalid {
+		p.stands(now, pace, said(err))
+		return 0, nil, false, nil
+	} else if err != nil {
+		return 0, nil, false, err
+	}
+	happened = len(p.now.Events) > 0
+	if err := p.remember(ctx, happened || len(s.body.Acts) > 0); err != nil {
+		return 0, nil, false, err
+	}
+	// With the turn, so that none comes of a plant that Become has replaced.
+	p.Keeper.Give(p.inputs(edge.Read), p.powerless(ctx, edge.Facts, happened || len(s.body.Acts) > 0))
+	return edge.Turn, p.leads(edge.Facts), happened, nil
+}
+
+// lateBy tells once that steps come late, and once that they do no more.
 func (p *Plant) lateBy(now time.Time, by time.Duration, late bool) {
-	if late != p.late {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if late != p.isLate {
 		e := events.Event{At: now, Kind: events.PlantLate, Value: "off"}
 		if late {
 			e.Value = events.Measured(by).String()
 		}
 		p.Log.Append(e)
 	}
-	p.late = late
+	p.isLate = late
 }
 
-// after is the plant some time later, by what the nodes and the site say now. It requires p.mu.
-func (p *Plant) after(e reconcile.Edge, passed time.Duration) (is state, out updraft.Output, err error) {
-	m := p.Plan.model
-	is = state{Seen: p.is.Seen.clone()}
-	if is.Plant, err = m.Act(p.is.Plant, p.follows(is.Seen, e)...); err != nil {
-		return is, out, err
+// behind says whether the last step was late, or the next one is. It requires p.mu.
+func (p *Plant) behind() bool {
+	return p.isLate || p.Beside != nil && p.runs && p.Time.Now().Sub(p.at) >= lateSteps*max(every(p.Time.Scale()), p.paced)
+}
+
+// stands has the plant stay as it was, as the step until now cannot be worked out.
+func (p *Plant) stands(now time.Time, pace time.Duration, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.wrong == nil {
+		p.Logger.Error("the plant stands still", "error", err)
+		p.Log.Append(events.Event{At: now, Kind: events.PlantStands, Error: err.Error()})
 	}
-	is.Plant, out, err = m.Step(is.Plant, p.told(is.Plant, e.Read), passed.Seconds())
-	return is, out, err
+	p.at, p.paced, p.wrong = now, pace, err
 }
 
-// follows is what the plant is to do for what somebody did to the site since was, which it brings up to date. It requires p.mu.
-func (p *Plant) follows(was seen, e reconcile.Edge) []updraft.Act {
+// after does a step, by what the nodes and the site say now. It requires the turn.
+func (p *Plant) after(ctx context.Context, s *progress, e reconcile.Edge) (err error) {
+	if s.body.Acts, err = p.follows(ctx, s.seen, e); err != nil {
+		return err
+	}
+	now := p.now
+	would := plantapi.Would{Feeds: now.Feeds, Pumps: now.Pumps}
+	if p.stale || len(s.body.Acts) > 0 {
+		if would, err = p.sim.WhatIf(ctx, s.body.Acts...); err != nil {
+			return err
+		}
+	}
+	s.body.Told = p.told(would.Feeds, e.Read)
+	p.link.pending = s
+	a, err := p.sim.Step(ctx, s.body)
+	if reasonOf(err) == invalid {
+		p.link.pending = nil
+	}
+	if err == nil {
+		p.took(s, a)
+		p.await(s, now, would)
+	}
+	return err
+}
+
+// awaited is what is to come of an act that came to nothing yet.
+type awaited struct {
+	goes  bool // the feed or the loop
+	until time.Time
+}
+
+// goings is which feeds and loops go.
+func goings(feeds map[string]bool, pumps map[string]int) map[string]bool {
+	all := make(map[string]bool, len(feeds)+len(pumps))
+	for name, live := range feeds {
+		all["feed "+name] = live
+	}
+	for name, n := range pumps {
+		all["loop "+name] = n > 0
+	}
+	return all
+}
+
+// await has the site not take over that a feed or a loop is as it was before the site's own word on it, where the simulator said
+// that it would be another: what comes of an act may come late. It requires the turn.
+func (p *Plant) await(s *progress, was plantapi.Stepped, would plantapi.Would) {
+	if p.Beside == nil || len(s.body.Acts)+len(p.late) == 0 {
+		return // one in this process has done them by now
+	}
+	is := goings(p.now.Feeds, p.now.Pumps)
+	for name, a := range p.late {
+		if is[name] == a.goes || s.at.After(a.until) {
+			delete(p.late, name)
+		}
+	}
+	if len(s.body.Acts) == 0 {
+		return
+	}
+	before, then := goings(was.Feeds, was.Pumps), goings(would.Feeds, would.Pumps)
+	for name, goes := range then {
+		_, of, _ := strings.Cut(name, " ")
+		happened := slices.ContainsFunc(p.now.Events, func(e updraft.Event) bool { return e.Of == of })
+		if is[name] != goes && is[name] == before[name] && !happened {
+			p.late[name] = awaited{goes, s.at.Add(awaiting)}
+		}
+	}
+}
+
+// took has all be as after a step. It requires the turn.
+func (p *Plant) took(s *progress, a plantapi.Stepped) {
+	p.now, p.seen, p.stale, p.done = a, s.seen, false, nil
+	p.link.pending, p.link.sent = nil, &s.body
+	p.recall()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.at, p.paced, p.wrong = s.at, s.paced, nil
+	p.tell(s.at, a.Events, a.Seconds)
+}
+
+// follows is what the plant is to do for what somebody did to the site since was, which it brings up to date. It requires the
+// turn.
+func (p *Plant) follows(ctx context.Context, was seen, e reconcile.Edge) (acts []plantapi.Act, err error) {
 	f, words := e.Facts, e.Words
-	var acts []updraft.Act
-	do := func(verb updraft.Verb, of string) { acts = append(acts, updraft.Act{Do: verb, Of: of}) }
+	do := func(verb updraft.Verb, of string) { acts = append(acts, plantapi.Act{Do: string(verb), Of: of}) }
+	to := func(verb updraft.Verb, of string, x float64) {
+		acts = append(acts, plantapi.Act{Do: string(verb), Of: of, To: &x})
+	}
+	is := sync.OnceValues(func() (plantapi.Plant, error) { return p.sim.Plant(ctx) }) // as few steps need it
 	power := func(name string, on bool) {
 		if !on {
 			do(updraft.FeedOff, name)
 			return
 		}
 		do(updraft.FeedOn, name)
-		if p.is.Plant.Feeds.Breakers[slices.Index(p.Plan.model.Feeds(), name)].Open {
+		if p.Plan.guarded[name] { // which does nothing to one that is closed
 			do(updraft.BreakerClose, name)
 		}
 	}
@@ -312,14 +537,19 @@ func (p *Plant) follows(was seen, e reconcile.Edge) []updraft.Act {
 			power(name, up)
 		}
 	}
-	loops := p.Plan.model.Loops()
 	for _, name := range sorted(p.Plan.loops) {
-		l, is, w := p.Plan.loops[name], p.is.Plant.Loops[slices.Index(loops, name)], words.Loops[name]
+		l, w := p.Plan.loops[name], words.Loops[name]
 		stopped := f.Loops[name].State != facts.LoopOK && !w.ByPlant
 		again := w.Asked != was.Loops[name] && !stopped
 		was.Loops[name] = w.Asked
-		if again && is.Running == 0 {
-			acts = append(acts, updraft.Act{Do: updraft.PumpsRun, Of: name, To: new(float64(l.running))})
+		if again {
+			now, err := is()
+			if err != nil {
+				return nil, err
+			}
+			if now.Wanted[name] == 0 {
+				to(updraft.PumpsRun, name, float64(l.running))
+			}
 		}
 		for i := range l.pumps {
 			pump, stands := fmt.Sprintf("%s/%d", name, i+1), stopped || !l.has(i, f)
@@ -332,11 +562,15 @@ func (p *Plant) follows(was seen, e reconcile.Edge) []updraft.Act {
 		}
 		dry := l.fixed && slices.ContainsFunc(l.behind, func(b string) bool { return f.Loops[b].State != facts.LoopOK })
 		if before, had := was.Dry[name]; dry && !had {
-			was.Dry[name] = is.Water.Flow
-			acts = append(acts, updraft.Act{Do: updraft.WaterFlow, Of: name, To: new(0.)})
+			now, err := is()
+			if err != nil {
+				return nil, err
+			}
+			was.Dry[name] = p.water(now, name)
+			to(updraft.WaterFlow, name, 0)
 		} else if !dry && had {
 			delete(was.Dry, name)
-			acts = append(acts, updraft.Act{Do: updraft.WaterFlow, Of: name, To: &before})
+			to(updraft.WaterFlow, name, before)
 		}
 	}
 	for _, name := range p.Plan.inside {
@@ -349,28 +583,42 @@ func (p *Plant) follows(was seen, e reconcile.Edge) []updraft.Act {
 			do(verb, p.Plan.device(name))
 		}
 	}
-	return acts
+	return acts, nil
+}
+
+// water is the l/min that come to a loop whose water is a number, or that somebody has said since the last step are to come.
+func (p *Plant) water(now plantapi.Plant, of string) float64 {
+	for _, a := range slices.Backward(p.done) {
+		if a.Do == string(updraft.WaterFlow) && a.Of == of {
+			return *a.To
+		}
+	}
+	if l := now.Plant.Loops[of]; l != nil && l.Far != nil {
+		return math.Round(l.Far.Flow*1e6) / 1e6 // as it went to m3/s and back
+	}
+	return 0
 }
 
 // gives has a feed give power, if there is any before it.
-func (p *Plant) gives(feed string) []updraft.Act {
-	acts := []updraft.Act{{Do: updraft.FeedOn, Of: feed}}
-	if p.Plan.guarded[feed] {
-		acts = append(acts, updraft.Act{Do: updraft.BreakerClose, Of: feed})
+func (p *Plan) gives(feed string) []plantapi.Act {
+	acts := []plantapi.Act{{Do: string(updraft.FeedOn), Of: feed}}
+	if p.guarded[feed] {
+		acts = append(acts, plantapi.Act{Do: string(updraft.BreakerClose), Of: feed})
 	}
 	return acts
 }
 
-// leads is the acts by which the site takes over what the plant did, of facts that the plant went by. It requires p.mu.
+// leads is the acts by which the site takes over what the plant did, of facts that the plant went by. It requires the
+// turn.
 func (p *Plant) leads(f facts.State) (acts []facts.Act) {
-	live, pumping := p.live(p.is.Plant), p.pumping(p.is.Plant)
+	waits := func(name string) bool { _, is := p.late[name]; return is }
 	for _, name := range sorted(f.Feeds) {
-		if on := live[name]; on != f.Feeds[name].On {
+		if on := p.now.Feeds[name]; on != f.Feeds[name].On && !waits("feed "+name) {
 			acts = append(acts, facts.Act{Feed: &facts.FeedAct{Feed: name, On: on}, Plant: true})
 		}
 	}
 	for _, name := range sorted(p.Plan.loops) {
-		if on := pumping[name]; on != (f.Loops[name].State == facts.LoopOK) {
+		if on := p.now.Pumps[name] > 0; on != (f.Loops[name].State == facts.LoopOK) && !waits("loop "+name) {
 			state := facts.LoopLost
 			if on {
 				state = facts.LoopOK
@@ -382,45 +630,91 @@ func (p *Plant) leads(f facts.State) (acts []facts.Act) {
 }
 
 // powerless says of what somebody switches on whether that is in vain, so that the site need not try it on the machines. It is of
-// the plant after one step, and needs no lock.
-func (p *Plant) powerless(s updraft.State, f facts.State) facts.Powerless {
-	after := func(acts []updraft.Act) updraft.State {
-		next, err := p.Plan.model.Act(s, acts...)
-		if err != nil {
-			return s // it has none of these, and so is as it is
+// the plant after one step, and the site asks it under a lock. So an updraft beside the site is asked at once of all that is
+// dark, if something happened or other things are dark than before. It requires the turn.
+func (p *Plant) powerless(ctx context.Context, f facts.State, happened bool) facts.Powerless {
+	if p.inside != nil {
+		i := p.inside.now()
+		return func(a facts.Act) bool {
+			return p.Plan.vain(a, f, i.whatIf)
 		}
-		return next
 	}
+	dark, of := map[string]facts.Act{}, ""
+	for _, name := range sorted(f.Feeds) {
+		if !p.now.Feeds[name] {
+			dark["feed "+name] = facts.Act{Feed: &facts.FeedAct{Feed: name, On: true}}
+			of += name + "\n"
+		}
+	}
+	for _, name := range sorted(p.Plan.loops) {
+		if p.now.Pumps[name] == 0 {
+			a := facts.Act{Loop: &facts.LoopAct{Loop: name, State: facts.LoopOK}}
+			dark["loop "+name] = a
+			of += fmt.Sprintln(p.Plan.starts(a, f))
+		}
+	}
+	if happened || p.vain == nil || of != p.vainOf {
+		p.vainOf = of
+		p.vain = each.In(dark, atOnce, func(_ string, a facts.Act) bool {
+			return p.Plan.vain(a, f, func(acts ...plantapi.Act) (plantapi.Would, error) { return p.sim.WhatIf(ctx, acts...) })
+		})
+	}
+	vain := p.vain
 	return func(a facts.Act) bool {
 		if a.Feed != nil {
-			return !p.live(after(p.gives(a.Feed.Feed)))[a.Feed.Feed]
+			return vain["feed "+a.Feed.Feed]
 		}
-		name := a.Loop.Loop
-		l, is := p.Plan.loops[name]
-		if !is {
+		return vain["loop "+a.Loop.Loop]
+	}
+}
+
+// starts is what has a feed or a loop go again.
+func (p *Plan) starts(a facts.Act, f facts.State) []plantapi.Act {
+	if a.Feed != nil {
+		return p.gives(a.Feed.Feed)
+	}
+	name := a.Loop.Loop
+	l := p.loops[name]
+	acts := []plantapi.Act{{Do: string(updraft.PumpsRun), Of: name, To: new(float64(l.running))}}
+	for i := range l.pumps {
+		if l.has(i, f) {
+			acts = append(acts, plantapi.Act{Do: string(updraft.PumpOn), Of: fmt.Sprintf("%s/%d", name, i+1)})
+		}
+	}
+	return acts
+}
+
+// vain says whether a feed or a loop would not go though it is to.
+func (p *Plan) vain(a facts.Act, f facts.State, would func(...plantapi.Act) (plantapi.Would, error)) bool {
+	if a.Loop != nil {
+		if _, is := p.loops[a.Loop.Loop]; !is {
 			return false
 		}
-		acts := []updraft.Act{{Do: updraft.PumpsRun, Of: name, To: new(float64(l.running))}}
-		for i := range l.pumps {
-			if l.has(i, f) {
-				acts = append(acts, updraft.Act{Do: updraft.PumpOn, Of: fmt.Sprintf("%s/%d", name, i+1)})
-			}
-		}
-		return !p.pumping(after(acts))[name]
 	}
+	w, err := would(p.starts(a, f)...)
+	if err != nil && reasonOf(err) == invalid {
+		w, err = would() // it has none of these, and so is as it is
+	}
+	if err != nil {
+		return false // the site tries it, and the next step has the error too
+	}
+	if a.Feed != nil {
+		return !w.Feeds[a.Feed.Feed]
+	}
+	return w.Pumps[a.Loop.Loop] == 0
 }
 
 // told is what the machines say that they do. One whose node does not answer, or gives what is no number, goes on as it was told
 // last, but for one that has no power: that needs no node to say.
-func (p *Plant) told(s updraft.State, read map[string]facts.Reading) updraft.Told {
-	all, live := updraft.Told{}, p.live(s)
+func (p *Plant) told(live map[string]bool, read map[string]facts.Reading) map[string]plantapi.Out {
+	all := map[string]plantapi.Out{}
 	for _, m := range p.Plan.machines {
 		says, answers := read[m.enclosure]
 		if !answers && m.powered(live) > 0 {
 			continue
 		}
-		if out, is := m.out(says, live, *s.Devices[p.Plan.devices[m.enclosure]].Told); is {
-			all[m.device] = out
+		if out, is := m.out(says, live, p.now.Told[m.device].Edge()); is {
+			all[m.device] = plantapi.OutOf(out)
 		}
 	}
 	return all
@@ -474,11 +768,11 @@ const (
 )
 
 // inputs is what comes to each machine in the next step, by what it was read to say.
-func (p *Plant) inputs(s updraft.State, read map[string]facts.Reading) map[string][]reconcile.Input {
+func (p *Plant) inputs(read map[string]facts.Reading) map[string][]reconcile.Input {
 	all := make(map[string][]reconcile.Input, len(p.Plan.machines))
 	for _, m := range p.Plan.machines {
 		var to []reconcile.Input
-		m.edge.In(p.Plan.model.Next(s, p.Plan.devices[m.enclosure]), func(signal string, value float64) {
+		m.edge.In(p.now.Next[m.device].Edge(), func(signal string, value float64) {
 			in := reconcile.Input{Signal: signal, Value: value, Near: nearC}
 			if m.flows[signal] {
 				in.Near, in.Part = 0, nearFlow
@@ -486,7 +780,11 @@ func (p *Plant) inputs(s updraft.State, read map[string]facts.Reading) map[strin
 			to = append(to, in)
 		})
 		if m.capped {
-			if cap, is := m.holds(read[m.enclosure], p.Plan.model.Cap(s, p.Plan.devices[m.enclosure])); is {
+			watts, is := p.now.Caps[m.device]
+			if !is {
+				watts = math.Inf(1)
+			}
+			if cap, is := m.holds(read[m.enclosure], watts); is {
 				to = append(to, cap)
 			}
 		}
@@ -523,9 +821,8 @@ func (m *machine) holds(read facts.Reading, watts float64) (in reconcile.Input, 
 	return in, is && parts > 0
 }
 
-// tell has the log know what happened, at its own instant. It requires p.mu.
-func (p *Plant) tell(now time.Time, all []updraft.Event) {
-	ends := p.Plan.model.Seconds(p.is.Plant)
+// tell has the log know what happened, at its own instant, in a step that ended now and at so many seconds of the plant.
+func (p *Plant) tell(now time.Time, all []updraft.Event, ends float64) {
 	for _, e := range all {
 		of := events.Event{At: now.Add(-time.Duration((ends - e.At) * float64(time.Second))), Kind: events.Plant,
 			Key: string(e.What), Value: e.Of}
@@ -544,26 +841,54 @@ type Act struct {
 }
 
 // Do does an act. What follows from it comes with the next step.
-func (p *Plant) Do(a Act) error {
+func (p *Plant) Do(ctx context.Context, a Act) error {
 	acts, err := p.Plan.acts(a)
 	if err != nil {
 		return err
 	}
-	if err := p.act(a, acts); err != nil {
+	ctx, cancel := p.limited(ctx, answering)
+	defer cancel()
+	if err := p.turn.Take(ctx); err != nil {
+		return errors.Join(ErrAway, err)
+	}
+	// It is carried through although the caller goes away, as a part of it may be done by then.
+	whole, enough := p.limited(context.WithoutCancel(ctx), answering)
+	defer enough()
+	err = p.act(whole, a, acts)
+	p.turn.Give()
+	if err != nil {
 		return err
 	}
 	p.Keeper.Store()
 	return nil
 }
 
-func (p *Plant) act(a Act, acts []updraft.Act) error {
+// act requires the turn.
+func (p *Plant) act(ctx context.Context, a Act, acts []plantapi.Act) error {
+	if p.sim == nil {
+		return ErrAway
+	}
+	_, err := p.sim.WhatIf(ctx, acts...) // so that all are done or none
+	for i, one := range acts {
+		if err != nil {
+			break
+		}
+		if _, err = p.sim.Do(ctx, one); err != nil && (i > 0 || reasonOf(err) == "") {
+			p.breaks(err) // some of it may be done
+		}
+	}
+	if reasonOf(err) == invalid {
+		return fmt.Errorf("%w: %w", ErrAct, said(err))
+	} else if err != nil {
+		return errors.Join(ErrAway, err)
+	}
+	p.stale, p.done, p.link.unsaved = true, append(p.done, acts...), true
+	p.recall()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s, err := p.Plan.model.Act(p.is.Plant, acts...)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrAct, err)
+	if p.inside == nil {
+		p.last.acts = lastOf(append(slices.Clone(p.last.acts), acts...))
 	}
-	p.is.Plant = s
 	e := events.Event{At: p.Time.Now(), Kind: events.PlantAct, Key: a.Do, Value: a.Of}
 	if a.To != nil {
 		e.Value += " " + strconv.FormatFloat(*a.To, 'g', -1, 64)
@@ -573,22 +898,22 @@ func (p *Plant) act(a Act, acts []updraft.Act) error {
 }
 
 // acts is an act as updraft has it, one for each name that it is done to. It refuses one whose answer is not the plant's.
-func (p *Plan) acts(a Act) ([]updraft.Act, error) {
+func (p *Plan) acts(a Act) ([]plantapi.Act, error) {
 	names, err := updraft.Expand(a.Of)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAct, err)
 	}
-	acts := make([]updraft.Act, len(names))
+	acts := make([]plantapi.Act, len(names))
 	// What is done to a device is done to an enclosure. Any other verb names what the plant has, though an enclosure may be
 	// called so too.
 	device := slices.ContainsFunc(updraft.Verbs(), func(h updraft.Help) bool {
 		return h.Do == updraft.Verb(a.Do) && strings.HasPrefix(h.Of, "a device")
 	})
 	for i, name := range names {
-		acts[i] = updraft.Act{Do: updraft.Verb(a.Do), Of: name, To: a.To}
+		acts[i] = plantapi.Act{Do: a.Do, Of: name, To: a.To}
 		_, bus := p.site.Buses[name]
 		enclosure, rest := p.enclosure(name)
-		switch of := acts[i].Do; {
+		switch of := updraft.Verb(a.Do); {
 		case bus && (of == updraft.FeedOff || of == updraft.FeedOn):
 			return nil, fmt.Errorf("%w: %s", ErrBus, name)
 		case !device, enclosure == "": // updraft says so where there is no such act or thing
@@ -621,40 +946,83 @@ type Status struct {
 	At     time.Time `json:"at" doc:"The site time that the plant is worked out up to."`
 	Late   bool      `json:"late" doc:"Whether its last step came late, so that the machines were told late."`
 	Stands bool      `json:"stands" doc:"Whether it stands still, as its last step could not be worked out."`
+	// Unknown and Old are of an updraft beside the site.
+	Unknown string         `json:"unknown,omitempty" doc:"Why nothing is heard of the updraft beside the site, as a fixed word. The plant and what the machines are told is then as it was at 'at'. Left out while it is heard."` //nolint:lll // a tag is one line
+	Old     []plantapi.Old `json:"old,omitempty" doc:"What of it is as it was earlier, as a part of updraft does not answer."`
 	// Plant is updraft's own, whole, with all that it marks.
 	Plant    updraft.Status       `json:"plant" doc:"What goes on in it, in the form that updraft gives it."`
 	From     map[updraft.From]int `json:"from" doc:"How many of its numbers come from where."`
 	Invented []updraft.Filled     `json:"invented,omitempty" doc:"The numbers that were left out, and so are invented."`
 }
 
-// Status is the plant's now.
+// Status is the plant's now. Of an updraft beside the site that does not answer it is as it was last seen.
 func (p *Plant) Status() Status {
 	p.mu.Lock()
-	s, out := p.is.Plant, p.out
-	st := Status{At: p.at, Late: p.late, Stands: p.wrong != nil}
+	sim := p.sim
+	st := Status{At: p.at, Late: p.behind(), Stands: p.wrong != nil, Unknown: p.unknown}
 	p.mu.Unlock()
-	var err error
-	if st.Plant, err = p.Plan.model.Status(s, out); err != nil {
-		panic(err) // s and out are always of one step of this model, or of its rest
+	if sim != nil {
+		ctx, cancel := p.limited(context.Background(), showing)
+		defer cancel()
+		p.look(ctx, sim)
 	}
-	of := make(map[string]*updraft.DeviceStatus, len(st.Plant.Devices))
-	for name, d := range st.Plant.Devices {
-		of[cmp.Or(p.Plan.named[name], name)] = d
-	}
-	st.Plant.Devices = of
+	p.mu.Lock()
+	st.Plant, st.Old = p.shown.Plant, p.shown.Old
+	p.mu.Unlock()
 	st.From, st.Invented = p.Plan.Sources()
 	return st
+}
+
+// look has what is shown be as the plant is.
+func (p *Plant) look(ctx context.Context, sim simulator) {
+	ctx, cancel := p.limited(ctx, answering)
+	defer cancel()
+	is, err := sim.Plant(ctx)
+	if err != nil {
+		return // who steps it finds that too
+	}
+	p.show(is)
+}
+
+func (p *Plant) show(is plantapi.Plant) {
+	of := make(map[string]*updraft.DeviceStatus, len(is.Plant.Devices))
+	for name, d := range is.Plant.Devices {
+		of[cmp.Or(p.Plan.named[name], name)] = d
+	}
+	is.Plant.Devices = of
+	for i, one := range is.Old {
+		is.Old[i].Things = p.Plan.things(one.Things)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shown = is
+}
+
+// things has the enclosures for devices, as `enclosure t1-tray-1`.
+func (p *Plan) things(of []string) []string {
+	all := slices.Clone(of)
+	for i, thing := range all {
+		if device, is := strings.CutPrefix(thing, "device "); is && p.named[device] != "" {
+			all[i] = "enclosure " + p.named[device]
+		}
+	}
+	return all
 }
 
 // Doubts is why what the machines are told may not be what the plant would have, in fixed words.
 func (p *Plant) Doubts() (why []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.late {
+	if p.behind() {
 		why = append(why, events.PlantLate)
 	}
 	if p.wrong != nil {
 		why = append(why, events.PlantStands)
+	}
+	if p.unknown != "" {
+		why = append(why, events.PlantUnknown)
+	} else if p.old {
+		why = append(why, Old)
 	}
 	return why
 }
@@ -689,55 +1057,141 @@ func (p *Plan) Replaced() bool { return p.stands }
 func (p *Plan) Unmoving() []string { return p.model.Unmoving() }
 
 // Save is a snapshot.Plant's.
-func (p *Plant) Save() json.RawMessage {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return marshal(p.is)
+func (p *Plant) Save(ctx context.Context) ([]byte, error) {
+	if err := p.turn.Take(ctx); err != nil {
+		return nil, errors.Join(ErrAway, err)
+	}
+	defer p.turn.Give()
+	return p.save(ctx)
 }
 
-func marshal(is any) json.RawMessage {
-	saved, err := json.Marshal(is)
-	if err != nil {
-		panic(err) // updraft lets no number into a state that JSON lacks
+// save requires the turn.
+func (p *Plant) save(ctx context.Context) ([]byte, error) {
+	if p.sim == nil {
+		return nil, ErrAway
 	}
-	return saved
+	if p.inside == nil {
+		t, err := p.sim.Snapshot(ctx)
+		if err != nil {
+			return nil, away(err)
+		}
+		return marshal(saved{Beside: t.Snapshot, Seen: p.seen}), nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return marshal(p.last.saved()), nil
+}
+
+// away is ErrAway for what is no refusal.
+func away(err error) error {
+	if err != nil && reasonOf(err) == "" {
+		return errors.Join(ErrAway, err)
+	}
+	return err
 }
 
 // Suits is a snapshot.Plant's.
-func (p *Plant) Suits(saved json.RawMessage) bool {
-	_, _, err := p.read(saved)
-	return err == nil
+func (p *Plant) Suits(ctx context.Context, state []byte) error {
+	p.mu.Lock()
+	sim := p.sim
+	p.mu.Unlock()
+	if sim == nil {
+		return ErrAway
+	}
+	own, _, err := p.read(state)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := p.limited(ctx, answering)
+	defer cancel()
+	return away(sim.Check(ctx, own))
 }
 
-func (p *Plant) read(saved json.RawMessage) (s state, out updraft.Output, err error) {
-	if err := json.Unmarshal(saved, &s); err != nil {
-		return s, out, err
+// read gives what the simulator has of a state, if that is one of its kind.
+func (p *Plant) read(state []byte) (own []byte, was seen, err error) {
+	var s saved
+	if err := json.Unmarshal(state, &s); err != nil {
+		return nil, was, err
 	}
-	if !s.Seen.whole() {
-		return s, out, errState
+	own = s.Beside
+	if p.inside != nil {
+		own = s.Plant
 	}
-	_, out, err = p.Plan.model.Step(s.Plant, nil, brief)
-	return s, out, err
+	if own == nil || !s.Seen.whole() {
+		return nil, was, errState
+	}
+	return own, s.Seen, nil
 }
 
 // Become is a snapshot.Plant's. The plant goes on from the site's time of now.
-func (p *Plant) Become(saved json.RawMessage) (undo func()) {
-	s, out, err := p.read(saved)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	was, had := p.is, p.out
+func (p *Plant) Become(ctx context.Context, state []byte) (undo func(), err error) {
+	ctx, cancel := p.limited(ctx, restoring)
+	defer cancel()
+	if err := p.turn.Take(ctx); err != nil {
+		return nil, errors.Join(ErrAway, err)
+	}
+	defer p.turn.Give()
+	was, err := p.save(ctx)
 	if err == nil {
-		p.become(s, out)
+		err = p.become(ctx, state)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.become(was, had)
-	}
+		ctx, cancel := p.limited(context.WithoutCancel(ctx), restoring)
+		defer cancel()
+		p.turn.Take(context.WithoutCancel(ctx)) //nolint:errcheck // that does not end
+		defer p.turn.Give()
+		if err := p.become(ctx, was); err != nil {
+			p.Logger.Error("the plant is not as before the restore that failed", "error", err)
+			p.owe(was)
+		}
+	}, nil
 }
 
-// become requires p.mu.
-func (p *Plant) become(s state, out updraft.Output) {
-	p.is, p.out, p.at, p.late = s, out, p.Time.Now(), false
+// owe has an updraft be told a state once it is back. It requires the turn.
+func (p *Plant) owe(state []byte) {
+	own, was, err := p.read(state)
+	if err != nil || p.inside != nil {
+		return
+	}
+	p.mu.Lock()
+	p.last = memory{snapshot: own, seen: was}
+	p.mu.Unlock()
+	p.breaks(beside.ErrRestarted)
+}
+
+// become requires the turn.
+func (p *Plant) become(ctx context.Context, state []byte) error {
+	own, was, err := p.read(state)
+	if err != nil {
+		return err
+	}
+	if p.sim == nil {
+		return ErrAway
+	}
+	if err := p.sim.Restore(ctx, own); err != nil {
+		if reasonOf(err) == "" {
+			p.breaks(err) // it may have done it, and the plant is to be what it was
+		}
+		return away(err)
+	}
+	p.seen, p.stale, p.done, p.link.pending = was, false, nil, nil
+	clear(p.late)
+	if p.inside != nil {
+		p.hear(0)
+	} else if err := p.learn(ctx, p.sim, p.now.Number); err != nil {
+		p.breaks(err)
+		return away(err)
+	} else {
+		p.mu.Lock()
+		p.last = memory{snapshot: own, seen: was, run: p.link.run}
+		p.mu.Unlock()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.at, p.isLate = p.Time.Now(), false
 	p.again()
+	return nil
 }

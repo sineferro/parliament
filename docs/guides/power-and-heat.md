@@ -1,7 +1,8 @@
 # Power and heat of a site
 
 A site file that names a [plant](../reference/site-file.md#plant) of its roost has its rooms, doors, loops, feeds and
-breakers worked out while it runs. [updraft](https://github.com/sineferro/updraft) does that, and every equation is its own.
+breakers worked out while it runs. [updraft](https://github.com/sineferro/updraft) does that, in parliament's process or [beside
+it](updraft-beside.md), and every equation is its own.
 The numbers are those of the roost: of the plant, of the files of its halls, racks and doors, and of the `physics` of its
 platforms, or else the roost's defaults. Parliament tells updraft what stands where and what the machines draw and give off,
 and tells the machines what they get.

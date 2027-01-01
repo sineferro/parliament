@@ -40,9 +40,9 @@ cannot have is an error. So is a rack, a slot or a manifold that the layouts of 
 prints how many slots are taken, how many enclosures use the air of each contained aisle, and what each loop feeds. The plant that
 a site names is held to it by --roost too, and where its numbers are from is printed, with each that it left out,
 and what its rooms, loops and feeds are like at rest. With --tyto
-it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --simulators the
-file for the networks of serve and run is held to the site too. The files that vm names are not looked for, as they may be on
-another computer.
+it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --simulators
+the file that serve and run take by that name is held to the site too. The files that vm names are not looked for, as they may be
+on another computer.
 
 Exit codes:
   0   done
@@ -57,7 +57,7 @@ Flags:
   -h, --help[=true|false]             help for check
       --insecure-files[=true|false]   take files of tokens, keys and accounts that others than their owner can read
       --roost string                  the roost of the platforms: takes from it what the site file leaves out, and compares the rest (default none)
-      --simulators string             the file of the networks to run inside, as serve takes it
+      --simulators string             the file of the networks and of the simulators beside the site, as serve takes it
       --tyto string                   the tyto program that is to serve from --roost (default none)
 ```
 
@@ -343,7 +343,7 @@ Flags:
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
       --restart[=true|false]          start a node again that ends by itself, or that did not start in place of one that hung
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
-      --simulators string             a YAML file of the networks to run over the site's cables, inside or in a flightpath beside the site (default none)
+      --simulators string             a YAML file of the networks to run over the site's cables, and of where flightpath and updraft run if beside the site
       --token-file string             the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)
       --tyto string                   the tyto program (required, unless every enclosure is attached)
 ```
@@ -392,7 +392,7 @@ Flags:
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
       --restart[=true|false]          start a node again that ends by itself, or that did not start in place of one that hung
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
-      --simulators string             a YAML file of the networks to run over the site's cables, inside or in a flightpath beside the site (default none)
+      --simulators string             a YAML file of the networks to run over the site's cables, and of where flightpath and updraft run if beside the site
       --token-file string             the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)
       --tyto string                   the tyto program (required, unless every enclosure is attached)
 ```

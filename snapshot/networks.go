@@ -16,6 +16,14 @@ type Part struct {
 	State []byte `json:"state"` // the simulator's own, which nobody else reads
 }
 
+// state is nil for none.
+func (p *Part) state() []byte {
+	if p == nil {
+		return nil
+	}
+	return p.State
+}
+
 // Networks is the networks that run over the site's cables.
 type Networks interface {
 	// Ready waits until they have what the site has by now, so that Save need not.
@@ -32,7 +40,7 @@ type Networks interface {
 
 // Why there is nothing to save, or to become. Any other error is of a snapshot that does not suit.
 var (
-	ErrAway = errors.New("snapshot: what runs the networks does not answer")
+	ErrAway = errors.New("snapshot: a simulator beside the site does not answer")
 	ErrDown = errors.New("snapshot: a network is down, and cannot have the faults of the snapshot")
 )
 

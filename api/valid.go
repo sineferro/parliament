@@ -8,6 +8,7 @@ import (
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
+	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/snapshot"
 )
@@ -15,7 +16,7 @@ import (
 // whys is every word that whyNot gives.
 var whys = []string{"absent", "contested", "cut-short", "differs", "dropped", "foreign-scale", "half-restored", "late", "lost",
 	"missed", "network-down", "network-failed", "network-trouble", "network-unknown", "new-run", "node-failed", "not-kept",
-	"plant-late", "plant-stands", "refused", "restoring",
+	"plant-late", plant.Old, "plant-stands", "plant-unknown", "refused", "restoring",
 	"token-refused"}
 
 // whyNot is every reason not to trust the run, sorted: its doubts, and what holds now.

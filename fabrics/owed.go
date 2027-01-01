@@ -145,11 +145,11 @@ func (e *embedded) refail(ctx context.Context, all map[string]saved) {
 func (e *embedded) follow(ctx context.Context, i *inside) {
 	for {
 		_, changed := i.Status()
-		if i.acting.take(ctx) != nil {
+		if i.acting.Take(ctx) != nil {
 			return
 		}
 		owes := e.pay(ctx, i)
-		i.acting.give()
+		i.acting.Give()
 		var retry <-chan time.Time
 		stop := func() bool { return false }
 		if owes {
@@ -189,7 +189,7 @@ func (e *embedded) owe(ctx context.Context, i *inside, faults []reconcile.Fault)
 			"network", i.name, "fault", f.Kind, "error", err)
 		e.cameToNothing(i, f, err)
 	}
-	if err := i.acting.take(ctx); err != nil {
+	if err := i.acting.Take(ctx); err != nil {
 		e.mu.Lock()
 		has := i.told.Faults // as one that hangs may not say what it has
 		e.mu.Unlock()
@@ -200,7 +200,7 @@ func (e *embedded) owe(ctx context.Context, i *inside, faults []reconcile.Fault)
 		}
 		return d.over
 	}
-	defer i.acting.give()
+	defer i.acting.Give()
 	is, _ := i.Status()
 	for _, f := range is.Faults {
 		if slices.Contains(faults, faultOf(f)) {

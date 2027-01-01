@@ -75,5 +75,6 @@ var reasonTexts = map[string]string{
 	siteSaysThat: "The site says whether a bus is up or an enclosure has power, and the plant follows. " +
 		"`detail` names the call.",
 	snapshot.OtherNetworks:  "The snapshot has a network that does not run, or that does not take its state.",
+	snapshot.PlantUnknown:   "The updraft beside the site, which works the plant out, does not answer.",
 	snapshot.NetworkUnknown: "The flightpath beside the site, which runs the networks, does not answer.",
 }

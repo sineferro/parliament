@@ -18,6 +18,9 @@ import (
 // fit gives each network the technology, the ports and the cables that the site has for the network of its name, so that
 // nobody tells them twice. file is the site's.
 func (c *Config) fit(s *site.Site, file string) error {
+	if c.Updraft != nil && s.Plant == "" {
+		return fmt.Errorf("updraft: %w: %s names no plant", ErrConfig, file)
+	}
 	if c.beside != nil {
 		return c.fitBeside(s, file)
 	}

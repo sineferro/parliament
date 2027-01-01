@@ -189,7 +189,7 @@ func (s *server) trusted() (reconcile.State, map[string]fabrics.Status, []string
 	networks := s.Networks()
 	why := whyNot(state, networks, restoring)
 	if s.Plant != nil {
-		why = slices.Sorted(slices.Values(append(why, s.Plant.Doubts()...)))
+		why = slices.Compact(slices.Sorted(slices.Values(append(why, s.Plant.Doubts()...))))
 	}
 	return state, networks, why
 }

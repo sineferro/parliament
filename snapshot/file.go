@@ -36,9 +36,9 @@ type Snapshot struct {
 
 	// Step is the last event of the site by the instant. Each part that a simulator gave has it too, so that no part of another
 	// instant passes for one of this.
-	Step   uint64          `json:"step,omitempty"`
-	Fabric *Part           `json:"fabric,omitempty"` // of what runs the networks, nil for a site without them
-	Plant  json.RawMessage `json:"plant,omitempty"`  // what works out the power and the heat has it
+	Step   uint64 `json:"step,omitempty"`
+	Fabric *Part  `json:"fabric,omitempty"` // of what runs the networks, nil for a site without them
+	Heat   *Part  `json:"heat,omitempty"`   // of what works out the power and the heat, nil for a site without that
 
 	// Of the run that took it, and so not in the file: its instant, and the last event then, as a reconcile.Shot has them.
 	At  time.Time `json:"-"`
@@ -218,6 +218,7 @@ func decode(body []byte, of Of, s *site.Site) (*Snapshot, error) {
 	was := struct {
 		*Snapshot
 		Networks json.RawMessage `json:"networks"` // where a file from before Step has what is the State of Fabric now
+		Plant    json.RawMessage `json:"plant"`    // where one from before Heat has the State of that
 	}{Snapshot: snap}
 	if err := opened(body, &was); err != nil {
 		return nil, err
@@ -225,7 +226,12 @@ func decode(body []byte, of Of, s *site.Site) (*Snapshot, error) {
 	if was.Networks != nil && snap.Fabric == nil {
 		snap.Fabric = &Part{Step: snap.Step, State: was.Networks}
 	}
+	if was.Plant != nil && snap.Heat == nil {
+		snap.Heat = &Part{Step: snap.Step, State: was.Plant}
+	}
 	switch {
+	case snap.Heat != nil && snap.Heat.Step != snap.Step:
+		return nil, &Error{Reason: NotSnapshot, Note: "what it has of the plant is of another instant"}
 	case snap.Fabric != nil && snap.Fabric.Step != snap.Step:
 		return nil, &Error{Reason: NotSnapshot, Note: "what it has of the networks is of another instant"}
 	case snap.Of.Site != of.Site:

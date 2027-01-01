@@ -25,12 +25,13 @@ cannot have is an error. So is a rack, a slot or a manifold that the layouts of 
 prints how many slots are taken, how many enclosures use the air of each contained aisle, and what each loop feeds. The plant that
 a site names is held to it by --roost too, and where its numbers are from is printed, with each that it left out,
 and what its rooms, loops and feeds are like at rest. With --tyto
-it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --simulators the
-file for the networks of serve and run is held to the site too. The files that vm names are not looked for, as they may be on
-another computer.`,
+it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --simulators
+the file that serve and run take by that name is held to the site too. The files that vm names are not looked for, as they may be
+on another computer.`,
 		Args: cobra.ExactArgs(1)}
 	roost := roostFlag(cmd)
-	simulators := cmd.Flags().String("simulators", "", "the file of the networks to run inside, as serve takes it")
+	simulators := cmd.Flags().String("simulators", "", "the file of the networks and of the simulators beside the site, as "+
+		"serve takes it")
 	var insecure bool
 	insecureFiles(cmd, &insecure)
 	tyto := cmd.Flags().String("tyto", "", "the tyto program that is to serve from --roost (default none)")

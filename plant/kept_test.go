@@ -202,7 +202,7 @@ func TestAChangedPlantGoesOn(t *testing.T) {
 	if got := r.stands(); got != had || r.acts != nil {
 		t.Errorf("it has\n%q, want\n%q, and did %q", got, had, r.acts)
 	}
-	st, is := r.p.Status().Plant, r.p.is.Plant
+	st, is := r.p.Status().Plant, r.state()
 	hall := st.Rooms["hall"]
 	if hall.AirHandlers["unit"].Flow != 0 || hall.AirHandlers["a-unit"].Flow == 0 || !near(hall.Temperature, warm, 0.5) {
 		t.Errorf("the hall is at %v C, and was at %v, with %+v and %+v", hall.Temperature, warm, hall.AirHandlers["unit"],
@@ -348,8 +348,9 @@ func TestWhatTheSiteSaysOfAChangedPlant(t *testing.T) {
 				p.Kinds.Loops[p.Loops["trays"].Kind] = kind
 			}, "true lost true false", "true ok true true"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		both(t, c.name, func(t *testing.T, moves func(*rig)) {
 			r := newRig(t, false)
+			moves(r)
 			r.goes(3 * time.Second)
 			c.do(r)
 			r.goes(3 * time.Second)
@@ -374,8 +375,13 @@ func TestWhatTheSiteSaysOfAChangedPlant(t *testing.T) {
 // The water of a loop comes back as it was, though it is the changed plant that sees it come. An enclosure and a bus that got
 // their power back between the runs have it.
 func TestWhatComesBackInAChangedPlant(t *testing.T) {
+	both(t, "", comesBack)
+}
+
+func comesBack(t *testing.T, moves func(*rig)) {
 	s, from := withBus(t)
 	r := rigOf(t, s, from)
+	moves(r)
 	r.goes(3 * time.Second)
 	flow := r.p.Status().Plant.Loops["trays"].Far.Flow
 	r.do("door/open", "n3")
@@ -400,7 +406,7 @@ func TestWhatComesBackInAChangedPlant(t *testing.T) {
 	if r.pumps("trays") == 0 {
 		t.Error("its pumps stand, though their unit has power")
 	}
-	if !slices.ContainsFunc(r.p.is.Plant.Rooms[0].Doors, func(d updraft.DoorState) bool { return d.Open }) {
+	if r.dial == nil && !slices.ContainsFunc(r.state().Rooms[0].Doors, func(d updraft.DoorState) bool { return d.Open }) {
 		t.Error("the door is shut")
 	}
 	r.fact(loop("facility", facts.LoopOK))
@@ -450,7 +456,7 @@ func TestTheNamesOfAState(t *testing.T) {
 	program := plantfile.Capping{Kind: "program", Limit: 1e5, Most: &most, Of: []string{"n1/node-1"}}
 	from.Capping = map[string]plantfile.Capping{"p9": program, "p10": program}
 	r := rigOf(t, s, from)
-	m, start, has := r.p.Plan.model, r.p.is.Plant, r.p.has
+	m, start, has := r.p.Plan.model, *r.state(), r.p.has
 	after := func(verb updraft.Verb, of string) updraft.State {
 		t.Helper()
 		is, err := m.Act(start, updraft.Act{Do: verb, Of: of})
@@ -501,7 +507,7 @@ func TestTheNamesOfAState(t *testing.T) {
 	r = rigOf(t, s, from)
 	doors := 0
 	for i, rack := range r.p.has.Rooms[0].Racks {
-		if is, err := r.p.Plan.model.Act(r.p.is.Plant, updraft.Act{Do: updraft.DoorOpen, Of: rack.Name}); err == nil {
+		if is, err := r.p.Plan.model.Act(*r.state(), updraft.Act{Do: updraft.DoorOpen, Of: rack.Name}); err == nil {
 			if doors++; !is.Rooms[0].Doors[i].Open || rack.Is != "true" {
 				t.Errorf("rack %d is not %s", i, rack.Name)
 			}
@@ -538,7 +544,8 @@ func TestWhatAKillLeaves(t *testing.T) {
 func TestAPlantThatCannotBeRead(t *testing.T) {
 	r := newRig(t, false)
 	for _, bad := range []string{``, `7`, `{}`, `{"plant": {}, "seen": {"feeds": {}}}`} {
-		if _, err := New(Config{Plan: r.p.Plan, Keeper: r, Time: r, Log: r.log, Kept: []byte(bad)}); !errors.Is(err, ErrKept) {
+		_, err := New(t.Context(), Config{Plan: r.p.Plan, Keeper: r, Time: r, Log: r.log, Kept: []byte(bad)})
+		if !errors.Is(err, ErrKept) {
 			t.Errorf("%q gives %v", bad, err)
 		}
 	}
