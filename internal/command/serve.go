@@ -46,6 +46,8 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 	fl.Lookup("parallel").DefValue = "the number of processors" // which is another in each help otherwise
 	fl.BoolVar(&cfg.Restart, "restart", false,
 		"start a node again that ends by itself, or that did not start in place of one that hung")
+	fl.DurationVar(&cfg.LostAfter, "lost-after", serve.DefaultLostAfter,
+		"how long a node may give no answer before it is lost. One that is refused at its address is lost at once")
 	fl.StringVar(&cfg.From, "from", "", "the file of a snapshot of the site, for it to begin as that")
 	fl.StringVar(&cfg.AttachTokens, "attach-tokens", "",
 		"a file, mode 0600: the operator token of all attached nodes, or a YAML map of enclosures to tokens and logins")
@@ -79,6 +81,9 @@ func siteFlags(cmd *cobra.Command, cfg *serve.Config) func(file string) error {
 		}
 		if cfg.Fleet.Parallel < 1 {
 			return exitcode.Usagef("--parallel is at least 1")
+		}
+		if cfg.LostAfter < serve.LeastLostAfter || cfg.LostAfter > serve.MostLostAfter {
+			return exitcode.Usagef("--lost-after is from %v to %v", serve.LeastLostAfter, serve.MostLostAfter)
 		}
 		if cfg.Fleet.Site, err = readSite(file, cfg.Fleet.Roost); err != nil {
 			return err

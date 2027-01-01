@@ -335,6 +335,7 @@ Flags:
       --insecure-files[=true|false]   take files of tokens, keys and accounts that others than their owner can read
       --ipmi-port uint16              the port of IPMI in the same way (default that of --port)
       --listen string                 the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path (default "127.0.0.1:0")
+      --lost-after duration           how long a node may give no answer before it is lost. One that is refused at its address is lost at once (default 5s)
       --name string                   the site's name, which gives the nodes their identities (default the file's)
       --networks string               a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)
       --parallel int                  how many nodes may be starting at once (default the number of processors)
@@ -383,6 +384,7 @@ Flags:
       --ipmi-port uint16              the port of IPMI in the same way (default that of --port)
       --key string                    the file of the certificate's key, PEM
       --listen string                 the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path. With --cert it is IP:PORT of any address, or :PORT for all (default "127.0.0.1:0")
+      --lost-after duration           how long a node may give no answer before it is lost. One that is refused at its address is lost at once (default 5s)
       --name string                   the site's name, which gives the nodes their identities (default the file's)
       --networks string               a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)
       --parallel int                  how many nodes may be starting at once (default the number of processors)

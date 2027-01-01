@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -101,4 +102,36 @@ func closedFile(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// A silent node is lost after the time that is set, which has room for three questions and for the longest that one is held.
+func TestLostAfter(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want time.Duration // 0 where it is refused
+	}{
+		{nil, 5 * time.Second},
+		{[]string{"--lost-after", "2s"}, 2 * time.Second},
+		{[]string{"--lost-after", "5m"}, 5 * time.Minute},
+		{[]string{"--lost-after", "1999ms"}, 0},
+		{[]string{"--lost-after", "0s"}, 0},
+		{[]string{"--lost-after", "5m1s"}, 0},
+	} {
+		var cfg serve.Config
+		cmd := &cobra.Command{}
+		cmd.SetContext(t.Context())
+		complete := siteFlags(cmd, &cfg)
+		if err := cmd.ParseFlags(append([]string{"--tyto", "t", "--roost", "examples/rack/roost", "--accounts", "a"},
+			c.args...)); err != nil {
+			t.Fatal(err)
+		}
+		switch err := complete("examples/rack/rack.yaml"); {
+		case c.want != 0:
+			if err != nil || cfg.LostAfter != c.want {
+				t.Errorf("%q gives %v, %v, want %v", c.args, cfg.LostAfter, err, c.want)
+			}
+		case err == nil || exitcode.Of(err) != exitcode.Usage || !strings.Contains(err.Error(), "from 2s to 5m0s"):
+			t.Errorf("%q gives %v", c.args, err)
+		}
+	}
 }

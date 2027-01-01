@@ -215,7 +215,7 @@ func (k *Keeper) take(n *node, r reading) []order {
 	}
 	n.awaits = k.awaitsCard(n)
 	k.returned(n, r, now)
-	n.known, n.lost, n.failure, n.tries, n.answeredAt = true, false, nil, 0, answered
+	n.known, n.lost, n.failure, n.tries, n.refused, n.answeredAt = true, false, nil, 0, 0, answered
 	if n.pages++; !r.behind {
 		n.pages = 0
 	}

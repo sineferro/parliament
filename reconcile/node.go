@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"syscall"
 	"time"
 
 	"github.com/sineferro/roost/platform/statekey"
@@ -76,6 +77,8 @@ type node struct {
 	tokenDenied  bool      // the last failed for the token
 	tokenRefused bool      // it is lost for that
 	answeredAt   time.Time // by the base clock
+	refused      int       // in a row, of those, that found nothing at its address
+	refusedAt    time.Time // by the base clock, the first of them
 
 	// What it is told.
 	errands   map[string]*errand // by key
@@ -332,8 +335,14 @@ func (k *Keeper) failing(n *node) bool {
 // limit is how long a node has for one request: it is not to take up all the time that it has.
 func (k *Keeper) limit() time.Duration { return k.pace.Limit / minTries }
 
-// unanswered makes a node lost that has not answered for as long as the pace has it, or that refuses the token, which is an
-// answer and needs no such time.
+// refused says whether the system found nothing at a node's address, which it says at once: the port is closed, or the unix
+// socket is gone or nobody listens at it.
+func refused(err error) bool {
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT)
+}
+
+// unanswered makes a node lost that has not answered for as long as the pace has it. One that had joined and is refused three
+// times in a row has ended, and one that refuses the token has answered: neither needs such time.
 func (k *Keeper) unanswered(n *node, err error) {
 	now, base := k.timing.Now(), k.base.Now()
 	k.mu.Lock()
@@ -346,8 +355,18 @@ func (k *Keeper) unanswered(n *node, err error) {
 		n.answeredAt = base
 	}
 	n.tries++
+	switch {
+	case !refused(err):
+		n.refused = 0
+	case n.refused == 0:
+		n.refused, n.refusedAt = 1, base
+	default:
+		n.refused++
+	}
+	// Over two paces at the least, however often it was woken: one that is being restarted has that long to be back.
+	gone := n.known && n.refused >= minTries && base.Sub(n.refusedAt) >= (minTries-1)*k.pace.Every
 	known := n.lost && n.tokenRefused == n.tokenDenied
-	early := n.tries < minTries || !n.tokenDenied && base.Sub(n.answeredAt) < k.pace.Limit
+	early := !gone && (n.tries < minTries || !n.tokenDenied && base.Sub(n.answeredAt) < k.pace.Limit)
 	if known || early || k.nodes[n.enclosure] != n {
 		return
 	}

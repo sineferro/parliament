@@ -178,6 +178,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 				Value: n.textOf(c.Key)})
 		}
 		n.seq, n.last, n.lastRead, n.lost, n.tries, n.answeredAt, n.mark = m.Seq, time.Time{}, now, false, 0, base, ""
+		n.refused = 0
 		n.unlisted = true
 		n.failure, n.contested = nil, false
 		n.modelled, n.held = n.readingOf(k.keys[name]), nil

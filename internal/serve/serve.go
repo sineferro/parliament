@@ -56,6 +56,8 @@ type Config struct {
 
 	InsecureFiles bool // these files, the key and the accounts are taken though others than their owner can read them
 
+	LostAfter time.Duration // how long a node may give no answer before it is lost, 0 for DefaultLostAfter
+
 	Restart bool   // a node that ends by itself is started again
 	From    string // the file of a snapshot that the site is to become before it is ready, "" for none
 	Keep    bool   // the run directory keeps what the site is, and the next run with this goes on from it, but for From
@@ -69,6 +71,15 @@ type Config struct {
 	Version  string          // of the program, for whoever asks a network
 	Tyto     string          // the version of Fleet.Tyto, for the snapshots, "" where it is not known
 }
+
+// The times that Config.LostAfter may be. A node has a third of it for each of three requests, and one at rest holds a question
+// for a fifth of it: less than the least leaves too little for a large machine to answer in, and more than the most holds a
+// question longer than a node takes.
+const (
+	LeastLostAfter   = 2 * time.Second
+	DefaultLostAfter = 5 * time.Second
+	MostLostAfter    = 5 * nodeapi.MaxWait
+)
 
 // Ready is where a running site is reached.
 type Ready struct {
@@ -383,7 +394,7 @@ func newSite(f *fleet.Fleet, cfg Config, of snapshot.Of) *running {
 	s := &running{fleet: f, cfg: cfg, log: events.New(logSize(site)), turns: map[string]*sync.Mutex{},
 		tries: map[string]context.CancelFunc{}}
 	s.timing = timing.New(base, site.Start, site.Scale, func(e events.Event) { s.log.Append(e) })
-	s.keeper = reconcile.New(site, facts.New(site), s.timing, s.log, base, reconcile.Pace{})
+	s.keeper = reconcile.New(site, facts.New(site), s.timing, s.log, base, reconcile.Pace{Limit: cfg.LostAfter})
 	s.snapshots = snapshot.New(snapshot.Config{Of: of, Plan: site, Keeper: s.keeper, Timing: s.timing, Log: s.log, Clock: base,
 		End: s.end, Tyto: cfg.Tyto})
 	for name := range site.Enclosures {

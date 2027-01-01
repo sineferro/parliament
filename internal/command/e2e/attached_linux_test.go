@@ -19,8 +19,9 @@ import (
 // examplesRoost has the platforms of the sites under examples.
 const examplesRoost = "examples/rack/roost"
 
-// rackAt starts the nodes of one rack of examples/attached-racks as its pod does, all at one address. They end with the test.
-func rackAt(t *testing.T, address, accounts, shelfToken, trayToken string) {
+// rackAt starts the nodes of one rack of examples/attached-racks as its pod does, all at one address. They end with the test,
+// or as it kills them: the shelf's first, then the trays'.
+func rackAt(t *testing.T, address, accounts, shelfToken, trayToken string) (nodes []*exec.Cmd) {
 	t.Helper()
 	tyto, _ := realnode.Need(t)
 	for _, c := range []struct {
@@ -42,6 +43,7 @@ func rackAt(t *testing.T, address, accounts, shelfToken, trayToken string) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { node.Process.Kill(); node.Wait() })
+		nodes = append(nodes, node)
 		for lines, up := bufio.NewReader(stdout), 0; up < c.count; {
 			line, err := lines.ReadString('\n')
 			if err != nil {
@@ -51,6 +53,35 @@ func rackAt(t *testing.T, address, accounts, shelfToken, trayToken string) {
 				up++
 			}
 		}
+	}
+	return nodes
+}
+
+// A node that somebody else started, and that was killed, refuses at its address. It is lost by that and not by time: the time
+// that is set here is longer than the test waits.
+func TestANodeThatIsKilled(t *testing.T) {
+	t.Parallel()
+	realnode.Need(t)
+	run := runDir(t)
+	dir := filepath.Dir(run)
+	accounts := filepath.Join(dir, "accounts")
+	os.WriteFile(accounts, []byte("admin:example-password-1:Administrator\n"), 0o600)
+	const token = "a-token-for-the-racks"
+	rackAt(t, "127.0.0.4", accounts, token, token)
+	trays := rackAt(t, "127.0.0.5", accounts, token, token)[1]
+	text, err := os.ReadFile("examples/attached-racks/racks.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := filepath.Join(dir, "tokens")
+	os.WriteFile(tokens, []byte(token+"\n"), 0o600)
+	o, stop := launchWith(t, run, strings.Replace(string(text), `["racks-{0..1}.racks"]`, `["127.0.0.{4..5}"]`, 1),
+		"--attach-tokens", tokens, "--lost-after", "5m")
+	trays.Process.Kill()
+	o.until(event{Kind: "lost", Enclosure: "r2-tray-1"},
+		event{Kind: "lost", Enclosure: "r2-tray-2"})
+	if err := stop(); err != nil {
+		t.Errorf("it ended with %v", err)
 	}
 }
 

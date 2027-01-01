@@ -21,7 +21,8 @@ or pass over, a key that is newer, which they mention there as `level=INFO`.
 be on another computer: without one, `serve` ends before it is ready. [`report`](fabric-report.md) prints what the site's networks
 are worth, and [`routes`](routes-report.md) what the routes of a running fabric make of it.
 
-`serve` prints one line of JSON on stdout once every node was read, or did not answer for 5 s, of which it warns on stderr:
+`serve` prints one line of JSON on stdout once every node was read, or did not answer for the time of `--lost-after`, 5 s, of
+which it warns on stderr:
 
 ```
 parliament serve site.yaml --tyto ./tyto --roost ./roost --accounts ./accounts > ready
@@ -174,11 +175,12 @@ The file has the mode 0600, or is root's and its group may read it. Kubernetes m
 
 White space at the end of a token is dropped, as many a Secret has a newline there. tyto drops it from its own too.
 
-**A node that refuses its token**, by 401 or 403, is `token-refused` in the status and in `why`, and so is the value of its `lost`
-event. stderr names it too. It is told of after three readings, where one that does not answer is [`lost`](#when-a-run-is-valid)
-after 5 s. While there is such a node the file is read again each second, tokens and logins, and the node joins once its token is
-right. A file that is wrong by then changes nothing, and stderr says so. At other times the file is not read, so a login that
-changes alone is for the next `serve`. Only a `readToken` is looked up in it each time that it is used.
+**A node that refuses its token**, by 401 or 403, is `token-refused` in the status and in `why`, and so is the value of its
+`lost` event. stderr names it too. It is told of after three readings, where one that does not answer is
+[`lost`](#when-a-run-is-valid) after the time of [`--lost-after`](#a-node-that-does-not-answer). While there is such a node the
+file is read again each second, tokens and logins, and the node joins once its token is right. A file that is wrong by then
+changes nothing, and stderr says so. At other times the file is not read, so a login that changes alone is for the next `serve`.
+Only a `readToken` is looked up in it each time that it is used.
 
 **A node may come back with another tyto.** Parliament reads what its API has as it joins, after it was `lost`, and as its
 `new-run` is seen. So the acts of a newer one are there at once, and one without the acts that every site needs is `lost`.
@@ -996,7 +998,7 @@ one that is not up as `network-down`.
 | Word | Holds | Until |
 |---|---|---|
 | `absent` | An enclosure has no node that was read | It has one |
-| `lost` | A node stopped answering, for 5 s of real time. It may take up to 10 s more where parliament was just looking at the node's clock | It answers again |
+| `lost` | [A node stopped answering](#a-node-that-does-not-answer), or its process ended | It answers again |
 | `token-refused` | An attached node answers, and refuses [its token](#nodes-that-run-already) | It takes it |
 | `restoring` | The site is not yet the snapshot of `--from`, or of a restore that is under way. What the status shows is not of that snapshot | It is |
 | `differs` | A node is not as the facts say, and will not be told again as things are (`refused`) or has not been so for 5 s of real time (`long`) | It is as it should be |
@@ -1030,6 +1032,26 @@ measured so, and the `lead`, is given up to the next millisecond.
 A node that refuses its token is `lost` among the events, with the value `token-refused`. A node that ends is `lost` too, with the
 value `exited`, and `absent` in the status. stderr names each of them, and each that does not answer, with the reason and the
 address of one that is attached, or the log of any other. One that was started again is `back`, with the value `new-run`.
+
+### A node that does not answer
+
+**One whose process ended is found at once.** Nothing is at its address then: the port refuses, or the unix socket is gone or
+nobody listens at it. Three refusals in a row make a node `lost`, about half a second after it ended. One that is started again
+within that time is not lost, and is `back` with `new-run`. A node that has not joined yet is not judged so, as it may be
+starting.
+
+**A silent one is found by time.** No answer, a connection that is reset amid an answer, a time-out and a fault of TLS may all
+end by themselves. Such a node is `lost` once it has given no answer for the time of `--lost-after`, 5 s of real time by
+default, and for three requests in a row. It may take up to 10 s more where parliament was just looking at the node's clock.
+
+`--lost-after` is for the whole site, from `2s` to `5m`. A shorter time finds a node that hangs sooner, and costs:
+
+- A node or a machine that merely pauses for longer is lost, and the run is not valid until that is accepted.
+- Each request has a third of the time. At `2s` that is 0.67 s, which reading a large machine on a busy computer may exceed.
+- A node at rest is asked about more often: it holds a question for a fifth of the time, 1 s at `5s` and 0.4 s at `2s`.
+
+A longer time is for a computer that is often too busy to answer. A node that hangs is then told of that much later, and `serve`
+waits that long at its start for one that never answers.
 
 **A new run** is no fault where an operator asked for it by `POST enclosures/start`, nor is the first of an enclosure. Any
 other is `new-run`, both as an event of its own and in `why`: that of a node which was attached, however soon it was back, and
