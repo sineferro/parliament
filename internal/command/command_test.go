@@ -110,6 +110,8 @@ func TestRun(t *testing.T) {
 			broken + ` has the wrong kind: line 2: /kind: "Sight", expected Scenario`},
 		{"broken networks", []string{"serve", rack, "--simulators", broken, "--roost", roost, "--tyto", "t",
 			"--accounts", closed}, 2, "", broken + ` has the wrong kind: line 2: /kind: "Sight", expected Simulators`},
+		{"a part without the file of it", serves("--part", "p1"), 2, "", "--part is of the file of --simulators"},
+		{"a part that is not there", serves("--simulators", "examples/rack/simulators.yaml", "--part", "p1"), 2, "", "p1"},
 		{"networks of the site", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--simulators",
 			"examples/rack/simulators.yaml"}, 0, "12 enclosures, 28 links\n", ""},
 		{"networks of another site", []string{"check", rack, "--roost", roost, "--simulators",

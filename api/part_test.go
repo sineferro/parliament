@@ -120,7 +120,13 @@ func TestWhoDrives(t *testing.T) {
 	if status, is := r.call("POST", "/v0/operator/machine-button", button); status != http.StatusOK {
 		t.Errorf("an act of its nodes gave %d, %v", status, is)
 	}
-	_, c := asPart(t, false)
+	if mode := r.get("/v0/status")["mode"]; mode != "driven" {
+		t.Errorf("the mode of a part is %v", mode)
+	}
+	plain, c := asPart(t, false)
+	if mode := plain.get("/v0/status")["mode"]; mode != "free" {
+		t.Errorf("the mode of a site is %v", mode)
+	}
 	if err := c.Tell(r.ctx, reconcile.Word{Number: 1}); beside.Why(err) != beside.Free {
 		t.Errorf("one that is no part: %v", err)
 	}

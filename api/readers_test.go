@@ -61,7 +61,7 @@ func (r *rig) as(token, method, path, body string) (int, string) {
 // readable is the calls that a token which may only read is for. One more belongs here only once it was looked at for secrets.
 var readable = []string{"alarms", "changes", "clock", "controller-clocks", "enclosures", "graphql", "graphql-get", "openapi",
 	"operator-graphql",
-	"operator-read", "plant", "site", "status"}
+	"operator-read", "plant", "site", "status", "totals"}
 
 // lacks says whether a call finds nothing to tell of in a site like those here, which have no plant.
 func lacks(c operator.Call, status int) bool { return c.ID == "plant" && status == http.StatusConflict }

@@ -249,6 +249,9 @@ func (m *Model) Share(enclosure string) (watts float64, known bool) {
 // maxLoad is more watts than any enclosure draws, and little enough for the sum of all to be a number.
 const maxLoad = 1e9
 
+// Draws is the watts that an enclosure was last read to draw, and whether it says so.
+func (m *Model) Draws(name string) (float64, bool) { return m.load(name) }
+
 // load is what an enclosure says it draws, where that can be what something draws.
 func (m *Model) load(name string) (float64, bool) {
 	watts, err := strconv.ParseFloat(m.readings[name][m.kind(name).Load], 64)

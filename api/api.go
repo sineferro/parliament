@@ -164,7 +164,7 @@ type status struct {
 	Run  string `json:"run" doc:"Another text each time that parliament starts."`
 	Clock
 	Lead duration.Duration `json:"lead" doc:"How long ahead of an instant the nodes are told of an act."`
-	Mode string            `json:"mode" doc:"Always 'free': no parent sets the facts of a site." enum:"free"`
+	Mode string            `json:"mode" doc:"Who sets the facts: whoever asks, or of a part its site." enum:"free,driven"`
 	reconcile.State
 	Networks map[string]fabrics.Status `json:"networks" doc:"The networks that run inside, by name."`
 	Trust
@@ -183,7 +183,11 @@ func (s *server) status(ctx context.Context, _ *struct{}) (status, error) {
 		state, networks = stateForReaders(state), networksForReaders(networks)
 	}
 	trust := Trust{len(why) == 0, why}
-	return status{s.Name, s.Log.Run(), now, events.Measured(s.Keeper.Lead()), driven.Free, state, networks, trust}, nil
+	mode := driven.Free
+	if s.Part != nil {
+		mode = driven.Driven
+	}
+	return status{s.Name, s.Log.Run(), now, events.Measured(s.Keeper.Lead()), mode, state, networks, trust}, nil
 }
 
 // trusted is the state, the networks inside as they were then or later, and every reason not to trust it. A restore that ends in

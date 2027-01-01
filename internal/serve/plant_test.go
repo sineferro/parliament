@@ -23,6 +23,7 @@ import (
 	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/platforms"
+	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -77,6 +78,9 @@ func heatedHall(t *testing.T) (Config, <-chan string) {
 				"q:passes": "0.6"} {
 				n.Set(key, nodeapi.Value{Text: v})
 			}
+			if name == "t1-tray-1" { // which cools down, so more goes into its coolant than it draws
+				n.Set("q:heat", nodeapi.Value{Text: "5500"})
+			}
 		}
 		if name == "t1-tray-1" {
 			n.asked = func(path string) {
@@ -110,6 +114,12 @@ func TestASiteWithAPlant(t *testing.T) {
 	var is plant.Status
 	if code := d.call("GET", "plant", "", &is); code != http.StatusOK || is.Plant.Devices["t1-tray-1"].Watts != 5000 {
 		t.Errorf("answered %d, and the tray has %+v in the plant", code, is.Plant.Devices["t1-tray-1"])
+	}
+	var totals reconcile.Totals
+	if d.call("GET", "totals", "", &totals); totals.Places["t1"].Coolant != 19000 || totals.Places["t1"].Watts != 20000 ||
+		totals.Rows["hall/row-2"].Coolant != 37000 || totals.Site.Coolant != 46000 ||
+		totals.Places["hall"].Watts != totals.Site.Watts {
+		t.Errorf("the totals are %+v", totals)
 	}
 	if code := d.call("POST", "plant/act", `{"do": "pumps/run", "of": "trays", "to": 0}`, nil); code != http.StatusNoContent {
 		t.Fatalf("the act is answered %d", code)

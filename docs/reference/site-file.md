@@ -16,7 +16,7 @@ It is one YAML document of at most 4 MiB. A key that is not listed here is refus
 | `feeds` | Power from outside the site, by name |
 | `buses` | Power that enclosures feed, by name |
 | `loops` | Coolant that enclosures share, by name |
-| `enclosures` | The nodes, by name: at most 4096 |
+| `enclosures` | The nodes, by name: at most 4096, or 131072 in a site that is run [in parts](../guides/parts.md) |
 | `links` | A list of the cables: at most 131072 |
 | `networks` | What cables make one network, by name: [fabrics](../guides/fabric-report.md) are worked out from them |
 | `plant` | The plant of the roost that works out the power and the heat of the site |

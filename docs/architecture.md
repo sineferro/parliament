@@ -52,6 +52,9 @@ of the linter, as its table is closed: a package that has no place fails, and fi
 2. **Nodes.** `fleet` runs the nodes, and does not know what the site makes of them. What speaks to one is tyto's own client,
    `nodeapi`.
 3. **Keeping them.** `timing`, `reconcile` and `snapshot` keep the nodes as the facts are, and `events` has what happened.
+   Of a [site in parts](guides/parts.md) each part keeps its own nodes. The `reconcile` above has the facts of the whole site all
+   the same, and goes by what the parts read, so that there is one order of events and one answer. `parts` has what the two say
+   to each other: numbered words down, and up what is new, which is waited for.
 4. **Networks.** `fabrics` has networks of flightpath run over the cables and the power, and alone imports what runs them. It asks
    for all by one interface in the words of flightpath's API. Behind that are the library in this process or a flightpath beside
    it, and only the opening knows which. The site says what was pulled, moved and switched, and flightpath what a link is then.

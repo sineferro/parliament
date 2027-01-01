@@ -1014,6 +1014,7 @@ one that is not up as `network-down`.
 | `network-failed` | Such a network failed | It is accepted |
 | `network-unknown` | [Nothing is heard](flightpath-beside.md#when-it-is-lost) of the networks, or was for a while | They are known again, and it is accepted |
 | `part-unknown` | Nothing is heard of a part of the site that another program runs, or was for a while | It is known again, and it is accepted |
+| `part-clock` | The clock of the computer of a part is [more than 25 ms off](parts.md#cut-it), or was for a while, so acts there are not at their instants | It is right, and it is accepted |
 | `plant-unknown` | [Nothing is heard](updraft-beside.md#when-it-is-lost) of the plant, or was for a while | It is known again, and it is accepted |
 | `plant-old` | A [part of the updraft](updraft-beside.md#when-it-is-lost) beside the site does not answer, so what it has stands as it was last known | It is back |
 | `network-trouble` | Something went wrong by itself in such a network, and is tried again | It is over |
@@ -1022,7 +1023,7 @@ one that is not up as `network-down`.
 | `foreign-scale` | Somebody else changed the scale of a node | The end of the run |
 | `contested` | Somebody else changes a node back again and again, 10 times within 10 s of real time, as a second parliament does that has the node too. stderr names the node. From then on it is put right once a second at most | The end of the run |
 | `late` | A shared act reached a node after its instant, or the node did it more than 100 ms of real time after it | The end of the run |
-| `missed` | A node gave no answer to a shared act or a change of the scale. It is told again until it answers | The end of the run |
+| `missed` | A node gave no answer to a shared act or a change of the scale, so after a pause it may be at another time than the site. It is told again until it answers | The end of the run |
 | `refused` | A node refused an act or the site's scale, or said that it did an act and did not | The end of the run |
 
 Nothing that holds until it is accepted ends by itself, nor with the run where `--dir` keeps the site. A restore replaces that,
@@ -1273,6 +1274,22 @@ An enclosure whose alarms cannot be read is among the `unread`, with the `reason
 | `no-read-token`, `read-token-refused` | As for [any read by a token that may only read](#tokens-that-may-only-read) |
 
 Any other is the node's own word for why it refused, or `refused` if it gave none.
+
+### Totals
+
+`GET totals` adds up what the machines were last read to say: for the `site`, for each of its `places`, which are racks and
+halls, and in a hall with a layout for each of its `rows` and `pods`, named `hall/row` and `hall/pod`. A machine in a rack is in
+the totals of the hall around that too. A site [in parts](parts.md) has one for each of its `parts` as well.
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/totals
+```
+
+Each has how many `machines` are in which state, and the `watts` that they say they draw, all of which becomes heat. `coolant` is
+how much heat they say goes into their coolant now. A machine that warms up keeps some of its heat, and one that cools down gives
+off more than it draws, so `coolant` may be above `watts` for a while. At rest the rest of `watts` goes into the air. Only a site
+with a plant asks them for that.
+`unread` is how many do not say what they draw, and `old` is how many of the watts are of a part that nothing is heard of.
 
 ## Hosts that are virtual machines
 

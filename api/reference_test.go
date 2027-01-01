@@ -454,6 +454,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"POST", "/v0/clock/scale", `{"scale": 2}`, 200}, {"POST", "/v0/clock/scale", `{"scale": "2"}`, 400},
 		{"GET", "/v0/controller/clocks", ``, 200},
 		{"GET", "/v0/alarms", ``, 200},
+		{"GET", "/v0/totals", ``, 200},
 		{"GET", "/v0/enclosures", ``, 200},
 		{"POST", "/v0/enclosures/start", `{"enclosure": "a"}`, 204}, {"POST", "/v0/enclosures/start",
 			`{"enclosure": "b"}`, 409},

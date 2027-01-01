@@ -245,7 +245,7 @@ always sends and flightpath does not. These things they do differently:
 | A network that failed | Starts again after the time that its file gives as `restart`, or by `networks/start` | Stays so until it is started |
 | A network does not confirm an act | The act is done, and the network follows later | After 10 s the answer is `no-answer`, and the act may have been done |
 | The scale of time | `clock/scale` | Is 1, and there is no such call |
-| A parent that drives it | There is none: `mode` is always `free` | Sets the facts by `facts/set` and moves the time by `clock/line`, as `mode` `driven` says |
+| A parent that drives it | Of a [part of a site](../guides/parts.md) it is the site above, by calls that are for that alone, and `mode` is `driven`. Else there is none, and it is `free` | Sets the facts by `facts/set` and moves the time by `clock/line`, as `mode` `driven` says |
 | A parent's snapshot | `snapshot` and `restore` name a file | Take the snapshot in the body too, and `restore/check` says whether they would |
 
 ## updraft

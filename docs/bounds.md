@@ -15,7 +15,8 @@ its line here. Times are of the real clock, whatever the scale of the site, but 
 | What | Limit | Constant | Past it |
 |---|---|---|---|
 | A site file | 4 MiB | `site.maxBytes` | Refused, by its place in the file, as is each in this table |
-| Its enclosures, and the times that a part is repeated | 4096 | `site.MaxEnclosures` | |
+| The enclosures that one parliament runs, and the times that what a file repeats is there | 4096 | `site.MaxEnclosures` | |
+| The enclosures of a site [in parts](guides/parts.md) | 131072 | `site.MaxOfParts` | |
 | Its links, and the texts of one range | 131072 | `site.MaxLinks` | |
 | All texts that its ranges stand for, and each source again for each enclosure that takes from it | 1048576 | `site.maxNames` | |
 | The text that its repeats come to, written out | 32 MiB | `site.maxRepeated` | |
@@ -162,7 +163,7 @@ These are of [an updraft beside the site](guides/updraft-beside.md) alone, in re
 | The start of a network | 1 min | `fabrics.starting` | It is asked for again |
 | The pause after a start that was refused | 1 s | `fabrics.pausing` | It is asked for again |
 | What the networks and the plant give for a snapshot, as the site's acts wait for it | 5 s | `reconcile.saving` | The snapshot is given up, as `network-unknown` or `plant-unknown`, and the site goes on |
-| All that a snapshot or a restore waits for what runs the networks and the plant. Nodes are read and told meanwhile | 10 s, of which the line above is a part | `snapshot.waiting` | A snapshot is given up, and a restore is refused, as `network-unknown` or `plant-unknown`. Where the nodes are the snapshot's already, it is `networks-not-restored`. The site's time goes on |
+| All that a snapshot or a restore waits for what runs the networks and the plant, and for the parts of a site. Nodes are read and told meanwhile | 10 s, of which the line above is a part | `snapshot.waiting` | A snapshot is given up, and a restore is refused, as `network-unknown` or `plant-unknown`. Where the nodes are the snapshot's already, it is `networks-not-restored`. The site's time goes on |
 | What a flightpath and an updraft have to be there as a site begins `--from` a snapshot | 30 s | `beside.Arriving` | The program ends, as `network-unknown` or `plant-unknown` |
 | What the networks have to be held, so that a hold that comes late is ended | 30 s | `fabrics.holds` | The snapshot is given up long before |
 | The pause before a flightpath or an updraft that was lost is asked again | 1 s | `beside.again` | |
@@ -174,6 +175,24 @@ These are of [an updraft beside the site](guides/updraft-beside.md) alone, in re
 | The limit of a cable | 1MB/s to 100GB/s | `infiniband.minLimit` and `infiniband.maxLimit` of flightpath | Refused, by its place in the file |
 | A change of a network that is being written as a snapshot is taken | 1 s | `fabrics.holding` | The network is saved without it |
 
+## Parts of a site
+
+These are of [a site in parts](guides/parts.md) alone, in real time. A site that is not cut has none of them.
+
+| What | Limit | Constant | Past it |
+|---|---|---|---|
+| What a site says to a part at once, and what a part answers | 64 MiB | `api.maxWord`, `parts.MaxAnswer` | Refused, and the part is `unknown` |
+| A question to a part that waits until something happens | 1 s | `parts.held` | It answers with nothing new, and is asked again |
+| How long a part may not answer | `--lost-after`, or three requests in a row | `parts.losing` | It is `unknown` |
+| An act on the shared facts, a change of the scale or a start of a node, while a part hangs | Until it is `unknown`, as above, once. The machines of other parts are told in time, but for what follows in a pause | `parts.losing` | It goes on without the part. A start is refused as `part-unknown` |
+| How long a part hears nothing of its site before it takes another | 3 s | `parts.silent` | The other is refused until then, as `other-parent` |
+| How far the clock of a part's computer may be off the site's | 25 ms, half of what a word has to come to it | `parts.apart`, `parts.trip` | The run is in doubt, as `part-clock` |
+| How far the time of a part may be off the site's as it is back | 25 ms | `timing.apart` | `missed` for each of its machines |
+| What a part keeps of what it read that the site has not heard, and how much of that, and of the events, is in one answer | 20000, and 5000 | `reconcile.keptLearnt`, `reconcile.mostSaid` | It says how everything is now, without the events |
+| A change of the scale, or an act of a node, in a part | 30 s, and no longer than until it is `unknown` | `parts.longest` | It counts as no answer |
+| A snapshot in a part, from when it was asked | 5 s more than what the nodes are told ahead | `reconcile.saving` | `no-snapshot`, with `no-answer` for its enclosures |
+| How long all parts have to hold for a restore, and to become the snapshot | What is left of 10 s in all | `snapshot.waiting` | The site is not restored, or half restored |
+
 ## Work side by side
 
 | What | Limit | Constant |
@@ -184,7 +203,7 @@ These are of [an updraft beside the site](guides/updraft-beside.md) alone, in re
 | Connections to one node that stay open for the next requests | As many as tyto's client keeps | [Its bounds][tyto: bounds] |
 | Requests of a scenario | 256, and 8 for acts of one instant | `scenario.atOnce`, `scenario.atOneInstant` |
 
-These have no limit but the size of the site, which is up to 4096 nodes:
+These have no limit but the size of the site, which is up to 4096 nodes for one parliament:
 
 - A change of the scale, and an act that a driver gives to nodes, go to every node of theirs at once. The answers of such an act
   are held together, each of 16 MiB at most.

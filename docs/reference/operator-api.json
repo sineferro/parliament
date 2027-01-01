@@ -3307,9 +3307,10 @@
             "type": "string"
           },
           "mode": {
-            "description": "Always `free`: no parent sets the facts of a site.",
+            "description": "Who sets the facts: whoever asks, or of a part its site.",
             "enum": [
-              "free"
+              "free",
+              "driven"
             ],
             "type": "string"
           },
@@ -3485,6 +3486,80 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Total": {
+        "properties": {
+          "coolant": {
+            "description": "How much heat they say goes into their coolant now, in W. While they warm up it is less than what becomes heat in them, and while they cool down more, so it may be above `watts`. At rest what is left of `watts` goes into the air. 0 for a site without a plant, which does not ask them.",
+            "type": "number"
+          },
+          "machines": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many enclosures are in each state, by its word.",
+            "type": "object"
+          },
+          "old": {
+            "description": "How much of `watts` is as last heard, as a part of the site is unknown.",
+            "type": "number"
+          },
+          "unread": {
+            "description": "How many do not say what they draw, so that it is not in `watts`.",
+            "type": "integer"
+          },
+          "watts": {
+            "description": "What they say they draw, in W. All of it becomes heat.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "machines",
+          "watts",
+          "coolant"
+        ],
+        "type": "object"
+      },
+      "Totals": {
+        "properties": {
+          "parts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Total"
+            },
+            "description": "By part that another program runs.",
+            "type": "object"
+          },
+          "places": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Total"
+            },
+            "description": "By place, with all that is in it: racks and halls.",
+            "type": "object"
+          },
+          "pods": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Total"
+            },
+            "description": "By pod of a hall, as hall/pod.",
+            "type": "object"
+          },
+          "rows": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Total"
+            },
+            "description": "By row of a hall, as hall/row.",
+            "type": "object"
+          },
+          "site": {
+            "$ref": "#/components/schemas/Total",
+            "description": "Of all enclosures."
+          }
+        },
+        "required": [
+          "site",
+          "places"
+        ],
         "type": "object"
       },
       "TransferStatus": {
@@ -7647,6 +7722,39 @@
           }
         },
         "summary": "The whole site as it is",
+        "tags": [
+          "Site"
+        ],
+        "x-read-only-token": true
+      }
+    },
+    "/v0/totals": {
+      "get": {
+        "description": "Adds up what the machines were last read to say, for each place, row and pod, for each part that another program runs, and for the site. See [totals](../guides/operator.md#totals).",
+        "operationId": "totals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Totals"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The watts, the heat and the machines of each place",
         "tags": [
           "Site"
         ],

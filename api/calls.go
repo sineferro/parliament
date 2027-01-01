@@ -178,6 +178,14 @@ func (s *server) calls() []operator.Call {
 			Do: operator.Gives(func(ctx context.Context, _ *struct{}) (alarms, error) { return s.alarms(ctx), nil }),
 		},
 		{
+			Method: "GET", Path: "/v0/totals", ID: "totals", Group: groupSite,
+			Readers: true,
+			Summary: "The watts, the heat and the machines of each place",
+			Text: "Adds up what the machines were last read to say, for each place, row and pod, for each part that another " +
+				"program runs, and for the site. See [totals](../guides/operator.md#totals).",
+			Do: operator.Gives(func(context.Context, *struct{}) (reconcile.Totals, error) { return s.Keeper.Totals(), nil }),
+		},
+		{
 			Method: "GET", Path: "/v0/enclosures", ID: "enclosures", Group: groupSite, Summary: "Where the BMCs are",
 			Readers: true,
 			Text:    "Gives the inventory without its passwords, and whether the node of each enclosure has joined.",

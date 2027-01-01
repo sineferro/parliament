@@ -37,7 +37,7 @@ var layers = map[string][]string{
 		"os/exec"},
 	"timing": {libhootl + "/clock", "events", "internal/each", tyto + "/nodeapi", "site"},
 	"reconcile": {libhootl + "/clock/duration", "events", "facts", "internal/each",
-		tyto + "/nodeapi", "site", "timing", libhootl + "/clock", libhootl + "/hwid",
+		tyto + "/nodeapi", "site", "timing", libhootl + "/clock", libhootl + "/hwid", roost + "/platform/physics",
 		roost + "/platform/statekey"},
 	"parts": {"fleet", tyto + "/nodeapi", tyto + "/nodeapi/bodies", libhootl + "/api/client", libhootl + "/api/driven",
 		libhootl + "/clock", libhootl + "/clock/duration", "internal/beside", "reconcile", "timing"},

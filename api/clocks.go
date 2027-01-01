@@ -68,7 +68,9 @@ func (s *server) clocks(ctx context.Context, reader bool) clocks {
 	}
 	across := s.clocksAcross(ctx, state, reader)
 	wg.Wait()
-	return clocks{s.Timing.Now(), append(append([]shown{}, slices.Concat(all...)...), across...)}
+	shows := slices.Concat([]shown{}, slices.Concat(all...), across)
+	slices.SortStableFunc(shows, func(a, b shown) int { return strings.Compare(a.Enclosure, b.Enclosure) })
+	return clocks{s.Timing.Now(), shows}
 }
 
 // attached reads the clocks through the node, as its BMC may be out of reach from here, or not be known.

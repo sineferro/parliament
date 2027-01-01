@@ -200,6 +200,5 @@ func (s *server) clocksAcross(ctx context.Context, state reconcile.State, reader
 			all = append(all, is.Clocks...)
 		}
 	}
-	slices.SortStableFunc(all, func(a, b shown) int { return strings.Compare(a.Enclosure, b.Enclosure) })
 	return all
 }

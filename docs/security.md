@@ -56,6 +56,8 @@ unless it is given a `clientCA`, and with a certificate it may be at any address
 networks. So parliament speaks to it over `https`, a Unix socket, or loopback, and refuses any other address. The token goes to
 no other, and is in no log. [An updraft beside the site](guides/updraft-beside.md) is spoken to by the same rules. It is told no
 logins, and its token lets whoever has it change what the machines are told of their air, coolant and power.
+[A part of a site](guides/parts.md) is spoken to by the same rules too. It gives the site above the logins of its BMCs, which
+that puts into no file, and its token lets whoever has it do all that the site does there.
 
 **Files with secrets.** The run directory is refused if its group or others may enter it, and one program at a time holds it. In
 it the token, the inventory with the logins, the logs and `kept` are for their owner alone. So is a snapshot, wherever it is

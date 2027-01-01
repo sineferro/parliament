@@ -637,6 +637,10 @@ func (s *running) tell(ctx context.Context, seq uint64) {
 				s.warn("a node does not answer", e.Enclosure, "error", s.keeper.Failure(e.Enclosure))
 			case e.Kind == events.NodeFailed:
 				s.warn(wentWrong, e.Enclosure, "what", e.Key)
+			case e.Kind == events.PartUnknown:
+				s.cfg.Log.Warn("a part of the site does not answer", "part", e.Key, "why", e.Value, "error", e.Error)
+			case e.Kind == events.PartBack:
+				s.cfg.Log.Info("a part of the site answers again", "part", e.Key)
 			case e.Kind == events.Contested:
 				s.warn("a node is changed back again and again, as where another parliament has it too", e.Enclosure,
 					"key", e.Key)

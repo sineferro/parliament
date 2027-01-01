@@ -70,10 +70,29 @@ func TestASiteShowsItsParts(t *testing.T) {
 	var clocks struct {
 		Clocks []struct{ Enclosure, Reason string }
 	}
-	if d.call("GET", "controller/clocks", "", &clocks); len(clocks.Clocks) != 2 {
+	if d.call("GET", "controller/clocks", "", &clocks); len(clocks.Clocks) != 2 || clocks.Clocks[0].Enclosure != "n-1" {
 		t.Errorf("the clocks are %+v", clocks)
 	}
 	if code := d.call("POST", "enclosures/start", `{"enclosure": "n-1"}`, nil); code != http.StatusNoContent {
 		t.Errorf("a node that runs is started with %d", code)
+	}
+}
+
+// A snapshot does not say how its site was cut. One of a whole site is a site in parts again.
+func TestASnapshotOfAWholeSiteInParts(t *testing.T) {
+	t.Parallel()
+	cfg := drivenSite(t)
+	file := `{"file": "` + filepath.Join(isolate.SocketDir(t), "snapshot") + `"}`
+	d := drive(t, cfg)
+	d.act("facts/path", "{"+pathOut+"}")
+	d.act("snapshot", file)
+	d.stop()
+	cfg.Fresh = true
+	d = drive(t, inParts(t, cfg, map[string][]string{"r1": nil}))
+	defer d.stop()
+	d.act("facts/path", "{"+pathIn+"}")
+	d.act("restore", file)
+	if is := d.status(); !is.Facts.Paths["cable"].Out || len(is.Enclosures) != 2 {
+		t.Errorf("it is %+v", is)
 	}
 }

@@ -40,7 +40,6 @@ var (
 	parented = []string{
 		`accept: only flightpath has ["no-parent"] for why.*`,
 		`status: only flightpath has ["no-parent"] for why.*`,
-		`status: only flightpath has ["driven"] for mode`,
 		`status: only flightpath has ["no-carrier" "other-port"] for facts.links.*.why.*.cause`,
 		`changes: only flightpath has ["no-parent"] for changes.*.kind`,
 		`status: only one of the two has part`,
