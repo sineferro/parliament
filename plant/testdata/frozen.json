@@ -1,0 +1,42 @@
+{
+  "chillers": {
+    "plant": "058762d944252c62",
+    "state": "4af5dc08551e6825",
+    "output": "f17c42dc663c7a07",
+    "feeds": {
+      "board": 30917.096090148923,
+      "genset": 0,
+      "node-1-a": 732,
+      "node-1-b": 732,
+      "node-2-a": 732,
+      "node-2-b": 732,
+      "street": 30917.096090148923,
+      "strip-a": 1464,
+      "strip-b": 1464
+    },
+    "rooms": {
+      "hall": 22.38554708034965
+    },
+    "loops": {
+      "facility": 21.638750805052638,
+      "trays": 48.34135773651837
+    }
+  },
+  "hall": {
+    "plant": "329daa12d40a15f0",
+    "state": "bf90fbbb448349ff",
+    "output": "1e8ba7070bc80e9e",
+    "feeds": {
+      "cooling": 3300,
+      "power": 67028.93366437359
+    },
+    "rooms": {
+      "hall": 22.319631718536392
+    },
+    "loops": {
+      "doors": 18.885199593542257,
+      "own-loop": 46.75455955076972,
+      "trays": 49.84341688489285
+    }
+  }
+}
