@@ -4,11 +4,9 @@
 package timing
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -43,6 +41,7 @@ func (e *RefusedError) Unwrap() error { return e.Refusal }
 // All of these are of the base clock.
 const (
 	tries     = 5                    // the readings of a node's clock of which the best counts
+	steadied  = 3                    // the looks in a row at which a node was as it should be, before one reading will do
 	patience  = 2 * time.Second      // how long a node has to answer one request, or to do an act once it is due
 	settling  = tries * patience     // what a Join or a Check has in all
 	poll      = 5 * time.Millisecond // between the first two looks at whether a node did an act that is due
@@ -68,10 +67,14 @@ type Timing struct {
 	base   clock.Clock
 	origin time.Time
 	tell   func(events.Event)
+	parts  Parts // nil for a site that has none
 
 	mu       sync.Mutex
 	course   course
+	least    time.Time // the time does not go back before it, as Follow says
 	members  map[string]*member
+	far      float64 // what it takes to reach the slowest member that answers, unless stale
+	stale    bool
 	found    map[string]found
 	busy     int  // the calls under way that no change of scale may cross
 	changing bool // a change of scale is under way, or waits for busy to be 0
@@ -84,9 +87,12 @@ type member struct {
 	sem       chan struct{} // held by the one Join or Check that is under way
 	api       nodeapi.Node
 	seed      string
-	given     []float64 // the scales that it may be at by our doing
-	kept      *float64  // the scale that it did not take though it said so, as was told
-	trip      float64   // the longest round trip of its last readings
+	given     []float64      // the scales that it may be at by our doing
+	kept      *float64       // the scale that it did not take though it said so, as was told
+	trips     [tries]float64 // the round trips of its last readings
+	trip      float64        // the longest of them
+	next      int            // where in trips the next goes
+	steady    int            // the looks in a row, up to steadied, that found it as it should be
 	lost      bool
 	asked     []time.Time // the instants of the last acts for its schedule, by its clock
 	history
@@ -112,7 +118,7 @@ func New(base clock.Clock, start time.Time, scale float64, tell func(events.Even
 		start = origin
 	}
 	return &Timing{base: base, origin: origin, tell: tell, course: course{{site: start.Round(0).UTC(), scale: scale}},
-		members: map[string]*member{}, found: map[string]found{}, moved: make(chan struct{})}
+		members: map[string]*member{}, far: float64(minLead), found: map[string]found{}, moved: make(chan struct{})}
 }
 
 func (t *Timing) now() float64 { return float64(t.base.Now().Sub(t.origin)) }
@@ -121,7 +127,7 @@ func (t *Timing) now() float64 { return float64(t.base.Now().Sub(t.origin)) }
 func (t *Timing) Now() time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.course.site(t.now())
+	return maxTime(t.course.site(t.now()), t.least)
 }
 
 // Scale is how fast site time goes, 0 while it stands. While a pause ends it is the smallest scale there is, by which the nodes
@@ -157,15 +163,36 @@ func (t *Timing) ahead(acts int) float64 {
 	return min(reach, float64(maxLead)) + min(reach/leadTrips*float64(max(acts-1, 0))/atOnce, float64(maxSend))
 }
 
-// reach is what it takes to reach the slowest node.
+// reach is what it takes to reach the slowest node. It goes over them only once the slowest is no longer what it was.
 func (t *Timing) reach() float64 {
-	lead := float64(minLead)
-	for _, m := range t.members {
-		if !m.lost {
-			lead = max(lead, leadTrips*m.trip)
+	if t.stale {
+		t.far, t.stale = float64(minLead), false
+		for _, m := range t.members {
+			t.far = max(t.far, m.needs())
 		}
 	}
-	return lead
+	return t.far
+}
+
+// needs is what it takes to reach m, which counts for nothing while it does not answer.
+func (m *member) needs() float64 {
+	if m.lost {
+		return 0
+	}
+	return leadTrips * m.trip
+}
+
+// weighed takes in what it takes to reach m now, which was was before. It requires t.mu.
+func (t *Timing) weighed(m *member, was float64) {
+	if t.members[m.enclosure] != m {
+		return
+	}
+	switch is := m.needs(); {
+	case is >= t.far:
+		t.far = is
+	case was >= t.far && is < was:
+		t.stale = true
+	}
 }
 
 // Site is the site time of an instant of a node's clock, by what held then, and how far that may be off to either side. It
@@ -205,7 +232,7 @@ func (t *Timing) join(ctx context.Context, enclosure string, n nodeapi.Node) err
 	}
 	defer m.unlock()
 	t.mu.Lock()
-	m.api = n
+	m.api, m.steady = n, 0
 	t.mu.Unlock()
 	if err := t.settle(ctx, m); err != nil {
 		return err
@@ -213,6 +240,7 @@ func (t *Timing) join(ctx context.Context, enclosure string, n nodeapi.Node) err
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.members[enclosure] = m
+	t.weighed(m, 0)
 	return nil
 }
 
@@ -220,6 +248,9 @@ func (t *Timing) join(ctx context.Context, enclosure string, n nodeapi.Node) err
 func (t *Timing) Leave(enclosure string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if m := t.members[enclosure]; m != nil && m.needs() >= t.far {
+		t.stale = true
+	}
 	delete(t.members, enclosure)
 }
 
@@ -268,7 +299,8 @@ func (t *Timing) GiveBack(ctx context.Context, enclosure string) error {
 
 // Check reads a node's clock afresh. A node at another scale than the site's is put right, and unless it missed a change of
 // SetScale or is a new run, that is told as events.ForeignScale. While SetScale is under way it does nothing and returns at once,
-// as that reads each clock itself, and may take long.
+// as that reads each clock itself, and may take long. A node that has been as it should be for a few looks is read once, until
+// it is not, and another five times.
 func (t *Timing) Check(ctx context.Context, enclosure string) error {
 	t.mu.Lock()
 	if t.changing {
@@ -286,7 +318,15 @@ func (t *Timing) Check(ctx context.Context, enclosure string) error {
 		return err
 	}
 	defer m.unlock()
-	err := nodeapi.Tell(ctx, t.base, settling, func(ctx context.Context) error { return t.settle(ctx, m) })
+	err := nodeapi.Tell(ctx, t.base, settling, func(ctx context.Context) error {
+		if ok, err := t.glance(ctx, m); ok || err != nil {
+			return err
+		}
+		return t.settle(ctx, m)
+	})
+	if err != nil {
+		t.unsteady(m)
+	}
 	if ctx.Err() == nil {
 		t.reached(m, err)
 	}
@@ -301,48 +341,28 @@ func (t *Timing) SetScale(ctx context.Context, scale float64) error {
 	if scale != 0 && !(scale >= site.MinScale && scale <= site.MaxScale) {
 		return ErrScale
 	}
-	if err := t.await(ctx, func() (bool, float64) {
-		free := !t.changing
-		t.changing = true
-		return free, 0
-	}); err != nil {
+	if err := t.exclude(ctx); err != nil {
 		return err
 	}
-	defer func() {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		t.changing = false
-		t.signal()
-	}()
-	if err := t.await(ctx, func() (bool, float64) { return t.busy == 0, 0 }); err != nil {
-		return err
-	}
+	defer t.include()
 	old := t.Scale()
 	if scale == old {
 		return nil
 	}
 
-	t.mu.Lock()
-	all := slices.SortedFunc(maps.Values(t.members), func(a, b *member) int { return cmp.Compare(a.enclosure, b.enclosure) })
-	t.mu.Unlock()
-	errs := each.Of(all, len(all), func(m *member) error {
-		if err := t.settle(ctx, m); err != nil {
-			return err
-		}
-		// A node refuses the scale that it has where it would refuse any.
-		return t.do(ctx, m, ScaleAct(old))
-	})
+	all := t.joined()
+	var others []error // of the parts
+	var wg sync.WaitGroup
+	if t.parts != nil {
+		wg.Go(func() { others = t.parts.Check(ctx) })
+	}
+	errs := each.Of(all, len(all), func(m *member) error { return t.would(ctx, m, old) })
+	wg.Wait()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var refusals []error
-	for i, m := range all {
-		if no := new(nodeapi.Refusal); errors.As(errs[i], &no) {
-			refusals = append(refusals, &RefusedError{m.enclosure, no})
-		}
-	}
-	if len(refusals) > 0 {
-		return errors.Join(refusals...)
+	if err := errors.Join(append(refusals(all, errs), others...)...); err != nil {
+		return err
 	}
 	ctx = context.WithoutCancel(ctx)
 	turning := t.answering(all, errs, scale)
@@ -353,10 +373,53 @@ func (t *Timing) SetScale(ctx context.Context, scale float64) error {
 	}
 	t.mu.Lock()
 	at := t.now() + t.reach()
+	if t.parts != nil {
+		at = max(at, t.now()+float64(t.parts.Lead()))
+	}
 	t.mu.Unlock()
 	t.turnSite(at, scale)
 	t.answering(turning, each.Of(turning, len(turning), func(m *member) error { return t.turnNode(ctx, m, at, scale) }), scale)
 	return t.sleep(ctx, at)
+}
+
+// exclude waits until no change of scale and nothing that none may cross is under way, and holds both off until include.
+func (t *Timing) exclude(ctx context.Context) error {
+	if err := t.await(ctx, func() (bool, float64) {
+		free := !t.changing
+		t.changing = true
+		return free, 0
+	}); err != nil {
+		return err
+	}
+	if err := t.await(ctx, func() (bool, float64) { return t.busy == 0, 0 }); err != nil {
+		t.include()
+		return err
+	}
+	return nil
+}
+
+func (t *Timing) include() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.changing = false
+	t.signal()
+}
+
+// would asks a node whether it takes a change of scale: it refuses the scale that it has where it would refuse any.
+func (t *Timing) would(ctx context.Context, m *member, scale float64) error {
+	if err := t.settle(ctx, m); err != nil {
+		return err
+	}
+	return t.do(ctx, m, ScaleAct(scale))
+}
+
+func refusals(all []*member, errs []error) (no []error) {
+	for i, m := range all {
+		if refusal := new(nodeapi.Refusal); errors.As(errs[i], &refusal) {
+			no = append(no, &RefusedError{m.enclosure, refusal})
+		}
+	}
+	return no
 }
 
 // answering is those of ms that had no error. It tells of the others, which do not turn to scale.
@@ -379,9 +442,12 @@ func (t *Timing) answering(ms []*member, errs []error, scale float64) []*member 
 
 func (t *Timing) turnSite(b, scale float64) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.course = t.course.turn(b, scale)
 	t.signal() // for Until
+	t.mu.Unlock()
+	if t.parts != nil {
+		t.parts.Go(t.Line())
+	}
 }
 
 // turnNode has the node change its scale when the base clock reads b, and takes its offset after that. A node that did not do
@@ -392,6 +458,7 @@ func (t *Timing) turnNode(ctx context.Context, m *member, b, scale float64) erro
 	l := *m.last()
 	m.turn(l.node(b), b, scale) // for what is read of the node before its schedule is
 	t.mu.Unlock()
+	t.unsteady(m)
 	d := t.hand(ctx, m, l, b, []nodeapi.Act{ScaleAct(scale)})[0]
 	t.mu.Lock()
 	m.unturn()
@@ -406,17 +473,47 @@ func (t *Timing) turnNode(ctx context.Context, m *member, b, scale float64) erro
 	return t.settle(ctx, m)
 }
 
+// glance looks at a steady node by one reading. ok is false where the node is not steady, or the reading is not as it was to be,
+// which only settle can make out.
+func (t *Timing) glance(ctx context.Context, m *member) (ok bool, err error) {
+	t.mu.Lock()
+	steady := m.steady == steadied
+	t.mu.Unlock()
+	if !steady {
+		return false, nil
+	}
+	r, err := t.read(ctx, m, 1)
+	if err != nil {
+		return false, err
+	}
+	if scale := t.Scale(); r.scale != scale || !t.fits(m, r) {
+		t.unsteady(m)
+		return false, nil
+	}
+	return true, nil
+}
+
+func (t *Timing) unsteady(m *member) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	m.steady = 0
+}
+
 // settle reads the node's clock and, where its scale is not the site's, sets that and reads again.
 func (t *Timing) settle(ctx context.Context, m *member) error {
-	r, err := t.read(ctx, m)
+	r, err := t.read(ctx, m, tries)
 	if err != nil {
 		return err
 	}
 	scale := t.Scale()
 	if t.fits(m, r) && r.scale == scale {
 		t.settled(m, scale)
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		m.steady = min(m.steady+1, steadied)
 		return nil
 	}
+	t.unsteady(m)
 	st, err := nodeapi.Ask(ctx, t.base, patience, t.node(m).Status)
 	if err != nil {
 		return err
@@ -446,7 +543,7 @@ func (t *Timing) settle(ctx context.Context, m *member) error {
 		if err := t.do(ctx, m, ScaleAct(scale)); err != nil {
 			return err
 		}
-		if r, err = t.read(ctx, m); err != nil {
+		if r, err = t.read(ctx, m, tries); err != nil {
 			return err
 		}
 	}
@@ -486,18 +583,18 @@ func (t *Timing) fits(m *member, r line) bool {
 	return m.fits(r)
 }
 
-// read is the best of a few readings of the node's clock, which is the one with the shortest round trip.
-func (t *Timing) read(ctx context.Context, m *member) (line, error) {
+// read is the best of some readings of the node's clock, which is the one with the shortest round trip.
+func (t *Timing) read(ctx context.Context, m *member, readings int) (line, error) {
 	var best line
-	var trip float64
-	for i := range tries {
+	var trips [tries]float64
+	for i := range readings {
 		lo := t.now()
 		c, err := nodeapi.Ask(ctx, t.base, patience, t.node(m).Clock)
 		hi := t.now()
 		if err != nil {
 			return line{}, err
 		}
-		trip = max(trip, hi-lo)
+		trips[i] = hi - lo
 		if c.Scale > 0 {
 			// The instant that the node gives is of whole nanoseconds of its own.
 			lo, hi = lo-1/c.Scale, hi+1/c.Scale
@@ -508,7 +605,12 @@ func (t *Timing) read(ctx context.Context, m *member) (line, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	m.trip, m.lost = trip, false
+	was := m.needs()
+	defer t.weighed(m, was)
+	for _, trip := range trips[:readings] {
+		m.trips[m.next], m.next = trip, (m.next+1)%tries
+	}
+	m.trip, m.lost = slices.Max(m.trips[:]), false
 	return best, nil
 }
 
@@ -539,7 +641,9 @@ func (t *Timing) reached(m *member, err error) {
 	if errors.Is(err, nodeapi.ErrNoAnswer) {
 		t.mu.Lock()
 		defer t.mu.Unlock()
+		was := m.needs()
 		m.lost = true
+		t.weighed(m, was)
 	}
 }
 
@@ -599,6 +703,19 @@ func (t *Timing) UntilBy(ctx context.Context, at func(scale float64) time.Time) 
 			wake = min(wake, turn)
 		}
 		return false, wake
+	})
+}
+
+// OtherScale waits until the site goes at another scale than was.
+func (t *Timing) OtherScale(ctx context.Context, was float64) error {
+	return t.await(ctx, func() (bool, float64) {
+		if t.scale() != was {
+			return true, 0
+		}
+		if turn := t.course[len(t.course)-1].base; turn > t.now() {
+			return false, turn
+		}
+		return false, 0
 	})
 }
 

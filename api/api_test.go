@@ -28,6 +28,7 @@ import (
 
 	"github.com/sineferro/libhootl/api/operator"
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/libhootl/net/httpserver"
 	"github.com/sineferro/libhootl/testing/await"
 	"github.com/sineferro/tyto/nodeapi"
@@ -37,6 +38,7 @@ import (
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/fleet"
+	"github.com/sineferro/parliament/parts"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 	"github.com/sineferro/parliament/snapshot"
@@ -63,7 +65,9 @@ type rig struct {
 	cfg       Config
 	tokens    operator.Tokens
 	nodes     map[string]*fake.Node
+	old       string // the node that joins as a former one
 	records   []fleet.Record
+	started   []string // those of Start
 	base      string
 	stop      func() // ends the site, and returns when Serve did
 }
@@ -151,7 +155,11 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 	go func() { defer close(kept); k.Run(keeping) }()
 	t.Cleanup(func() { end(); <-kept })
 	for name, n := range r.nodes {
-		if err := k.Join(limited, reconcile.Newcomer{Enclosure: name, API: n, Incarnation: 1}); err != nil {
+		var api nodeapi.Node = n
+		if name == r.old {
+			api = former{n, r.siteClock}
+		}
+		if err := k.Join(limited, reconcile.Newcomer{Enclosure: name, API: api, Incarnation: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -284,7 +292,7 @@ func TestStatus(t *testing.T) {
 	for _, key := range []string{"now", "run", "seq", "lead", "facts", "enclosures"} {
 		delete(got, key)
 	}
-	want := jsonOf(t, `{"site": "demo", "scale": 1, "valid": true, "why": [], "networks": {},
+	want := jsonOf(t, `{"site": "demo", "mode": "free", "scale": 1, "valid": true, "why": [], "networks": {},
 		"standIns": {"tray": ["a-cable-moves-in-2-s", "delivers-while-it-has-ac", "deployment-id-is-its-own", "leak-is-not-told",
 			"link-returns-with-power", "load-is-not-read", "loop-is-not-told",
 			"loss-and-delay-are-not-told", "position-is-not-told",
@@ -604,6 +612,16 @@ func TestWhyANodeDoesNotStart(t *testing.T) {
 	}
 }
 
+// A start in a part of which nothing is heard says so, as an act of a node there does.
+func TestAStartInAPartThatIsLost(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, func(r *rig) { r.cfg.Start = func(context.Context, string) error { return parts.ErrLost } })
+	if status, got := r.call("POST", "/v0/enclosures/start", `{"enclosure": "b"}`); status != 502 ||
+		!reflect.DeepEqual(got, jsonOf(t, `{"reason": "part-unknown", "enclosure": "b"}`)) {
+		t.Errorf("answered %d %v", status, got)
+	}
+}
+
 func TestScale(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -814,6 +832,10 @@ func TestValid(t *testing.T) {
 		if got := whyNot(state, nil, false); !slices.Equal(got, c.want) {
 			t.Errorf("with %+v why is %v, want %v", c.is, got, c.want)
 		}
+	}
+	apart := reconcile.State{Parts: map[string]reconcile.Part{"p1": {ClockOff: duration.Of(-time.Second)}, "p2": {}}}
+	if got := whyNot(apart, nil, false); !slices.Equal(got, []string{"part-clock"}) {
+		t.Errorf("with the clock of a part off why is %v", got)
 	}
 }
 

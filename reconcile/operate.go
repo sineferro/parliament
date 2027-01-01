@@ -47,7 +47,9 @@ const (
 	NotJoined = "not-joined"
 	NoAct     = "no-act"    // the node's API does not have it
 	NoAnswer  = "no-answer" // and yet it may have been done
-	TooBig    = "too-big"   // the answer to a read is
+	// PartUnknown is of an enclosure of a part that nothing is heard of.
+	PartUnknown = "part-unknown"
+	TooBig      = "too-big" // the answer to a read is
 	// Of a read for whoever may only read: there is no token of the node's for that, or the node does not take it.
 	NoReadToken      = "no-read-token"
 	ReadTokenRefused = "read-token-refused" //nolint:gosec // a word is no token
@@ -212,19 +214,19 @@ func (k *Keeper) Operate(ctx context.Context, at time.Time, o Operator) (Waiting
 	if err := k.takes(o); err != nil {
 		return Waiting{}, nil, err
 	}
-	answers, lack := k.known(ctx, o)
-	if len(lack) > 0 {
-		return Waiting{}, nil, &LackError{lack}
+	is := k.known(ctx, o)
+	if len(is.Lack) > 0 {
+		return Waiting{}, nil, &LackError{is.Lack}
 	}
-	if by := k.heldAtPlaces(ctx, o); len(by) > 0 {
-		return Waiting{}, nil, &HeldByAnotherError{by}
+	if maps.Copy(is.By, k.heldAtPlaces(ctx, o)); len(is.By) > 0 {
+		return Waiting{}, nil, &HeldByAnotherError{is.By}
 	}
 	w, waits, err := k.admit(ctx, at, Waiting{Operator: &o}, func(w *Waiting) { w.At = k.gate.next(w.At) })
 	if err != nil || waits {
 		return w, nil, err
 	}
 	var all map[string]Outcome
-	all, w.At = k.doOperator(ctx, w.At, w, answers && at.IsZero())
+	all, w.At = k.doOperator(ctx, w.At, w, is.Answers && at.IsZero())
 	return w, all, nil
 }
 
@@ -263,6 +265,19 @@ func (k *Keeper) takes(o Operator) error {
 
 // joinedOf is the nodes of those enclosures whose node answers.
 func (k *Keeper) joinedOf(names []string) map[string]nodeapi.Node {
+	nodes := k.ownOf(names)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, name := range names {
+		if r := k.above.of(name); r != nil && r.shown().State == Joined {
+			nodes[name] = k.above.to.Node(r.in.name, name)
+		}
+	}
+	return nodes
+}
+
+// ownOf is joinedOf without those of parts.
+func (k *Keeper) ownOf(names []string) map[string]nodeapi.Node {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	nodes := map[string]nodeapi.Node{}
@@ -278,9 +293,9 @@ func (k *Keeper) joinedOf(names []string) map[string]nodeapi.Node {
 // the last at any node where it was done directly.
 func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, directly bool) (map[string]Outcome, time.Time) {
 	k.store(false)
-	o := *w.Operator
+	o, across := k.giveAcross(ctx, at, w, directly)
 	act := nodeapi.Act{Name: o.Act, Body: o.Body}
-	nodes := k.joinedOf(o.Enclosures)
+	nodes := k.ownOf(o.Enclosures)
 	under := k.begin(nodes, o)
 	var all map[string]Outcome
 	var results []timing.Result
@@ -309,6 +324,10 @@ func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, direct
 			out.At, out.Late = r.At, events.Measured(r.Late)
 			all[r.Enclosure] = out
 		}
+	}
+	others := across()
+	if directly && others.At.After(at) {
+		at = others.At
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -345,6 +364,7 @@ func (k *Keeper) doOperator(ctx context.Context, at time.Time, w Waiting, direct
 			poke(n.wake)
 		}
 	}
+	maps.Copy(all, others.Enclosures)
 	return all, at
 }
 
@@ -405,9 +425,9 @@ func (k *Keeper) Read(ctx context.Context, enclosure, id, query string, reader b
 	if siteCall(id) == callSnapshot { // it has the node's secrets
 		return nil, Outcome{}, &HeldError{map[string]string{enclosure: callSnapshot}}
 	}
-	n := k.joinedOf([]string{enclosure})[enclosure]
+	n := k.NodeOf(enclosure)
 	if n == nil {
-		return nil, Outcome{Reason: NotJoined}, nil
+		return nil, Outcome{Reason: k.notJoined(enclosure)}, nil
 	}
 	answer, err := nodeapi.Ask(ctx, k.base, k.pace.Limit, func(ctx context.Context) (json.RawMessage, error) {
 		if reader {
@@ -419,6 +439,16 @@ func (k *Keeper) Read(ctx context.Context, enclosure, id, query string, reader b
 		return answer, readersOutcome(err), nil
 	}
 	return answer, outcome(err), nil
+}
+
+// notJoined is why an enclosure is not asked.
+func (k *Keeper) notJoined(enclosure string) string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if r := k.above.of(enclosure); r != nil && r.in.State == Unknown {
+		return PartUnknown
+	}
+	return NotJoined
 }
 
 // readersOutcome is of what the node was asked by its token that may only read.
@@ -440,8 +470,8 @@ func (k *Keeper) QuestionAsReader(ctx context.Context, enclosures []string, body
 	if err := k.takes(o); err != nil {
 		return nil, time.Time{}, err
 	}
-	if _, lack := k.known(ctx, o); len(lack) > 0 {
-		return nil, time.Time{}, &LackError{lack}
+	if is := k.known(ctx, o); len(is.Lack) > 0 {
+		return nil, time.Time{}, &LackError{is.Lack}
 	}
 	nodes := k.joinedOf(enclosures)
 	all := each.In(nodes, len(nodes), func(_ string, n nodeapi.Node) Outcome {
@@ -455,7 +485,7 @@ func (k *Keeper) QuestionAsReader(ctx context.Context, enclosures []string, body
 	at := k.timing.Now()
 	for _, name := range enclosures {
 		if _, asked := all[name]; !asked {
-			all[name] = Outcome{Reason: NotJoined, At: at}
+			all[name] = Outcome{Reason: k.notJoined(name), At: at}
 		}
 	}
 	return all, at, nil

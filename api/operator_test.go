@@ -197,6 +197,7 @@ func TestNumbersOfAnOldNode(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, func(r *rig) {
 		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports, Old: true})
+		r.old = "b"
 	})
 	for _, act := range []string{"machine-identity", "machine-baseline"} {
 		status, got := r.call("POST", "/v0/operator/"+act, `{"enclosures": ["a", "b"], "body": {}}`)

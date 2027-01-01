@@ -42,8 +42,17 @@ func (k *Keeper) check(a facts.Act) error {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if err := k.model.Check(a); err != nil || a.Enclosure == nil || !a.Enclosure.Out {
+	if err := k.model.Check(a); err != nil {
 		return err
+	}
+	if l := a.Link; l != nil && l.To != nil && k.networks != nil && !k.networks.Reaches(l.Link, *l.To) {
+		return ErrPort
+	}
+	if k.above.leaves(k.model, a) {
+		return ErrOtherPart
+	}
+	if a.Enclosure == nil || !a.Enclosure.Out {
+		return nil
 	}
 	for name := range k.site.Enclosures {
 		for in := name; in != ""; in = k.site.Enclosures[in].In {
@@ -66,14 +75,19 @@ func (k *Keeper) Lead() time.Duration {
 // lead requires k.mu.
 func (k *Keeper) lead() time.Duration {
 	alone := 0
-	for _, n := range k.nodes {
+	for n := range k.refusers {
+		if len(n.alone) == 0 || k.nodes[n.enclosure] != n {
+			delete(k.refusers, n)
+			continue
+		}
 		alone = max(alone, len(n.alone))
 	}
 	saving := time.Duration(0)
 	if len(k.saves) > 0 {
 		saving = min(2*slices.Max(k.saves), maxSaving)
 	}
-	return k.timing.Lead(k.most+alone) + time.Duration(float64(saving)*k.timing.Scale())
+	lead := max(k.timing.Lead(k.most+alone), k.above.lead(k.timing.Scale()))
+	return lead + time.Duration(float64(saving)*k.timing.Scale())
 }
 
 // ripe changes the facts by the acts of the next instant that wait if its lead has come, or none for what is unsent, and gives
@@ -85,7 +99,7 @@ func (k *Keeper) ripe() (at time.Time, all sent, acts []Waiting, wait time.Durat
 	k.settleReadings()
 	now, lead, scale := k.timing.Now(), k.lead(), k.timing.Scale()
 	if k.gate.shut() || k.half != nil {
-		return at, nil, nil, 0
+		return at, sent{}, nil, 0
 	}
 	at = now.Add(lead)
 	if next, is := k.waiting.first(); is {
@@ -101,11 +115,11 @@ func (k *Keeper) ripe() (at time.Time, all sent, acts []Waiting, wait time.Durat
 		if scale > 0 {
 			wait = k.pace.Every
 		}
-		return at, nil, nil, wait
+		return at, sent{}, nil, wait
 	}
 	acts = k.waiting.take(at)
 	if len(acts) == 0 && !k.unsent {
-		return at, nil, nil, wait
+		return at, sent{}, nil, wait
 	}
 	k.begun = append(k.begun, acts...)
 	shared := onFacts(acts)
@@ -118,8 +132,12 @@ func onFacts(acts []Waiting) []Waiting {
 	return slices.DeleteFunc(slices.Clone(acts), func(w Waiting) bool { return w.Operator != nil || w.Network != nil })
 }
 
-// sent is what is on its way to nodes ahead of its instant, by enclosure.
-type sent map[string]toNode
+// sent is what is on its way ahead of its instant: to nodes, by enclosure, and to parts of the site, each with what is closed
+// once its nodes were told or nothing is heard of it.
+type sent struct {
+	nodes map[string]toNode
+	parts []<-chan struct{}
+}
 
 // toNode has the orders of each act apart.
 type toNode struct {
@@ -133,6 +151,9 @@ type toNode struct {
 func (k *Keeper) change(at time.Time, acts ...Waiting) (time.Time, sent) {
 	at = k.gate.next(at)
 	k.settleReadings()
+	if k.unsent {
+		k.sayFacts(0)
+	}
 	for _, w := range acts {
 		if moved := k.model.Moves(w.Act); moved != nil {
 			k.wait(Waiting{At: at.Add(moveTime), Act: facts.Act{Plugged: &facts.PluggedAct{Links: moved}}})
@@ -142,15 +163,24 @@ func (k *Keeper) change(at time.Time, acts ...Waiting) (time.Time, sent) {
 		}
 		changes, _ := k.model.Apply(w.Act) // Act has seen to its errors
 		k.settle(changes, instant{at: at}, w.ID)
+		k.sayFacts(w.ID)
 	}
+	out := k.due(at)
+	out.parts = k.sayAt(at)
+	return at, out
+}
+
+// due takes what is due to the nodes together. It requires k.mu.
+func (k *Keeper) due(at time.Time) sent {
 	k.unsent = false
-	out := sent{}
+	out := sent{nodes: map[string]toNode{}}
 	for name, n := range k.nodes {
 		if !n.known || n.lost || n.calm > 0 { // a calm node has nothing due
 			continue
 		}
 		var orders []order
-		for _, key := range n.errandsOf(func(e *errand) bool { return e.due == dueTogether }) {
+		due := n.errandsOf(func(e *errand) bool { return e.due == dueTogether })
+		for _, key := range due {
 			t, e := k.wants[name][key], n.errand(key)
 			e.due = dueAlone
 			switch v := n.state[key]; {
@@ -166,17 +196,19 @@ func (k *Keeper) change(at time.Time, acts ...Waiting) (time.Time, sent) {
 		if len(orders) > 0 {
 			to := toNode{n, n.begins, groups(orders, n.alone)}
 			n.acts += len(to.groups)
-			out[name] = to
+			out.nodes[name] = to
+		} else if len(due) > 0 {
+			poke(n.wake) // it may rest, and holds what it should: a read is to see that
 		}
 	}
-	return at, out
+	return out
 }
 
 // together has the nodes do what change gave for acts, which the gate counts, and makes known what they made of it.
 func (k *Keeper) together(ctx context.Context, at time.Time, all sent, by []Waiting) {
 	k.store(false)
 	acts := map[string][]nodeapi.Act{}
-	for name, to := range all {
+	for name, to := range all.nodes {
 		for _, group := range to.groups {
 			acts[name] = append(acts[name], one(group))
 		}
@@ -185,11 +217,18 @@ func (k *Keeper) together(ctx context.Context, at time.Time, all sent, by []Wait
 	if len(acts) > 0 {
 		results = k.timing.Together(ctx, at, acts)
 	}
+	for _, told := range all.parts {
+		select {
+		case <-told:
+		case <-ctx.Done():
+		}
+	}
 
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.actOver(by...)
-	for _, to := range all {
+	for name, to := range all.nodes {
+		k.below.changed(name)
 		for _, group := range to.groups {
 			for _, o := range group {
 				to.n.errand(o.key).land(to.n.reads)
@@ -199,9 +238,9 @@ func (k *Keeper) together(ctx context.Context, at time.Time, all sent, by []Wait
 		poke(to.n.wake)
 	}
 	for _, r := range results { // in the order of each node's acts
-		to := all[r.Enclosure]
+		to := all.nodes[r.Enclosure]
 		group := to.groups[0]
-		all[r.Enclosure] = toNode{to.n, to.begins, to.groups[1:]}
+		all.nodes[r.Enclosure] = toNode{to.n, to.begins, to.groups[1:]}
 		if k.nodes[r.Enclosure] != to.n {
 			continue
 		}

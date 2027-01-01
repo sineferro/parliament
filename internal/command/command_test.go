@@ -5,6 +5,7 @@ package command
 import (
 	"bytes"
 	"cmp"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,7 +34,7 @@ func TestRun(t *testing.T) {
 	os.WriteFile(open, []byte("a-token-that-all-can-read\n"), 0o644)
 	os.WriteFile(closed, nil, 0o600)
 	exposed := filepath.Join(dir, "exposed.yaml")
-	os.WriteFile(exposed, []byte("apiVersion: parliament/v0\nkind: Networks\nnetworks: {ib: {infiniband: {"+
+	os.WriteFile(exposed, []byte("apiVersion: parliament/v0\nkind: Simulators\nnetworks: {ib: {infiniband: {"+
 		"ibsim: ibsim, opensm: opensm, umad2sim: libumad2sim.so, "+
 		"ufm: {listen: \"127.0.0.1:0\", tokenFile: "+open+"}}}}\n"), 0o600)
 	other := filepath.Join(dir, "tyto")
@@ -48,7 +49,7 @@ func TestRun(t *testing.T) {
 	os.Mkdir(damaged, 0o700)
 	os.WriteFile(filepath.Join(damaged, "kept"), nil, 0o600)
 	unprogrammed := filepath.Join(dir, "unprogrammed.yaml")
-	os.WriteFile(unprogrammed, []byte("apiVersion: parliament/v0\nkind: Networks\nnetworks: {ib: {infiniband: {"+
+	os.WriteFile(unprogrammed, []byte("apiVersion: parliament/v0\nkind: Simulators\nnetworks: {ib: {infiniband: {"+
 		"ibsim: /nowhere/ibsim, opensm: /nowhere/opensm, umad2sim: /nowhere/libumad2sim.so}}}\n"), 0o600)
 	later := filepath.Join(dir, "later")
 	os.CopyFS(later, os.DirFS("examples/rack/roost"))
@@ -107,21 +108,23 @@ func TestRun(t *testing.T) {
 			broken + ` has the wrong kind: line 2: /kind: "Sight", expected Site`},
 		{"a broken scenario", []string{"run", rack, broken, "--roost", roost, "--tyto", "t", "--accounts", closed}, 2, "",
 			broken + ` has the wrong kind: line 2: /kind: "Sight", expected Scenario`},
-		{"broken networks", []string{"serve", rack, "--networks", broken, "--roost", roost, "--tyto", "t",
-			"--accounts", closed}, 2, "", broken + ` has the wrong kind: line 2: /kind: "Sight", expected Networks`},
-		{"networks of the site", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--networks",
-			"examples/rack/networks.yaml"}, 0, "12 enclosures, 28 links\n", ""},
-		{"networks of another site", []string{"check", rack, "--roost", roost, "--networks",
-			"examples/rack/networks.yaml"}, 2, "",
+		{"broken networks", []string{"serve", rack, "--simulators", broken, "--roost", roost, "--tyto", "t",
+			"--accounts", closed}, 2, "", broken + ` has the wrong kind: line 2: /kind: "Sight", expected Simulators`},
+		{"a part without the file of it", serves("--part", "p1"), 2, "", "--part is of the file of --simulators"},
+		{"a part that is not there", serves("--simulators", "examples/rack/simulators.yaml", "--part", "p1"), 2, "", "p1"},
+		{"networks of the site", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--simulators",
+			"examples/rack/simulators.yaml"}, 0, "12 enclosures, 28 links\n", ""},
+		{"networks of another site", []string{"check", rack, "--roost", roost, "--simulators",
+			"examples/rack/simulators.yaml"}, 2, "",
 			"networks.nvl: " + rack + " has no such network"},
-		{"networks with an open token", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--networks", exposed},
+		{"networks with an open token", []string{"check", "examples/rack/rack.yaml", "--roost", roost, "--simulators", exposed},
 			exitcode.Refused, "", "chmod 600, or give --insecure-files"},
 		{"networks with an open token that is taken", []string{"check", "examples/rack/rack.yaml", "--roost", roost,
-			"--networks", exposed, "--insecure-files"}, 0, "12 enclosures, 28 links\n", ""},
+			"--simulators", exposed, "--insecure-files"}, 0, "12 enclosures, 28 links\n", ""},
 		{"open accounts", append(serves(), "--accounts", open), exitcode.Refused, "", "--insecure-files"},
 		{"open accounts that are taken", append(serves(), "--accounts", open, "--insecure-files"), serve.NotUp, "",
 			"did not start"},
-		{"networks without their programs", serves("--networks", unprogrammed), 2, "",
+		{"networks without their programs", serves("--simulators", unprogrammed), 2, "",
 			unprogrammed + ": networks.ib.infiniband.ibsim: /nowhere/ibsim is not there"},
 		{"a broken lab", []string{"lab", "compose", broken, "--out", dir}, 2, "",
 			broken + ` has the wrong kind: line 2: /kind: "Sight", expected Lab`},
@@ -174,18 +177,19 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// A hall is held to its plant file too, and what that leaves out is told.
+// A hall is held to its plant too, and what that leaves out is told.
 func TestCheckOfAHall(t *testing.T) {
 	const want = "24 enclosures, 0 links\nhall: 9 of 9 racks, 24 of their 29 slots taken\n" +
 		"hall: aisle hot-1 is hot: 0 breathe from it, 17 blow into it\n" +
 		"doors: from outside to 0 enclosures and 3 doors\nfacility: from outside to 2 enclosures and 0 doors\n" +
 		"own-loop: from cdu-own to 2 enclosures and 0 doors\ntrays: from cdu-1 to 8 enclosures and 0 doors\n" +
-		"plant: 0 enclosures say what they draw and give off, and updraft works out 24\nplant: where its numbers are from: "
+		"plant: 0 enclosures say what they draw and give off, and updraft works out 24\n" +
+		"plant: its file says what stands where, and what the site says counts\nplant: where its numbers are from: "
 	var stdout, stderr bytes.Buffer
 	args := []string{"check", "examples/hall/hall.yaml", "--roost", "examples/hall/roost"}
 	if code := Run(t.Context(), args, &stdout, &stderr); code != 0 || !strings.HasPrefix(stdout.String(), want) ||
 		!strings.Contains(stdout.String(), "numbers were left out") ||
-		!strings.Contains(stdout.String(), "\n  /kinds/racks//leak: ") ||
+		!strings.Contains(stdout.String(), "\n  /halls/hall/physics/") ||
 		!regexp.MustCompile(`\n  aisle hall/hot-1: [\d.]+ C\n(?s:.*)\n  loop trays: .*\n(?s:.*)`+
 			`\n  feed power: \d+ W, \d+ % of its breaker\n`).
 			MatchString(stdout.String()) {
@@ -210,73 +214,130 @@ func TestCheckOfPDUsAndChillers(t *testing.T) {
 	}
 }
 
-// What a plant file says in vain, and a breaker that does not hold what hangs on it, are told.
-func TestCheckOfAPlantWithSlips(t *testing.T) {
-	read := func(path string) string {
-		text, err := os.ReadFile(path)
-		if err != nil {
+// A plant that is too large for an updraft beside the site is refused before anything starts. In the process it is not.
+func TestAPlantTooLargeForAnUpdraft(t *testing.T) {
+	const halls, rows, racks = 3, 3, 1000 // with two servers in each
+	dir := exampleCopy(t, "", "", "")
+	var hall, of strings.Builder
+	fmt.Fprintf(&hall, "apiVersion: roost/v1\nkind: Hall\nfrom: invented\nsize: [900000, 3000, %d]\nrows:\n", rows*3000+3000)
+	for r := range rows {
+		fmt.Fprintf(&hall, "  row-%d: {at: [1200, %d], faces: south, racks: {\"{1..%d}\": node-rack}}\n", r+1, 1200+3000*r, racks)
+	}
+	hall.WriteString("physics: {from: invented, volume: 900, structure: {stores: 4000000, passes: 1500}}\n")
+	of.WriteString("apiVersion: parliament/v0\nkind: Site\nplant: hall\nplaces:\n")
+	fmt.Fprintf(&of, "  \"h{1..%d}\": {kind: hall, layout: hall}\n", halls)
+	repeat, parts := "repeat:\n", "parts:\n"
+	for n := range halls * rows {
+		h, r := n/rows+1, n%rows+1
+		fmt.Fprintf(&of, "  \"r%d-{1..%d}\": {kind: rack, in: h%d, at: \"row-%d/{1..%[2]d}\"}\n", n, racks, h, r)
+		repeat += fmt.Sprintf("  - for: {rack: [\"r%d-{1..%d}\"]}\n    enclosures:\n      \"{rack}-{1..2}\": "+
+			"{kind: node, at: \"{rack}/node-{1..2}\", feeds: {from: [power]}}\n", n, racks)
+		parts += fmt.Sprintf("  p%d: {address: \"unix:/p%[1]d\", tokenFile: token, of: [h%d/row-%d]}\n", n, h, r)
+	}
+	of.WriteString("kinds:\n  node: {platform: node, powered: {host.power: \"on\"}, load: \"q:chassis.power\"}\n" +
+		"feeds:\n  power: {at: h1}\n" + repeat)
+	const simulators = "apiVersion: parliament/v0\nkind: Simulators\n"
+	for name, text := range map[string]string{
+		"roost/halls/hall.yaml": hall.String(),
+		"roost/plants/hall.yaml": "apiVersion: roost/v1\nkind: Plant\nkinds:\n  airHandlers:\n" +
+			"    unit: {from: invented, flow: 120, fan: 1200, coil: {watts: 30000, difference: 25, flow: 120, water: 80}}\n" +
+			"feeds: {power: {}}\nhalls:\n  \"h{1..3}\":\n    layout: hall\n" +
+			"    airHandlers: {unit: {kind: unit, set: 22, feed: power, water: {temperature: 8, flow: 80}}}\n",
+		"site.yaml":   of.String(),
+		"token":       "a-token-of-sixteen\n",
+		"in.yaml":     simulators + parts,
+		"beside.yaml": simulators + "updraft: {address: \"unix:/u\", tokenFile: token}\n" + parts,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return string(text)
 	}
-	dir := t.TempDir()
-	hall := strings.Replace(read("examples/hall/hall.yaml"), "file: plant.yaml", "file: "+dir+"/plant.yaml", 1)
-	plain := read("examples/hall/plant.yaml")
-	for name, c := range map[string]struct{ from, to, says string }{
-		"none":      {"", "", " % of its breaker\n"},
-		"a breaker": {"rating: 90000", "rating: 9000", " % of its breaker, and it will open\n"},
-		"a kind of devices": {"\n    node:\n", "\n    spare: {parts: {all: {busy: 1}}}\n    node:\n",
-			"no enclosure is of the kind spare\n"},
-		"a feed of the site that is not there": {"  power: {breaker: main, rating: 90000, from: invented}\n", "",
-			"plant: warning: the plant file has no feed power, so it has power whatever happens in the plant\n"},
-		"a fan in no stream": {`"fan{1..4}": {still: 1, turning: 15}`, `"fan{1..5}": {still: 1, turning: 15}`,
-			"plant: warning: /kinds/devices/node/fans/fan5 stands in no stream of air"},
-		"a loop to what has no circuit": {`serves: [n3/door, "d{1..2}/door"]`, `serves: [n3/door, "d{1..2}/door", "leaf-{1..2}"]`,
-			"plant: warning: doors takes no heat from the kind leaf, which has no circuit of coolant in the plant " +
-				"(enclosures: 2)\n"},
-		"no answer for the room": {"{idle: 300, busy: 1400,", "{idle: 300, busy: 90000,",
+	for file, want := range map[string]exitcode.Code{"in.yaml": 0, "beside.yaml": exitcode.Usage} {
+		var stdout, stderr bytes.Buffer
+		code := Run(t.Context(), []string{"check", filepath.Join(dir, "site.yaml"), "--roost", filepath.Join(dir, "roost"),
+			"--simulators", filepath.Join(dir, file)}, &stdout, &stderr)
+		if code != want || code != 0 && !strings.Contains(stderr.String(), "18000 devices") {
+			t.Errorf("%s: it ended with %d: %.300s", file, code, stderr.String())
+		}
+	}
+}
+
+// exampleCopy is a copy of the hall's example, its site and its roost, and of that with the text from in file replaced by to.
+func exampleCopy(t *testing.T, file, from, to string) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("examples/hall")); err != nil {
+		t.Fatal(err)
+	}
+	if file == "" {
+		return dir
+	}
+	name := filepath.Join(dir, file)
+	text, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(text, []byte(from)) {
+		t.Fatalf("%s has no %q", file, from)
+	}
+	if err := os.WriteFile(name, bytes.Replace(text, []byte(from), []byte(to), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// What a plant says in vain, and a breaker that does not hold what hangs on it, are told.
+func TestCheckOfAPlantWithSlips(t *testing.T) {
+	const plantFile, node = "roost/plants/hall.yaml", "roost/platforms/node/hardware.yaml"
+	for name, c := range map[string]struct{ file, from, to, says string }{
+		"none":      {"", "", "", " % of its breaker\n"},
+		"stands":    {"", "", "", "plant: its file says what stands where, and what the site says counts\n"},
+		"a breaker": {plantFile, "rating: 90000", "rating: 9000", " % of its breaker, and it will open\n"},
+		"a feed of the site that is not there": {plantFile, "  power: {breaker: main, rating: 90000, from: invented}\n", "",
+			"plant: warning: the plant has no feed power, so it has power whatever happens in the plant\n"},
+		"a loop to what has no circuit": {"hall.yaml", `serves: [n3/door, "d{1..2}/door"]`,
+			`serves: [n3/door, "d{1..2}/door", "leaf-{1..2}"]`,
+			"plant: warning: doors takes no heat from the platform leaf, which has no circuit of coolant (units: 2)\n"},
+		"no answer for the room": {node, "{idle: 300, busy: 1400,", "{idle: 300, busy: 90000,",
 			"  room hall is out of the range of the equations"},
 	} {
-		file, of := strings.Replace(plain, c.from, c.to, 1), strings.Replace(hall, c.from, c.to, 1)
-		if name != "none" && file == plain && of == hall {
-			t.Fatalf("%s: neither file has %q", name, c.from)
+		dir := exampleCopy(t, c.file, c.from, c.to)
+		if c.file == plantFile && name == "a feed of the site that is not there" {
+			trimStands(t, filepath.Join(dir, plantFile))
 		}
-		os.WriteFile(dir+"/plant.yaml", []byte(file), 0o600)
-		os.WriteFile(dir+"/hall.yaml", []byte(of), 0o600)
 		var stdout, stderr bytes.Buffer
-		code := Run(t.Context(), []string{"check", dir + "/hall.yaml", "--roost", "examples/hall/roost"}, &stdout, &stderr)
+		code := Run(t.Context(), []string{"check", dir + "/hall.yaml", "--roost", dir + "/roost"}, &stdout, &stderr)
 		if code != 0 || !strings.Contains(stdout.String(), c.says) {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", name, code, &stdout, &stderr)
 		}
 	}
 }
 
+// trimStands takes from a plant what it says stands, which may name what the test takes away.
+func trimStands(t *testing.T, name string) {
+	t.Helper()
+	text, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _, _ := bytes.Cut(text, []byte("\nstands:"))
+	if err := os.WriteFile(name, append(before, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // What is wrong is told at the file that somebody has to change, and at the place in it.
 func TestAPlantRefusedNamesTheFile(t *testing.T) {
-	dir := t.TempDir()
+	const plantFile = "roost/plants/hall.yaml"
 	for name, c := range map[string]struct{ file, from, to, says string }{
-		"a feed of a loop":     {"plant.yaml", "feeds: [cooling]", "feeds: [coolin]", "/loops/doors/feeds"},
-		"a breaker":            {"plant.yaml", "points: [[1.11, 1100],", "points: [[1.11, -1],", "/kinds/breakers/main"},
-		"the kind of a rack":   {"hall.yaml", "node-rack: strips", "node-rack: strip", "/racks/"},
-		"the kind of an aisle": {"hall.yaml", "{hot-1: grilles}", "{hot-1: grille}", "/rooms/hall/aisles/hot-1"},
-		"a rack that is not there": {"hall.yaml", "node-rack: strips", "nod-rack: strips",
-			"plant.racks.nod-rack"},
+		"a feed of a loop": {plantFile, "feeds: [cooling]", "feeds: [coolin]", "/loops/doors/feeds"},
+		"a breaker":        {plantFile, "points: [[1.11, 1100],", "points: [[1.11, -1],", "/kinds/breakers/main"},
+		"a door on no loop": {"hall.yaml", `serves: [n3/door, "d{1..2}/door"]`, `serves: [n3/door]`,
+			"no loop serves its cooled door"},
 	} {
-		for _, file := range []string{"hall.yaml", "plant.yaml"} {
-			text, err := os.ReadFile("examples/hall/" + file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if file == c.file {
-				if !bytes.Contains(text, []byte(c.from)) {
-					t.Fatalf("%s: %s has no %q", name, file, c.from)
-				}
-				text = bytes.Replace(text, []byte(c.from), []byte(c.to), 1)
-			}
-			os.WriteFile(dir+"/"+file, text, 0o600)
-		}
+		dir := exampleCopy(t, c.file, c.from, c.to)
 		var stdout, stderr bytes.Buffer
-		code := Run(t.Context(), []string{"check", dir + "/hall.yaml", "--roost", "examples/hall/roost"}, &stdout, &stderr)
+		code := Run(t.Context(), []string{"check", dir + "/hall.yaml", "--roost", dir + "/roost"}, &stdout, &stderr)
 		if want := dir + "/" + c.file + ": "; code != 2 || !strings.Contains(stderr.String(), want) ||
 			!strings.Contains(stderr.String(), c.says) {
 			t.Errorf("%s: exit %d, stderr %q, want %q and %q", name, code, &stderr, want, c.says)

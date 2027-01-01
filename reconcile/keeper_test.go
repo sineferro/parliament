@@ -33,6 +33,7 @@ const (
 	every  = 100 * time.Millisecond
 	limit  = 5 * time.Second
 	within = 3 * time.Millisecond
+	held   = time.Second // how long a question is held at a node at rest
 )
 
 // demo is two trays on a bus that a shelf feeds, with one cable between them.
@@ -220,6 +221,9 @@ type rig struct {
 	record
 	k    *Keeper
 	a, b *fake.Node
+	wrap func(*fake.Node) nodeapi.Node // what "a" joins as, where not as it is
+
+	below bool // it is a part of a site
 }
 
 // record is what a site told of.
@@ -242,15 +246,23 @@ func run(t *testing.T, change func(r *rig, s *site.Site, a, b *fake.Config), tes
 		}
 		r.a, r.b = fake.New(clk, a), fake.New(clk, b)
 		r.k = New(s, facts.New(s), r.timing, r.log, r.base, Pace{})
+		if r.below {
+			r.k.Below(nil)
+		}
 		ctx, cancel := context.WithCancel(t.Context())
 		over := make(chan struct{})
 		go func() { defer close(over); r.k.Run(ctx) }()
 		r.join("shelf", fake.New(clk, fake.Config{Feed: "ac", Inputs: []string{"out.load"}, Links: map[string]int{"p0": 2}}), 1)
-		r.join("a", r.a, 1)
+		var first nodeapi.Node = r.a
+		if r.wrap != nil {
+			first = r.wrap(r.a)
+		}
+		r.join("a", first, 1)
 		r.join("b", r.b, 1)
 		r.passes(3)
 		r.events()
 		test(r)
+		r.passes(restedPasses) // and whatever the test did, nothing is left out
 		cancel()
 		<-over
 	})
@@ -264,11 +276,18 @@ func (r *rig) join(enclosure string, n nodeapi.Node, incarnation int) {
 }
 
 // passes lets every node be read n times, and all that follows happen.
+// A node that is slow to be told, or that did not answer, is told by a later read. By restedPasses every other has been.
+const restedPasses = 3
+
 func (r *rig) passes(n int) {
+	r.Helper()
 	synctest.Wait()
 	for range n {
 		r.clk.Advance(every)
 		synctest.Wait()
+	}
+	if left := r.k.leftOut(); n >= restedPasses && left != nil {
+		r.Errorf("after %d passes nothing would tell %q", n, left)
 	}
 }
 
@@ -327,9 +346,9 @@ func TestANodeThatSomebodyElseHasToo(t *testing.T) {
 		}
 		for range contestedRepairs {
 			other()
-			r.passes(1)
-			r.clk.Advance(contestedWithin)
-			synctest.Wait() // or the read that this brings may find the next change, just within the time
+			r.passes(2) // or the node may be told only once the time is past
+			// Only the time moves: a clock that is driven this far runs out the limits of what is asked meanwhile.
+			r.base.ahead.Add(int64(contestedWithin + every))
 		}
 		if n, others := repairs(0); n != contestedRepairs || others != nil {
 			r.Errorf("now and then it was put right %d times, with %q", n, others)
@@ -417,7 +436,7 @@ func TestJoin(t *testing.T) {
 		s := r.k.State().Enclosures["a"]
 		status, _ := r.a.Status(r.Context())
 		r.want("acts for nodes that are as they should be", len(r.timing.asked), 0)
-		r.want("a's state", s, Enclosure{State: Joined, Incarnation: 1, Seed: status.Seed, LastRead: epoch.Add(3 * every),
+		r.want("a's state", s, Enclosure{State: Joined, Incarnation: 1, Seed: status.Seed, LastRead: epoch.Add(every),
 			Powered: true})
 		r.join("a", r.a, 2)
 		r.want("events of a node that is as it should be", r.events(), []string(nil))
@@ -543,12 +562,16 @@ func TestRepairs(t *testing.T) {
 		{"a new life with the state kept", bus(true), func(r *rig) { r.a.NewLife() }, dark,
 			[]string{"back a =new-life", "node-failed a new-life="}},
 		{"a new life and a lost act", leak(facts.LeakSmall), func(r *rig) {
+			r.k.Hold() // or the change may be read before the life ends
 			r.do(r.a, "machine-condition", map[string]any{"component": "leak0", "health": "ok"})
 			r.a.NewLife()
+			r.k.Release(nil)
 		}, "main on 2 warning", []string{"back a =new-life", "node-failed a new-life="}},
 		{"changes that were lost", cable(true), func(r *rig) {
+			r.k.Hold() // or the change may be read before it is lost
 			r.do(r.a, "machine-link", map[string]any{"component": "nv0", "width": 2})
 			r.a.DropChanges()
+			r.k.Release(nil)
 		}, "main on 0 ok", []string{"gap a", "reasserted a nv0.link-width=0"}},
 		{"a value that cannot be read", cable(true), func(r *rig) {
 			r.a.Set("nv0.link-width", nodeapi.Value{Validity: "unavailable"})
@@ -699,11 +722,11 @@ func TestACIsDatedByTheLaterShelf(t *testing.T) {
 		r.join("shelf-2", last, 1)
 		r.passes(2)
 		seq := r.seen
+		first.Delay(every/2, 0) // what it says of now comes after what the other says of later
 		first.Set("out", nodeapi.Value{Text: "on"})
 		r.clk.Advance(every / 4)
 		at := r.clk.Now()
 		last.Set("out", nodeapi.Value{Text: "on"})
-		first.Delay(every/2, 0)
 		r.passes(4)
 		evs := r.log.After(seq, 1000).Events
 		on := slices.IndexFunc(evs, func(e events.Event) bool { return e.Key == facts.KeyAC && e.Value == "on" })
@@ -797,6 +820,16 @@ func (o *odd) Changes(ctx context.Context, after uint64) (nodeapi.Changes, error
 	return o.Node.Changes(ctx, after)
 }
 
+func (o *odd) ChangesWait(ctx context.Context, after uint64, mark string, wait time.Duration) (nodeapi.Changes, error) {
+	if wait == 0 {
+		return o.Changes(ctx, after)
+	}
+	if o.changes != nil {
+		return o.changes(after), nil
+	}
+	return o.Node.ChangesWait(ctx, after, mark, wait)
+}
+
 func (o *odd) set(do func(a nodeapi.Act) (error, bool)) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -879,14 +912,14 @@ func TestJoinWithoutItsActs(t *testing.T) {
 func TestLost(t *testing.T) {
 	run(t, nil, func(r *rig) {
 		r.a.Silence()
-		r.passes(int(limit/every) - 1)
+		r.passes(int((limit-held)/every) - 1) // it may have said nothing for as long as a question is held already
 		r.a.Answer()
 		r.passes(1)
 		r.want("silent for less than the limit", r.events(), []string(nil))
 
 		r.a.Silence()
 		r.base.ahead.Add(int64(limit))
-		r.passes(2)
+		r.passes(1)
 		r.want("silent for long and asked twice", r.events(), []string(nil))
 		r.a.Answer()
 		r.passes(1)
@@ -1089,11 +1122,9 @@ func TestActsOnWhatIsNotKnown(t *testing.T) {
 
 func TestWhatFollowsDoesNotWaitForARead(t *testing.T) {
 	run(t, nil, func(r *rig) {
-		r.b.Delay(0, every/4) // for its changes, and then for its status
+		r.b.Delay(0, every/4) // for the question that it holds, and then for the read
 		r.b.Set(fake.HostPower, nodeapi.Value{Text: "off"})
-		r.passes(1)
-		r.clk.Advance(every / 4)
-		synctest.Wait()
+		synctest.Wait() // the held question is answered at once, and the read that follows is under way
 		r.holds("a", r.a, well)
 		r.clk.Advance(every / 4)
 		synctest.Wait()
@@ -1174,11 +1205,14 @@ func TestResultsAreTold(t *testing.T) {
 		at := r.clk.Now()
 		seq := r.seen
 		r.act(leak(facts.LeakSmall))
-		evs := r.log.After(seq+1, 1).Events
-		if len(evs) != 1 {
+		evs := r.log.After(seq, 100).Events
+		// The node is read as it changes, so what the act changed may be told before what became of it.
+		i := slices.IndexFunc(evs, func(e events.Event) bool { return e.Kind == events.Late })
+		if i < 0 {
 			r.Fatal("nothing told of a late act")
 		}
-		r.want("late", evs[0], events.Event{Seq: seq + 2, At: at.Add(7 * time.Millisecond), Kind: events.Late, Enclosure: "a",
+		evs[i].Seq = 0
+		r.want("late", evs[i], events.Event{At: at.Add(7 * time.Millisecond), Kind: events.Late, Enclosure: "a",
 			Key: "leak0.health", Value: "7ms"})
 		r.timing.late = 0
 		r.events()
@@ -1225,10 +1259,12 @@ func TestReadOnWhileThereIsMore(t *testing.T) {
 func TestReadOnOverAnInstantThatFillsAPage(t *testing.T) {
 	run(t, nil, func(r *rig) {
 		r.clk.Advance(1)
+		r.k.Hold() // so that it is not read between the changes
 		r.a.Set("nv0.link-width", nodeapi.Value{Text: "1"})
 		for i := range nodeapi.MaxChanges - 1 {
 			r.a.Set("noise", nodeapi.Value{Text: fmt.Sprint(i)})
 		}
+		r.k.Release(nil)
 		r.passes(3)
 		r.holds("a", r.a, well)
 		r.want("told", r.told(), []string{"gap a", "reasserted a nv0.link-width=2"})

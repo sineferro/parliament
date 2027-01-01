@@ -34,7 +34,7 @@ func runEdged(t *testing.T, test func(r edged)) {
 		k := s.Kinds["tray"]
 		k.Physics = &physics.Device{Air: physics.Air{Inlet: "in", Flow: "in.flow"},
 			Tells: map[string]string{physics.Exhaust: "out"}}
-		s.Kinds["tray"], s.Plant = k, &site.Plant{File: "x"}
+		s.Kinds["tray"], s.Plant = k, "x"
 	}, func(rg *rig) {
 		cfg := tray()
 		cfg.Inputs = []string{"in", "in.flow"}
@@ -143,9 +143,9 @@ func TestNoInputOutlastsARestore(t *testing.T) {
 		r.k.Give(inputs(25, 6), nil)
 		r.passes(3)
 		r.has("in", "25.000")
+		r.k.Hold()                                       // or the node is read, and told 25 again
 		r.one.Set("i:in", nodeapi.Value{Text: "40.000"}) // as the machine was
 		m, _ := r.one.Node.Machine(r.Context())
-		r.k.Hold()
 		r.k.Restore(saved, nil, r.log.Last(), map[string]Restored{"a": {was, m}})
 		r.passes(5)
 		r.has("in", "40.000")
@@ -323,7 +323,7 @@ func TestTheEdgeOfAMachineInDoubt(t *testing.T) {
 // What sits in a machine tells nothing by itself, as the machine has it in its own.
 func TestTheEdgesOfASite(t *testing.T) {
 	k := site.Kind{Physics: &physics.Device{Tells: map[string]string{physics.Exhaust: "out"}}}
-	s := &site.Site{Plant: &site.Plant{}, Kinds: map[string]site.Kind{"tray": k, "bare": {}},
+	s := &site.Site{Plant: "x", Kinds: map[string]site.Kind{"tray": k, "bare": {}},
 		Enclosures: map[string]site.Enclosure{"a": {Kind: "tray"}, "b": {Kind: "bare"}, "inner": {Kind: "tray", In: "a"}}}
 	if got := edgesOf(s); len(got) != 1 || !slices.Contains(got["a"], "q:out") {
 		t.Errorf("the edges are %q", got)

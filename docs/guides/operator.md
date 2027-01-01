@@ -21,7 +21,8 @@ or pass over, a key that is newer, which they mention there as `level=INFO`.
 be on another computer: without one, `serve` ends before it is ready. [`report`](fabric-report.md) prints what the site's networks
 are worth, and [`routes`](routes-report.md) what the routes of a running fabric make of it.
 
-`serve` prints one line of JSON on stdout once every node was read, or did not answer for 5 s, of which it warns on stderr:
+`serve` prints one line of JSON on stdout once every node was read, or did not answer for the time of `--lost-after`, 5 s, of
+which it warns on stderr:
 
 ```
 parliament serve site.yaml --tyto ./tyto --roost ./roost --accounts ./accounts > ready
@@ -67,7 +68,7 @@ itself, or its last state could not be written to `--dir`. [The command line](..
 | `--read-token-file` | The file of the tokens that [may only read](#tokens-that-may-only-read). `run` takes it too | The API takes none |
 | `--from` | A [snapshot](#snapshots) of the site, for it to begin as that | It begins with every fact in order |
 | `--graphql=false` | The API answers no [question in GraphQL](#questions-in-graphql), and holds nothing in memory for them. `run` takes it too | It answers them |
-| `--networks` | The [networks](#networks-inside) that run inside, as a YAML file. `run` takes it too | None runs |
+| `--simulators` | A YAML file of the [networks](#networks-inside) that run inside, and of what runs beside the site. `run` takes it too | None runs |
 | `--insecure-files` | Take files of tokens, keys and accounts that others than their owner can read, and have the nodes take the accounts so. The run directory has to be closed all the same | They are refused with code 4 |
 | `--attach-tokens` | The [operator tokens](#nodes-that-run-already) of the attached enclosures, and the logins of their BMCs | None can be attached |
 
@@ -174,11 +175,12 @@ The file has the mode 0600, or is root's and its group may read it. Kubernetes m
 
 White space at the end of a token is dropped, as many a Secret has a newline there. tyto drops it from its own too.
 
-**A node that refuses its token**, by 401 or 403, is `token-refused` in the status and in `why`, and so is the value of its `lost`
-event. stderr names it too. It is told of after three readings, where one that does not answer is [`lost`](#when-a-run-is-valid)
-after 5 s. While there is such a node the file is read again each second, tokens and logins, and the node joins once its token is
-right. A file that is wrong by then changes nothing, and stderr says so. At other times the file is not read, so a login that
-changes alone is for the next `serve`. Only a `readToken` is looked up in it each time that it is used.
+**A node that refuses its token**, by 401 or 403, is `token-refused` in the status and in `why`, and so is the value of its
+`lost` event. stderr names it too. It is told of after three readings, where one that does not answer is
+[`lost`](#when-a-run-is-valid) after the time of [`--lost-after`](#a-node-that-does-not-answer). While there is such a node the
+file is read again each second, tokens and logins, and the node joins once its token is right. A file that is wrong by then
+changes nothing, and stderr says so. At other times the file is not read, so a login that changes alone is for the next `serve`.
+Only a `readToken` is looked up in it each time that it is used.
 
 **A node may come back with another tyto.** Parliament reads what its API has as it joins, after it was `lost`, and as its
 `new-run` is seen. So the acts of a newer one are there at once, and one without the acts that every site needs is `lost`.
@@ -433,10 +435,11 @@ Some things to know:
 
 ### Questions in GraphQL
 
-`POST graphql` answers a question about the structure of the site and the shared facts, in [GraphQL](https://graphql.org/learn/).
-It is for whoever wants to follow what hangs on what, and to get just that. [The schema](../reference/schema.graphql) has
-everything that can be asked. A client can read it from a running site too, by the questions that GraphQL has for that, but for
-`description` of `__Schema` and `isOneOf` of `__Type`, which parliament does not know.
+`POST graphql`, or `GET graphql?query=...`, answers a question about the structure of the site and the shared facts, in
+[GraphQL](https://graphql.org/learn/). It is for whoever wants to follow what hangs on what, and to get just that. [The
+schema](../reference/schema.graphql) has everything that can be asked. A client can read it from a running site too, by
+the questions that GraphQL has for that, but for `description` of `__Schema` and `isOneOf` of `__Type`, which parliament
+does not know.
 
 This asks what `whip-1` of [the example rack](../../examples/rack/README.md) is for, and which InfiniBand cables hang on that:
 
@@ -739,7 +742,8 @@ other port. A move to the port that the plug is in already is none.
 
 - A port that has a plug gives it up: the two change places, both out for the same two seconds. The plug of an `a` end never
   moves, so its port is refused as 409 `conflict`. A port of another width than `b` is refused as `bad-body`. The cable keeps a
-  `width` of its own. The port may be any that the `ports` of its kind has.
+  `width` of its own. The port may be any that the `ports` of its kind has, but for [spares of a
+  flightpath](flightpath-beside.md#set-it-up) beside the site, which are refused as 409 `unknown-port`.
 - The link then goes by the power of the enclosure that its plug is in, and no more by that of `b`. The port that was left has no
   link.
 - The end of a move is no act of its own, so `schedule` does not have it and `schedule/clear` leaves it. The events of the link
@@ -813,12 +817,13 @@ There is no `cause` for anything else.
 
 ### Networks inside
 
-[flightpath](https://github.com/sineferro/flightpath) makes networks of the site's cables, and parliament can run them itself.
-`--networks FILE` says which:
+[flightpath](https://github.com/sineferro/flightpath) makes networks of the site's cables. Parliament runs them in its own
+process, as this section says, or uses [a flightpath beside it](flightpath-beside.md). All else here is the same for both.
+`--simulators FILE` says which, and [the reference](../reference/simulators-file.md) has all its keys but those of each kind:
 
 ```yaml
 apiVersion: parliament/v0
-kind: Networks
+kind: Simulators
 networks:
   lan:
     ethernet:
@@ -834,13 +839,13 @@ networks:
       nmxc: {listen: "127.0.0.1:9370"}
 ```
 
-**Each is a network of the site file, by its name.** It has the technology, the ports and the cables that the site has for it, so
-two fabrics of one kind run beside each other, and nothing of that is told here. InfiniBand runs as `EDR`, `HDR` or `NDR`. The
-ports of a kind that `joins` are its switch's, and in InfiniBand each has a `number`, or a name that ends in one. A cable that is
-moved to a port of another network leads nowhere. Within its own network Ethernet follows it, and InfiniBand and NVLink do not:
-the status then has the link up at the new port, and in the network it is down until the plug is back. A cable of which the site
-file has only one end in a network is in none, also once its plug is moved to a port of that network. `parliament check SITE
---networks FILE` holds the one file to the other without running them.
+**Each is a network of the site file, by its name.** It has the technology, the ports and the cables that the site has for it,
+so two fabrics of one kind run beside each other, and nothing of that is told here. InfiniBand runs as `EDR`, `HDR` or `NDR`.
+The ports of a kind that `joins` are its switch's, and in InfiniBand each has a `number`, or a name that ends in one. A cable
+that is moved to a port of another network, or of a switch without any cable of its own, leads nowhere. Within its own network
+Ethernet follows it, and InfiniBand and NVLink do not: the status then has the link up at the new port, and in the network it is
+down until the plug is back. A cable of which the site file has only one end in a network is in none, also once its plug is
+moved to a port of that network. `parliament check SITE --simulators FILE` holds the one file to the other without running them.
 
 The keys mean what the options of the command `flightpath` mean, with the same defaults. It has none for `gpuPort` and
 `gpuProcessor`, regular expressions that say which GPU a port is of, or a Processor in Redfish, by their one group. The
@@ -873,10 +878,11 @@ curl -H "Authorization: Bearer $token" $api/v0/networks/start -d '{"network": "l
 That is answered with 204 once the network is up, which it may be already, and with 502 `not-started` if it failed again. For a
 moment after a network has failed it can be 409 `not-ended`, as what it ran is still ending: ask again.
 
-`networks` in the status has each with its `phase`, which is `down`, `starting`, `up` or `failed`, its `failures` and `faults`,
-and where to reach it: `nmxc` for NMX-C, `ufm` for UFM's API, `environment` for programs as `iblinkinfo`, `neighbours` for the
-file of what each switch hears by LLDP. One that is `failed` has a `reason`, and the same for people as `error`, which is no
-fixed text:
+`networks` in the status has each with its `phase`, which is `down`, `starting`, `up`, `failed` or, with a flightpath beside the
+site, [`unknown`](flightpath-beside.md#when-it-is-lost), its `failures` and `faults`, and by the name of its kind where to reach
+it: `nvlink` has `nmxc` for NMX-C, `infiniband` has `ufm` for UFM's API and `environment` for programs as `iblinkinfo`, and
+`ethernet` has `neighbours` for the file of what each switch hears by LLDP. One that is `failed` has a `reason`, and the same for
+people as `error`, which is no fixed text:
 
 | `reason` | What happened |
 |---|---|
@@ -895,6 +901,7 @@ events are:
 | `network-trouble` | The network | `on`, with `error` beside it, or `off` |
 | `network-fault` | `NETWORK/KIND` or `NETWORK/KIND/OF` | `on` or `off` |
 | `network-refused` | The same | Why a fault that had waited, or that a restore was to make or mend, was not |
+| `network-unknown` | None | Why [nothing is heard](flightpath-beside.md#when-it-is-lost) of the networks, or `half-restored` |
 
 The networks see the cables and the power as the site has them, at the site's time. A link that is `up` has its cable in and power
 at both ends. It does not say that a program is there: that of a card may have died, and the link stays up. While the site stands,
@@ -916,9 +923,9 @@ data: {listen: "192.0.2.1:8432", ports: [host-3/hca0, "host-4/hca0=02:a5:00:00:0
 ```
 
 `listen` is the UDP address that the cards send to. Each of `ports` is the port of the site that a card is at, and behind the `=`
-the GUID of that port, if the card has one already. Without it the GUID is made from the name, and `guids` of the network in the
-status has it. **Two ports whose GUIDs follow each other are refused**, as `...:71:11` and `...:71:12`: the adapter has the GUID
-before that of its port, so leave out every second number. [flightpath's
+the GUID of that port, if the card has one already. Without it the GUID is made from the name, and `infiniband.guids` of the
+network in the status has it. **Two ports whose GUIDs follow each other are refused**, as `...:71:11` and `...:71:12`: the adapter
+has the GUID before that of its port, so leave out every second number. [flightpath's
 guide](https://github.com/sineferro/flightpath/blob/main/docs/guides/infiniband.md#the-guid-of-a-card) has the rest.
 
 #### Limits of cables
@@ -995,7 +1002,7 @@ one that is not up as `network-down`.
 | Word | Holds | Until |
 |---|---|---|
 | `absent` | An enclosure has no node that was read | It has one |
-| `lost` | A node stopped answering, for 5 s of real time. It may take up to 10 s more where parliament was just looking at the node's clock | It answers again |
+| `lost` | [A node stopped answering](#a-node-that-does-not-answer), or its process ended | It answers again |
 | `token-refused` | An attached node answers, and refuses [its token](#nodes-that-run-already) | It takes it |
 | `restoring` | The site is not yet the snapshot of `--from`, or of a restore that is under way. What the status shows is not of that snapshot | It is |
 | `differs` | A node is not as the facts say, and will not be told again as things are (`refused`) or has not been so for 5 s of real time (`long`) | It is as it should be |
@@ -1005,13 +1012,18 @@ one that is not up as `network-down`.
 | `node-failed` | Something went wrong in a node that nobody asked for. The status has [what it is](#what-went-wrong-in-a-node) as `failed` of its enclosure | It is accepted |
 | `network-down` | A [network that runs inside](#networks-inside) is not up | It is up |
 | `network-failed` | Such a network failed | It is accepted |
+| `network-unknown` | [Nothing is heard](flightpath-beside.md#when-it-is-lost) of the networks, or was for a while | They are known again, and it is accepted |
+| `part-unknown` | Nothing is heard of a part of the site that another program runs, or was for a while | It is known again, and it is accepted |
+| `part-clock` | The clock of the computer of a part is [more than 25 ms off](parts.md#cut-it), or was for a while, so acts there are not at their instants | It is right, and it is accepted |
+| `plant-unknown` | [Nothing is heard](updraft-beside.md#when-it-is-lost) of the plant, or was for a while | It is known again, and it is accepted |
+| `plant-old` | A [part of the updraft](updraft-beside.md#when-it-is-lost) beside the site does not answer, so what it has stands as it was last known | It is back |
 | `network-trouble` | Something went wrong by itself in such a network, and is tried again | It is over |
 | `cut-short` | The `serve` before this one was killed, or ended in the midst of an act. What the nodes made of its last acts is not known | It is accepted |
 | `dropped` | An act waited as the `serve` before this one ended, and will not be done | It is accepted |
 | `foreign-scale` | Somebody else changed the scale of a node | The end of the run |
 | `contested` | Somebody else changes a node back again and again, 10 times within 10 s of real time, as a second parliament does that has the node too. stderr names the node. From then on it is put right once a second at most | The end of the run |
 | `late` | A shared act reached a node after its instant, or the node did it more than 100 ms of real time after it | The end of the run |
-| `missed` | A node gave no answer to a shared act or a change of the scale. It is told again until it answers | The end of the run |
+| `missed` | A node gave no answer to a shared act or a change of the scale, so after a pause it may be at another time than the site. It is told again until it answers | The end of the run |
 | `refused` | A node refused an act or the site's scale, or said that it did an act and did not | The end of the run |
 
 Nothing that holds until it is accepted ends by itself, nor with the run where `--dir` keeps the site. A restore replaces that,
@@ -1029,6 +1041,26 @@ measured so, and the `lead`, is given up to the next millisecond.
 A node that refuses its token is `lost` among the events, with the value `token-refused`. A node that ends is `lost` too, with the
 value `exited`, and `absent` in the status. stderr names each of them, and each that does not answer, with the reason and the
 address of one that is attached, or the log of any other. One that was started again is `back`, with the value `new-run`.
+
+### A node that does not answer
+
+**One whose process ended is found at once.** Nothing is at its address then: the port refuses, or the unix socket is gone or
+nobody listens at it. Three refusals in a row make a node `lost`, about half a second after it ended. One that is started again
+within that time is not lost, and is `back` with `new-run`. A node that has not joined yet is not judged so, as it may be
+starting.
+
+**A silent one is found by time.** No answer, a connection that is reset amid an answer, a time-out and a fault of TLS may all
+end by themselves. Such a node is `lost` once it has given no answer for the time of `--lost-after`, 5 s of real time by
+default, and for three requests in a row. It may take up to 10 s more where parliament was just looking at the node's clock.
+
+`--lost-after` is for the whole site, from `2s` to `5m`. A shorter time finds a node that hangs sooner, and costs:
+
+- A node or a machine that merely pauses for longer is lost, and the run is not valid until that is accepted.
+- Each request has a third of the time. At `2s` that is 0.67 s, which reading a large machine on a busy computer may exceed.
+- A node at rest is asked about more often: it holds a question for a fifth of the time, 1 s at `5s` and 0.4 s at `2s`.
+
+A longer time is for a computer that is often too busy to answer. A node that hangs is then told of that much later, and `serve`
+waits that long at its start for one that never answers.
 
 **A new run** is no fault where an operator asked for it by `POST enclosures/start`, nor is the first of an enclosure. Any
 other is `new-run`, both as an event of its own and in `why`: that of a node which was attached, however soon it was back, and
@@ -1145,9 +1177,9 @@ once each time that it is read. So the noise of the readings is not passed on, a
 draw from a bus and none of them has said how much, nobody is told.
 
 A share has no instant of its own. It is told as the readings come, and is never `late` or `missed`. It goes from node to node
-about as fast as they are read, ten times a second, and a platform may show it only with its next tick. A node that is a new run
-is told again. Whoever wants another value holds the signal by the node's `machine-hold`, which parliament leaves alone; one set
-by hand as an input is put right.
+about as fast as they change, up to ten times a second, and a platform may show it only with its next tick. A node that is a new
+run is told again. Whoever wants another value holds the signal by the node's `machine-hold`, which parliament leaves alone; one
+set by hand as an input is put right.
 
 A node that refuses its share, as one whose tyto does not have the act or whose signal takes no input, is `refused`, once, and
 `differs` from then on. It is not asked again until it is another run or life.
@@ -1177,8 +1209,8 @@ goes dark or begins again. The calls of parliament refuse that, as above. The st
 
 ### What one enclosure does to another, and when
 
-Parliament reads each node ten times in a real second, and tells another what follows. So where one enclosure changes by itself,
-what hangs on it changes 0.1 to 0.25 s later in real time: a bus that falls with its shelf, a link,
+Parliament reads a node as it changes, up to ten times in a real second, and tells another what follows. So where one enclosure
+changes by itself, what hangs on it changes up to 0.25 s later in real time: a bus that falls with its shelf, a link,
 [PERST](../reference/site-file.md#an-enclosure-in-another), or [the card that a server
 lists](../reference/site-file.md#the-card-in-a-slot). In site time that is as many times more as the scale is: 1 to 2.5 s
 at a scale of 10. A tool that waits until a server is `Off`, and then does what an enclosure in it takes only in reset, is
@@ -1242,6 +1274,22 @@ An enclosure whose alarms cannot be read is among the `unread`, with the `reason
 | `no-read-token`, `read-token-refused` | As for [any read by a token that may only read](#tokens-that-may-only-read) |
 
 Any other is the node's own word for why it refused, or `refused` if it gave none.
+
+### Totals
+
+`GET totals` adds up what the machines were last read to say: for the `site`, for each of its `places`, which are racks and
+halls, and in a hall with a layout for each of its `rows` and `pods`, named `hall/row` and `hall/pod`. A machine in a rack is in
+the totals of the hall around that too. A site [in parts](parts.md) has one for each of its `parts` as well.
+
+```
+curl -H "Authorization: Bearer $token" $api/v0/totals
+```
+
+Each has how many `machines` are in which state, and the `watts` that they say they draw, all of which becomes heat. `coolant` is
+how much heat they say goes into their coolant now. A machine that warms up keeps some of its heat, and one that cools down gives
+off more than it draws, so `coolant` may be above `watts` for a while. At rest the rest of `watts` goes into the air. Only a site
+with a plant asks them for that.
+`unread` is how many do not say what they draw, and `old` is how many of the watts are of a part that nothing is heard of.
 
 ## Hosts that are virtual machines
 
@@ -1442,9 +1490,11 @@ are those that parliament starts nodes with, so they are not compared where ever
 those.
 
 The [networks inside](#networks-inside) must have the names and kinds that the snapshot has, else it is refused as
-`other-networks`. A network that the snapshot does not have stays as it is, without faults. One that is not up as the site is
-restored gets the faults of the snapshot once it is, and until then a new snapshot has them too. If it is up and does not take one
-within a minute, there is a `network-refused` event that says why, as `no-switch`, or `no-answer`.
+`other-networks`. In the file they are one part, which has the number of the site's last event at the instant, as the file
+itself does. A part with another number is of another instant, and the file is refused as `not-snapshot`. A network that the
+snapshot does not have stays as it is, without faults. One that is not up as the site is restored gets the faults of the
+snapshot once it is, and until then a new snapshot has them too. If it is up and does not take one within a minute, there is a
+`network-refused` event that says why, as `no-switch`, or `no-answer`.
 
 The faults that a network has and the snapshot does not are mended. Where the network is still busy with something else after 5 s,
 or does not mend one, they stay, each with a `network-refused` event. The status has them, and each can be mended by hand.
@@ -1465,7 +1515,8 @@ started, but for another roost and other networks, which only the running site c
 file, the code is 10.
 
 With `--from` the API answers before the site is the snapshot. The status has `restoring` in `why` until then, and what is asked
-for meanwhile is lost with the restore.
+for meanwhile is lost with the restore. A flightpath or an updraft beside the site has 30 s to be there. After that the program
+ends with 10, as `network-unknown` or `plant-unknown`.
 
 There is a snapshot only if every node took its own at the instant. Where one was late, as on a busy machine, parliament has all
 take another, up to four in all, and tells the nodes earlier each time. So a node that takes up to a second to reach is no
@@ -1476,8 +1527,11 @@ of that node alone.
 
 A refusal has the enclosures that are the cause under `enclosures`, each with a word: its state, the node's own reason,
 `no-answer`, `token-refused`, or one that [the reference](../reference/operator-api.json) gives with the reason. But for
-`half-restored` and `site-stands`, nothing was changed, and the site goes on at its scale. What was half restored already stays so
-after any of them.
+`half-restored`, `site-stands` and `networks-not-restored`, nothing was changed, and the site goes on at its scale. What was half
+restored already stays so after any of them.
+
+After `networks-not-restored` the site is the snapshot and goes on, but for its [networks](flightpath-beside.md#snapshots). They
+failed, or did not become the snapshot in the 10 s that a restore waits for what runs beside the nodes.
 
 After `site-stands` the site is the snapshot, whole, but nodes did not take the scale that it had, so it stands at 0. It goes on
 by `POST clock/scale`, or by another restore, once they take it.

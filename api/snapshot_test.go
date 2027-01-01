@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -20,9 +21,9 @@ type saving struct {
 	then func()
 }
 
-func (s saving) Save() map[string]snapshot.Network {
+func (s saving) Save(ctx context.Context) ([]byte, error) {
 	s.then()
-	return s.Networks.Save()
+	return s.Networks.Save(ctx)
 }
 
 func TestASnapshotThatIsTakenAndNotWritten(t *testing.T) {

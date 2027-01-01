@@ -3,12 +3,11 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,9 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/roost/format/plantfile"
+	"github.com/sineferro/roost/format/roostdir"
 	"github.com/sineferro/roost/platform/physics"
 
 	"github.com/sineferro/parliament/events"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/platforms"
 	"github.com/sineferro/parliament/site"
@@ -36,7 +39,6 @@ func theHall(t *testing.T) *site.Site {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Plant.File = "../examples/hall/plant.yaml"
 	return s
 }
 
@@ -44,20 +46,32 @@ func theHall(t *testing.T) *site.Site {
 func aHall(t *testing.T, change ...func(*plant.Config)) *rig {
 	t.Helper()
 	s := theHall(t)
-	text, err := os.ReadFile(s.Plant.File)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Plant.File = filepath.Join(t.TempDir(), "plant.yaml")
-	text = bytes.Replace(text, []byte("\n    tray:"), []byte("\n    other:"), 1)
-	if err := os.WriteFile(s.Plant.File, text, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	k := s.Kinds["tray"]
 	k.Physics = &physics.Device{Tells: map[string]string{physics.Exhaust: "out"}, Coolant: []physics.Coolant{
 		{Stream: physics.Stream{Tells: map[string]string{physics.Heat: "heat", physics.Passes: "passes"}}}}}
 	s.Kinds["tray"] = k
-	plan, err := plant.Read(s)
+	roost, err := roostdir.Open("../examples/hall/roost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { roost.Close() })
+	data, err := os.ReadFile("../examples/hall/roost/plants/hall.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := plant.Lookup(roost)
+	platform := find.Platform
+	find.Platform = func(name string) (*physics.Device, error) { // so that the trays say what they do
+		if name == "tray" {
+			return k.Physics, nil
+		}
+		return platform(name)
+	}
+	file, err := plantfile.Read(data, nil, find)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := plant.Build(s, file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,11 +82,26 @@ func aHall(t *testing.T, change ...func(*plant.Config)) *rig {
 			f(&c)
 		}
 		withReaders(readerToken)(r)
-		r.cfg.Plant, err = plant.New(c)
+		r.cfg.Plant, err = plant.New(t.Context(), c)
 		if err != nil {
 			t.Fatal(err)
 		}
 	})
+}
+
+// An act on the plant while the site becomes a snapshot would be lost with that, or with what the plant goes back to.
+func TestAnActOnThePlantDuringARestore(t *testing.T) {
+	t.Parallel()
+	var r *rig
+	r = aHall(t, func(c *plant.Config) { c.Restoring = func() bool { return r.cfg.Site.Restoring() } })
+	over := r.cfg.Site.Becoming()
+	for _, want := range []int{http.StatusConflict, http.StatusNoContent} {
+		status, body := r.call("POST", "/v0/plant/act", `{"do": "airHandler/off", "of": "hall/unit-1"}`)
+		if m, _ := body.(map[string]any); status != want || want == http.StatusConflict && m["reason"] != "restoring" {
+			t.Errorf("it answers %d %v, want %d", status, body, want)
+		}
+		over()
+	}
 }
 
 func TestThePlant(t *testing.T) {
@@ -179,5 +208,24 @@ func TestAPlantThatIsLateIsADoubt(t *testing.T) {
 	r.until("a late step", func(e events.Event) bool { return e.Kind == events.PlantLate })
 	if got := r.get("/v0/status"); got["valid"] != false || !slices.Contains(got["why"].([]any), any("plant-late")) {
 		t.Errorf("as it is late the site is valid: %v, and the reasons are %v", got["valid"], got["why"])
+	}
+}
+
+// An updraft that is not there is a reason by itself and by what the log has of it, and is named once.
+func TestEachReasonIsThereOnce(t *testing.T) {
+	t.Parallel()
+	r := aHall(t, func(c *plant.Config) {
+		c.Beside = &beside.Place{Settings: beside.Settings{Address: "unix:/nowhere", TokenFile: "none"}, Dir: t.TempDir()}
+		c.Base = clock.Real()
+	})
+	named := 0
+	why, _ := r.get("/v0/status")["why"].([]any)
+	for _, word := range why {
+		if word == events.PlantUnknown {
+			named++
+		}
+	}
+	if named != 1 {
+		t.Errorf("it is not valid for %v", why)
 	}
 }

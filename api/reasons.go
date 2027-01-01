@@ -3,6 +3,7 @@
 package api
 
 import (
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/parliament/reconcile"
@@ -17,7 +18,11 @@ var reasonTexts = map[string]string{
 	"past":     "The instant has passed.",
 	"invalid":  "The site has nothing of that name.",
 	"conflict": "The port has the plug of a link's first end, which never moves.",
-	"stopping": "The site is being stopped.",
+	unknownPort: "The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables " +
+		"is for that. Networks in parliament's process have it.",
+	"stopping":    "The site is being stopped.",
+	driven.Driven: "This is a part of a site, which the parliament above it drives. Ask that.",
+	otherPart:     "The port is of another part of the site than the plug.",
 	noFeed: "The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is " +
 		"gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.",
 
@@ -34,12 +39,7 @@ var reasonTexts = map[string]string{
 	"not-started": "The enclosure's node did not come up. `cause` has the word for it.",
 	"not-ended":   "What the network ran has not ended yet. Ask again.",
 
-	graphqlOff:  "Parliament was started with `--graphql=false`.",
-	badQuestion: "The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.",
-	tooDeep:     "The question has fields within fields more than 16 deep.",
-	tooMuch: "The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or " +
-		"be of more than 8 MiB. Or the question has more than 1000 fields, more than 16 operations and fragments, or so many " +
-		"variables, spreads and lists that it would take long to check. Ask for less at once.",
+	reconcile.PartUnknown: "Nothing is heard of the part of the site that the enclosure is in.",
 
 	"no-act":    "The tyto of the nodes of `enclosures` has no such act, and no node was told of it.",
 	"no-answer": "The node did not answer.",
@@ -64,6 +64,8 @@ var reasonTexts = map[string]string{
 	snapshot.ActScheduled: "Somebody put an act into a node's schedule, which no snapshot has: `pending`.",
 	snapshot.SiteStands: "The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale " +
 		"that it had. It goes on by a scale, or by another restore.",
+	snapshot.NetworksNotRestored: "The site is the snapshot's and goes on, but its networks did not become that, as what runs " +
+		"them failed or hung. They may be so in part, or later. Restore once more when they are up.",
 	snapshot.HalfRestored: "A restore did not reach every node. Until another does, the site takes no act, scale or " +
 		"snapshot.",
 	snapshot.NotRestored: "A node did not stand still, or refuses its part for the reason there, and no node was changed. " +
@@ -76,8 +78,11 @@ var reasonTexts = map[string]string{
 	snapshot.OtherRoost:    "The snapshot is of a site with another roost.",
 	snapshot.OtherPlant:    "The snapshot is of a site with another plant, or with none, or this one has none.",
 	noPlant:                "The site file names no plant.",
+	restoring:              "The site is to become a snapshot, which has the plant as it was then. Ask again once it is that.",
 	nodeSaysThat:           "The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.",
 	siteSaysThat: "The site says whether a bus is up or an enclosure has power, and the plant follows. " +
 		"`detail` names the call.",
-	snapshot.OtherNetworks: "The snapshot has a network that does not run inside, or that did not take its state.",
+	snapshot.OtherNetworks:  "The snapshot has a network that does not run, or that does not take its state.",
+	snapshot.PlantUnknown:   "The updraft beside the site, which works the plant out, does not answer.",
+	snapshot.NetworkUnknown: "The flightpath beside the site, which runs the networks, does not answer.",
 }

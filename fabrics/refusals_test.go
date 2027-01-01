@@ -20,10 +20,10 @@ func TestEachRefusalHasAWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	module := strings.TrimSpace(string(out))
-	have := selected(t, "fabrics.go")
-	for pkg, others := range map[string][]string{ // the errors that no fault is refused with
-		"fabric":  {"ErrNoCable", "ErrNoEnclosure", "ErrTaken", "ErrQuality", "ErrOther", "ErrNoLimit"},
-		"network": {"ErrFailed", "ErrKept", "ErrPanic", "ErrEnded", "ErrExposed"},
+	have := selected(t, "simulator.go")
+	for pkg, others := range map[string][]string{ // those of calls that are not made, or of why a network failed
+		"fabric":  {"ErrNoCable"},
+		"network": {"ErrKept", "ErrPanic", "ErrEnded", "ErrExposed"},
 	} {
 		files, err := filepath.Glob(filepath.Join(module, pkg, "*.go"))
 		if err != nil {
@@ -74,11 +74,11 @@ func declared(t *testing.T, file string) (names []string) {
 	return names
 }
 
-// selected is the keys of refusals, as fabric.ErrKind.
+// selected is the keys of reasons, as fabric.ErrKind.
 func selected(t *testing.T, file string) (names []string) {
 	t.Helper()
 	ast.Inspect(syntaxOf(t, file), func(n ast.Node) bool {
-		if v, is := n.(*ast.ValueSpec); !is || v.Names[0].Name != "refusals" {
+		if v, is := n.(*ast.ValueSpec); !is || v.Names[0].Name != "reasons" {
 			return true
 		}
 		for _, e := range n.(*ast.ValueSpec).Values[0].(*ast.CompositeLit).Elts {

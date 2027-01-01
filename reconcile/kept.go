@@ -110,8 +110,17 @@ func (k *Keeper) kept() Kept {
 	}
 	for name, n := range k.nodes {
 		if n.known && !n.lost {
-			held := maps.Clone(n.modelled)
-			// It changes with each read, and is not known of one that is gone.
+			if n.held == nil {
+				n.held = maps.Clone(n.modelled)
+				// It changes with each read, and is not known of one that is gone.
+				delete(n.held, k.site.Kinds[k.site.Enclosures[name].Kind].Load)
+			}
+			s.Facts.Gone[name] = n.held
+		}
+	}
+	for name, r := range k.above.machines() {
+		if r.reads != nil && !r.gone {
+			held := maps.Clone(r.reads)
 			delete(held, k.site.Kinds[k.site.Enclosures[name].Kind].Load)
 			s.Facts.Gone[name] = held
 		}
@@ -184,8 +193,18 @@ func (k *Keeper) Accept(since uint64) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.log.Accept(now, since)
-	k.forget(since)
+	k.accepted(since)
+	k.above.accept(since)
 	poke(k.dirt) // so that it is tried again where this save fails
+}
+
+// accepted requires k.mu.
+func (k *Keeper) accepted(since uint64) {
+	k.forget(since)
+	for name, n := range k.nodes {
+		k.below.changed(name)
+		poke(n.wake) // what it told before may be to tell again
+	}
 }
 
 // forget forgets the new runs and what went wrong in nodes that no event after number since told of. It requires k.mu.

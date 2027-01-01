@@ -21,6 +21,8 @@ const (
 	Lost    = "lost"
 	// TokenRefused is a node that answers, and does not take the token. It is the Value of its Lost event too.
 	TokenRefused = "token-refused"
+	// Unknown is one of a part of the site that nothing is heard of.
+	Unknown = "unknown"
 )
 
 // State is what a keeper knows and has yet to do, and how far that is to be trusted, all of one moment.
@@ -31,6 +33,8 @@ type State struct {
 
 	// Waiting is in the order in which they will be done.
 	Waiting []Waiting `json:"-"`
+
+	Parts map[string]Part `json:"parts,omitempty" doc:"The parts that other programs run, by name."`
 
 	Half         map[string]string `json:"halfRestored,omitempty" doc:"Those that a restore did not reach, each with why."`
 	Doubts       []string          `json:"-"` // the log's
@@ -45,7 +49,7 @@ type Enclosure struct {
 	Incarnation int          `json:"incarnation,omitempty" doc:"How often parliament has started or joined a node for it."`
 	Life        int          `json:"life" doc:"The machine's life in the run of the node."`
 	Seed        string       `json:"seed,omitempty" doc:"What tells one run of the node from another. Left out for a token that may only read."` //nolint:lll // a tag is one line
-	LastRead    time.Time    `json:"lastRead,omitzero" doc:"When it was last read, in site time."`
+	LastRead    time.Time    `json:"lastRead,omitzero" doc:"When it last told what it holds, or that nothing of it is new."`
 	Share       *float64     `json:"share,omitempty" doc:"The watts that it was told it gives to its buses."`
 	Differs     []Difference `json:"differs,omitempty" doc:"What is not as it should be."`
 	NewRun      bool         `json:"newRun,omitempty" doc:"Whether it began a run that nobody asked for or has accepted."`
@@ -86,30 +90,40 @@ func (k *Keeper) State() State {
 		StandIns: k.standIns, Half: k.half, Unkept: k.unkept, Last: k.log.Last()}
 	s.Doubts, s.DoubtsBefore = k.log.Doubts()
 	for name := range k.site.Enclosures {
-		e := Enclosure{State: Absent}
-		if n := k.nodes[name]; n != nil {
-			e = Enclosure{State: n.is(), Incarnation: n.incarnation, Life: n.life, Seed: n.seed, LastRead: n.lastRead}
-			for _, key := range inOrder(k.wants[name]) {
-				t := k.wants[name][key]
-				if !n.known || n.out(t) || n.holds(key, t) {
-					continue
-				}
-				errand := n.errand(key)
-				long := !errand.apart.IsZero() && now.Sub(errand.apart) > k.pace.Limit
-				if long || !n.unseen(key) {
-					e.Differs = append(e.Differs, Difference{key, n.textOf(key), t.text, errand.over(), long})
-				}
-			}
-			_, e.BMCOut = n.state[k.bmcOutKey(name)]
-			k.showShare(n, &e)
-			k.showAsides(n, &e)
-		}
-		_, e.NewRun = k.troubles.newRuns[name]
+		e := k.enclosure(name, now)
 		e.Powered = k.model.Powered(name)
-		e.Failed = slices.Sorted(maps.Keys(k.troubles.failures[name]))
 		s.Enclosures[name] = e
 	}
+	k.above.show(&s)
 	return s
+}
+
+// enclosure is all of an Enclosure but for Powered. now is the base clock's. It requires k.mu.
+func (k *Keeper) enclosure(name string, now time.Time) Enclosure {
+	if r := k.above.of(name); r != nil {
+		return r.shown()
+	}
+	e := Enclosure{State: Absent}
+	if n := k.nodes[name]; n != nil {
+		e = Enclosure{State: n.is(), Incarnation: n.incarnation, Life: n.life, Seed: n.seed, LastRead: n.lastRead}
+		for _, key := range inOrder(k.wants[name]) {
+			t := k.wants[name][key]
+			if !n.known || n.out(t) || n.holds(key, t) {
+				continue
+			}
+			errand := n.errand(key)
+			long := !errand.apart.IsZero() && now.Sub(errand.apart) > k.pace.Limit
+			if long || !n.unseen(key) {
+				e.Differs = append(e.Differs, Difference{key, n.textOf(key), t.text, errand.over(), long})
+			}
+		}
+		_, e.BMCOut = n.state[k.bmcOutKey(name)]
+		k.showShare(n, &e)
+		k.showAsides(n, &e)
+	}
+	_, e.NewRun = k.troubles.newRuns[name]
+	e.Failed = slices.Sorted(maps.Keys(k.troubles.failures[name]))
+	return e
 }
 
 // Graph is the shared facts now, and the number of the newest event that they have. It is one for all who ask while no fact
@@ -145,6 +159,13 @@ func (k *Keeper) joinedNodes() (nodes map[string]nodeapi.Node, not map[string]st
 		if state := n.is(); state == Joined {
 			nodes[name] = n.api
 		} else {
+			not[name] = state
+		}
+	}
+	for name, r := range k.above.machines() {
+		if state := r.shown().State; state == Joined {
+			nodes[name] = k.above.to.Node(r.in.name, name)
+		} else if state != Absent {
 			not[name] = state
 		}
 	}

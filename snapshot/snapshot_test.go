@@ -130,6 +130,13 @@ func (n *tool) Changes(ctx context.Context, after uint64) (nodeapi.Changes, erro
 	return c, err
 }
 
+func (n *tool) ChangesWait(ctx context.Context, after uint64, mark string, wait time.Duration) (nodeapi.Changes, error) {
+	if wait == 0 {
+		return n.Changes(ctx, after)
+	}
+	return n.Node.ChangesWait(ctx, after, mark, wait)
+}
+
 func (n *tool) Cancel(ctx context.Context, id int) error {
 	n.asked("cancel")
 	return n.Node.Cancel(ctx, id)
@@ -192,6 +199,7 @@ func (n *tool) Do(ctx context.Context, a nodeapi.Act) error {
 
 func (n *tool) Schedule(ctx context.Context, at time.Time, a nodeapi.Act) (nodeapi.Entry, error) {
 	n.do(a)
+	n.asked("schedule")
 	n.mu.Lock()
 	_, fails := n.fails[a.Name]
 	n.mu.Unlock()
@@ -548,18 +556,20 @@ func TestTakeIsOfOneInstant(t *testing.T) {
 	})
 }
 
-// A tool turns a tray off right before the instant, so that its link is up still at the other. That is how the site was, and
-// after a restore it goes on from there.
+// A tool turns a tray off right before the instant, once that is chosen, so that its link is up still at the other. That is
+// how the site was, and after a restore it goes on from there.
 func TestTakeAmidWhatFollows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := start(t)
 		a := r.nodes["a"]
-		a.when("entries", func(int) { press(a.Node) })
-		time.Sleep(reconcile.DefaultPace.Every / 2)
+		a.when("schedule", func(nth int) {
+			if nth == 1 { // of the snapshot: its instant is chosen
+				press(a.Node)
+			}
+		})
 		snap := r.taken()
 		equal(t, "a's host in it", r.shot(snap, "a").State[fake.HostPower].Text, "off")
 		equal(t, "b's width in it", r.shot(snap, "b").State["nv0.link-width"].Text, "2")
-		a.when("entries", nil)
 		press(a.Node)
 		r.pass()
 		r.forget()
@@ -1363,6 +1373,7 @@ func TestAReadUnderWayAsARestoreBegins(t *testing.T) {
 				press(a.Node)
 			}
 		})
+		a.Set("noise", nodeapi.Value{Text: "1"}) // which has it read
 		time.Sleep(reconcile.DefaultPace.Every)
 		r.must(r.Restore(t.Context(), snap))
 		r.pass()

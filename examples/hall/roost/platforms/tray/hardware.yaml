@@ -10,6 +10,8 @@ components:
   cpu1: {kind: cpu}
   fan1: {kind: fan}
   fan2: {kind: fan}
+  gpus: {kind: asic}
+  rest: {kind: board}
   flow: {kind: flow-sensor}
   chassis: {kind: chassis}
 power:
@@ -26,3 +28,9 @@ statechart:
       ac-cycle: propagate}
 hosts:
   host: {complete: OSRunning}
+physics:
+  from: invented
+  parts:
+    gpus: {idle: 400, busy: 4800, stores: 1200, within: 0.00125, passes: 200, toAir: 0.7, limit: 85}
+    rest: {idle: 100, busy: 300}
+  coolant: {main: {full: 6, passes: 0.6, capacity: 4.053e6, past: [gpus]}}

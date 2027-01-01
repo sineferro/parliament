@@ -9,3 +9,9 @@ rows:
   row-3: {at: [1200, 6000], faces: south, racks: {"{1..2}": door-rack, "3": own-rack}}
 aisles:
   hot-1: {contains: hot, rows: [row-1, row-2]}
+physics:
+  from: invented
+  volume: 110
+  structure: {stores: 4000000, passes: 1500}
+  ceiling: {volume: 20, leak: 60}
+  aisles: {hot-1: {leak: 1.8, opening: 120}}

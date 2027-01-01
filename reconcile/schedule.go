@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"slices"
 	"time"
 
@@ -120,17 +119,19 @@ func (k *Keeper) Clear() {
 
 // known asks the nodes for an act of theirs: whether one answers it with more than that it was done, and which say that they
 // have no such act. What a node that cannot say makes of it shows as it is given it.
-func (k *Keeper) known(ctx context.Context, o Operator) (answers bool, lack []string) {
+func (k *Keeper) known(ctx context.Context, o Operator) (is Known) {
 	type said struct{ answers, unknown bool }
-	nodes := k.joinedOf(o.Enclosures)
+	nodes := k.ownOf(o.Enclosures)
 	all := each.In(nodes, len(nodes), func(_ string, n nodeapi.Node) said {
 		is, err := nodeapi.Ask(ctx, k.base, k.limit(), func(ctx context.Context) (bool, error) { return n.Answers(ctx, o.Act) })
 		return said{err == nil && is, errors.Is(err, nodeapi.ErrNoAct)}
 	})
-	for _, name := range slices.Sorted(maps.Keys(all)) {
-		if answers = answers || all[name].answers; all[name].unknown {
-			lack = append(lack, name)
+	is = k.knownAcross(ctx, o)
+	for name, said := range all {
+		if is.Answers = is.Answers || said.answers; said.unknown {
+			is.Lack = append(is.Lack, name)
 		}
 	}
-	return answers, lack
+	slices.Sort(is.Lack)
+	return is
 }

@@ -430,7 +430,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 			if name == "lan" {
 				return fabrics.Period{}, fabrics.ErrNoLimit
 			}
-			return fabrics.Period{Verdict: fabrics.Verdicts[0], Cables: []fabrics.Carried{{Limit: 1}}}, nil
+			return fabrics.Period{Verdict: "kept", Cables: []fabrics.Carried{{Limit: 1}}}, nil
 		}
 		r.cfg.Start = func(_ context.Context, name string) error {
 			if name == "b" {
@@ -454,6 +454,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"POST", "/v0/clock/scale", `{"scale": 2}`, 200}, {"POST", "/v0/clock/scale", `{"scale": "2"}`, 400},
 		{"GET", "/v0/controller/clocks", ``, 200},
 		{"GET", "/v0/alarms", ``, 200},
+		{"GET", "/v0/totals", ``, 200},
 		{"GET", "/v0/enclosures", ``, 200},
 		{"POST", "/v0/enclosures/start", `{"enclosure": "a"}`, 204}, {"POST", "/v0/enclosures/start",
 			`{"enclosure": "b"}`, 409},
@@ -494,6 +495,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"POST", "/v0/snapshot", file, 200}, {"POST", "/v0/snapshot", file, 409},
 		{"POST", "/v0/restore", file, 200}, {"POST", "/v0/restore", `{"file": "s"}`, 400},
 		{"GET", "/v0/changes", ``, 200},
+		{"GET", "/v0/graphql?query=%7Bfeeds%7Bon%7D%7D", ``, 200}, {"GET", "/v0/graphql", ``, 400},
 		{"GET", "/v0/plant", ``, 200},
 		{"POST", "/v0/plant/act", `{"do": "feed/off", "of": "power"}`, 204}, {"POST", "/v0/plant/act", `{}`, 400},
 	} {

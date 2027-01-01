@@ -47,10 +47,17 @@ key. For what it hands on from a node it asks that node by a token that may only
 secrets. Parliament never does so by the token that may do everything. The users and addresses of the BMCs are told. There are
 two levels and no users: whoever needs more puts a proxy before the API.
 
-**The networks inside** listen too, where the file of `--networks` says so. UFM's API has a token of its own. NMX-C has no login
+**The networks inside** listen too, where the file of `--simulators` says so. UFM's API has a token of its own. NMX-C has no login
 unless it is given a `clientCA`, and with a certificate it may be at any address. InfiniBand's `data` and Ethernet's
 `remoteListen` are UDP ports that take frames from whoever sends them. So keep the three on a network that you trust.
 [flightpath](https://github.com/sineferro/flightpath/blob/main/docs/security.md) says what each checks.
+
+**A flightpath beside the site** is told the logins of the BMCs on NVLink, and its token lets whoever has it change its
+networks. So parliament speaks to it over `https`, a Unix socket, or loopback, and refuses any other address. The token goes to
+no other, and is in no log. [An updraft beside the site](guides/updraft-beside.md) is spoken to by the same rules. It is told no
+logins, and its token lets whoever has it change what the machines are told of their air, coolant and power.
+[A part of a site](guides/parts.md) is spoken to by the same rules too. It gives the site above the logins of its BMCs, which
+that puts into no file, and its token lets whoever has it do all that the site does there.
 
 **Files with secrets.** The run directory is refused if its group or others may enter it, and one program at a time holds it. In
 it the token, the inventory with the logins, the logs and `kept` are for their owner alone. So is a snapshot, wherever it is

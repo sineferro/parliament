@@ -11,6 +11,7 @@ import (
 	"github.com/sineferro/libhootl/api/operator"
 
 	"github.com/sineferro/parliament/plant"
+	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/snapshot"
 )
 
@@ -19,6 +20,7 @@ const (
 	noPlant      = "no-plant"
 	nodeSaysThat = "node-says-that"
 	siteSaysThat = "site-says-that"
+	restoring    = "restoring"
 )
 
 func (s *server) plant(context.Context, *struct{}) (plant.Status, error) {
@@ -28,20 +30,24 @@ func (s *server) plant(context.Context, *struct{}) (plant.Status, error) {
 	return s.Plant.Status(), nil
 }
 
-func (s *server) plantAct(_ context.Context, in *operator.Body[plant.Act]) error {
+func (s *server) plantAct(ctx context.Context, in *operator.Body[plant.Act]) error {
 	if s.Plant == nil {
 		return &refusal{status: http.StatusConflict, Reason: noPlant}
 	}
 	if half := s.Keeper.Half(); half != nil {
 		return &refusal{status: http.StatusConflict, Reason: snapshot.HalfRestored, Enclosures: half}
 	}
-	switch err := s.Plant.Do(in.Body); {
+	switch err := s.Plant.Do(ctx, in.Body); {
 	case errors.Is(err, plant.ErrOutside):
 		return &refusal{status: http.StatusConflict, Reason: nodeSaysThat}
 	case errors.Is(err, plant.ErrBus):
 		return &refusal{status: http.StatusConflict, Reason: siteSaysThat, Detail: "facts/bus breaks a bus and mends it"}
 	case errors.Is(err, plant.ErrEnclosure):
 		return &refusal{status: http.StatusConflict, Reason: siteSaysThat, Detail: "facts/enclosure takes an enclosure out"}
+	case errors.Is(err, plant.ErrRestoring):
+		return &refusal{status: http.StatusConflict, Reason: restoring}
+	case errors.Is(err, plant.ErrAway):
+		return &refusal{status: http.StatusBadGateway, Reason: reconcile.NoAnswer}
 	case err != nil: // its text is of what the caller wrote and of the names in the plant
 		return &refusal{status: http.StatusBadRequest, Reason: "invalid", Detail: err.Error()}
 	}

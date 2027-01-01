@@ -27,29 +27,65 @@ var (
 		"status: facts.feeds.*.unread", "status: enclosures.*.state", "status: enclosures.*.incarnation",
 		"status: enclosures.*.seed", "status: enclosures.*.lastRead", "status: enclosures.*.share",
 		"status: enclosures.*.differs", "status: enclosures.*.newRun", "status: enclosures.*.failed",
-		"status: enclosures.*.bmcOut", "status: halfRestored",
+		"status: enclosures.*.bmcOut", "status: halfRestored", "status: parts",
 		"changes: changes.*.enclosure", "changes: changes.*.source", "*: enclosure", "*: enclosures", "*: heldBy",
-		"*: cause", "*: address", "*: errors",
+		"*: cause", "*: address",
 		// Of nodes that are told ahead of an instant, and read after a change.
 		"status: lead", "changes: changes.*.within",
 	}
+	// onlyThere is what a refusal of flightpath has beside that: what it would have had, which it says of every one.
+	onlyThere = []string{"*: expected"}
+	// parented are the differences that come of flightpath being a layer that a parent drives, which a site is not: it says how
+	// it is driven, takes a snapshot in the body as well as by a file, gives up on a parent that is silent, and may be a part.
+	parented = []string{
+		`accept: only flightpath has ["no-parent"] for why.*`,
+		`status: only flightpath has ["no-parent"] for why.*`,
+		`status: only flightpath has ["no-carrier" "other-port"] for facts.links.*.why.*.cause`,
+		`changes: only flightpath has ["no-parent"] for changes.*.kind`,
+		`status: only one of the two has part`,
+		`snapshot: only one of the two has hold`,
+		// A network may be in parts, whose trunks have a carrier.
+		`changes: only one of the two has changes.*.carrier`,
+		`status: only one of the two has facts.links.*.why.*.value`,
+		`snapshot:  must have [file] here, and [] in flightpath`,
+		`snapshot: only one of the two has snapshot`,
+		`restore: x-max-body-bytes is 65536 here, and 67108864 in flightpath`,
+		`restore: oneOf of  is <nil> here, and [map[required:[file]] map[required:[snapshot]]] in flightpath`,
+		`restore: only one of the two has snapshot`,
+		`restore:  must have [file] here, and [] in flightpath`,
+		`only flightpath has post /v0/facts/set`,
+		`only flightpath has post /v0/clock/line`,
+		`only flightpath has post /v0/networks/hold`,
+		`only flightpath has post /v0/networks/release`,
+		`only flightpath has post /v0/restore/check`,
+	}
 	// moreWords are the members that have more words here: of machines, of nodes, and of a run that goes on from another.
 	moreWords = []string{"changes: changes.*.kind", "status: facts.links.*.why.*.cause", "status: why.*",
-		"status: whyBefore.*", "accept: why.*", "snapshot: doubts.*", "restore: doubts.*"}
+		"status: whyBefore.*", "accept: why.*", "status: networks.*.phase", "status: networks.*.reason",
+		"snapshot: doubts.*", "restore: doubts.*"}
 	// refusals are the reasons that one of the two alone has.
 	refusals = map[string][]string{
 		// A site takes nothing after a restore that did not reach every node.
 		// Flightpath answers an act once its networks have it, and here a network follows later.
-		"facts-path": {"409 half-restored", "502 no-answer"}, "facts-link": {"409 half-restored", "502 no-answer"},
+		"facts-path":     {"409 half-restored", "502 no-answer"},
+		"facts-link":     {"409 other-part", "409 unknown-port", "409 half-restored", "502 no-answer"},
 		"facts-feed":     {"409 half-restored", "502 no-answer"},
-		"networks-fault": {"409 half-restored"},
-		"schedule-add": {"409 conflict", "409 half-restored", "409 held-by-another", "409 no-feed", "409 site-holds",
+		"networks-fault": {"409 driven", "409 half-restored"},
+		// What runs the networks may be a program beside this one.
+		"networks-start":  {"409 driven", "502 no-answer"},
+		"networks-period": {"409 driven", "502 no-answer"},
+		"schedule-add": {"409 conflict", "409 other-part", "409 half-restored", "409 held-by-another",
+			"409 no-feed", "409 site-holds", "409 unknown-port",
 			"503 stopping"},
-		"snapshot": {"409 half-restored", "409 act-scheduled", "409 no-snapshot", "409 not-joined",
-			"409 scale-refused"},
-		"restore": {"409 no-snapshot", "409 not-joined", "409 not-restored", "409 other-accounts", "409 other-name",
-			"409 other-networks", "409 other-plant", "409 other-roost", "409 scale-refused", "409 site-stands",
-			"409 network-down"}, // flightpath's: here a network has the faults of a snapshot once it is up
+		"accept":         {"409 driven"},
+		"schedule-clear": {"409 driven"},
+		"snapshot": {"409 driven", "409 not-held", "409 half-restored", "409 act-scheduled", "409 no-snapshot", "409 not-joined",
+			"409 network-unknown", "409 plant-unknown", "409 scale-refused"},
+		"restore": {"500 not-written", "409 no-snapshot", "409 not-joined",
+			"409 not-restored", "409 other-accounts", "409 other-name",
+			"409 network-unknown", "409 other-networks", "409 other-plant", "409 other-roost",
+			"409 plant-unknown", "409 scale-refused",
+			"409 site-stands", "409 networks-not-restored"},
 	}
 )
 
@@ -62,6 +98,16 @@ type compared struct {
 }
 
 // may says whether a difference is one of those, and that it is there.
+// differ is a difference that is no fault where it is one of parented.
+func (c *compared) differ(format string, of ...any) {
+	c.Helper()
+	if said := fmt.Sprintf(format, of...); slices.Contains(parented, said) {
+		c.found[said] = true
+	} else {
+		c.Error(said)
+	}
+}
+
 func (c *compared) may(all []string, place string) bool {
 	for _, is := range []string{c.op + ": " + place, "*: " + place} {
 		if slices.Contains(all, is) {
@@ -116,42 +162,43 @@ func (c *compared) schemas(place string, ours, theirs any, body bool) {
 					if name != "reason" || place != "" {
 						c.schemas(at, mine[name], other[name], body)
 					}
+				case !body && mine[name] == nil && c.may(onlyThere, at):
 				case body || mine[name] == nil || !c.may(onlyHere, at):
-					c.Errorf("%s: only one of the two has %s", c.op, at)
+					c.differ("%s: only one of the two has %s", c.op, at)
 				}
 			}
 		case "items", "additionalProperties":
 			if _, is := a[key].(map[string]any); is && b[key] != nil {
 				c.schemas(place+".*", a[key], b[key], body)
 			} else if !reflect.DeepEqual(a[key], b[key]) {
-				c.Errorf("%s: %s of %s is %v here, and %v in flightpath", c.op, key, place, a[key], b[key])
+				c.differ("%s: %s of %s is %v here, and %v in flightpath", c.op, key, place, a[key], b[key])
 			}
 		case "anyOf": // the acts that can wait
 			mine, _ := a[key].([]any)
 			for _, one := range b[key].([]any) {
 				if !slices.ContainsFunc(mine, func(is any) bool { return reflect.DeepEqual(is, one) }) {
-					c.Errorf("%s: only flightpath has %v", c.op, one)
+					c.differ("%s: only flightpath has %v", c.op, one)
 				}
 			}
 		case "enum":
 			if a[key] == nil || b[key] == nil {
-				c.Errorf("%s: only one of the two has words for %s", c.op, place)
+				c.differ("%s: only one of the two has words for %s", c.op, place)
 				continue
 			}
 			mine, other := texts(a[key]), texts(b[key])
 			if more := less(mine, other); len(more) > 0 && (body || !c.may(moreWords, place)) {
-				c.Errorf("%s: flightpath lacks %q for %s", c.op, more, place)
+				c.differ("%s: flightpath lacks %q for %s", c.op, more, place)
 			}
 			if more := less(other, mine); len(more) > 0 {
-				c.Errorf("%s: only flightpath has %q for %s", c.op, more, place)
+				c.differ("%s: only flightpath has %q for %s", c.op, more, place)
 			}
 		case "required":
 			if !reflect.DeepEqual(texts(a[key]), texts(b[key])) {
-				c.Errorf("%s: %s must have %v here, and %v in flightpath", c.op, place, texts(a[key]), texts(b[key]))
+				c.differ("%s: %s must have %v here, and %v in flightpath", c.op, place, texts(a[key]), texts(b[key]))
 			}
 		default:
 			if !reflect.DeepEqual(a[key], b[key]) {
-				c.Errorf("%s: %s of %s is %v here, and %v in flightpath", c.op, key, place, a[key], b[key])
+				c.differ("%s: %s of %s is %v here, and %v in flightpath", c.op, key, place, a[key], b[key])
 			}
 		}
 	}
@@ -168,11 +215,11 @@ func schemaOf(of any) any { return child(of, asJSON...) }
 func (c *compared) calls(ours, theirs map[string]any) {
 	for _, key := range []string{"operationId", "x-max-body-bytes"} {
 		if !reflect.DeepEqual(ours[key], theirs[key]) {
-			c.Errorf("%s: %s is %v here, and %v in flightpath", c.op, key, ours[key], theirs[key])
+			c.differ("%s: %s is %v here, and %v in flightpath", c.op, key, ours[key], theirs[key])
 		}
 	}
 	if (ours["requestBody"] == nil) != (theirs["requestBody"] == nil) {
-		c.Errorf("%s: only one of the two takes a body", c.op)
+		c.differ("%s: only one of the two takes a body", c.op)
 	} else if ours["requestBody"] != nil {
 		c.schemas("", schemaOf(ours["requestBody"]), schemaOf(theirs["requestBody"]), true)
 	}
@@ -184,7 +231,7 @@ func (c *compared) calls(ours, theirs map[string]any) {
 		return all
 	}
 	if mine, other := parameters(ours), parameters(theirs); !reflect.DeepEqual(mine, other) {
-		c.Errorf("%s: the parameters are\n%v here, and\n%v in flightpath", c.op, mine, other)
+		c.differ("%s: the parameters are\n%v here, and\n%v in flightpath", c.op, mine, other)
 	}
 	mine, other := ours["responses"].(map[string]any), theirs["responses"].(map[string]any)
 	reasons := func(of any, responses map[string]any) (all []string) {
@@ -204,7 +251,7 @@ func (c *compared) calls(ours, theirs map[string]any) {
 			b != nil && a == nil && child(b, "properties", "reason") != nil {
 			continue // the reasons tell
 		} else if mine[status] == nil || other[status] == nil || (a == nil) != (b == nil) {
-			c.Errorf("%s: only one of the two answers %s as %v", c.op, status, r)
+			c.differ("%s: only one of the two answers %s as %v", c.op, status, r)
 		}
 	}
 	a, b := reasons(c.ours, mine), reasons(c.theirs, other)
@@ -214,7 +261,7 @@ func (c *compared) calls(ours, theirs map[string]any) {
 		want = append(want, "403 "+operator.ReadOnly)
 	}
 	if slices.Sort(want); !slices.Equal(differs, want) {
-		c.Errorf("%s: one of the two alone refuses with %q, and that may be %q", c.op, differs, want)
+		c.differ("%s: one of the two alone refuses with %q, and that may be %q", c.op, differs, want)
 	}
 }
 
@@ -234,7 +281,7 @@ func TestOneContractWithFlightpath(t *testing.T) {
 			c.op, _ = child(call, "operationId").(string)
 			mine, is := child(ours[path], method).(map[string]any)
 			if !is {
-				t.Errorf("only flightpath has %s %s", method, path)
+				c.differ("only flightpath has %s %s", method, path)
 				continue
 			}
 			c.calls(mine, call.(map[string]any))
@@ -244,7 +291,7 @@ func TestOneContractWithFlightpath(t *testing.T) {
 	if shared == 0 {
 		t.Error("they share nothing")
 	}
-	for _, is := range slices.Concat(onlyHere, moreWords) {
+	for _, is := range slices.Concat(onlyHere, onlyThere, moreWords, parented) {
 		if !c.found[is] {
 			t.Errorf("%q is a difference no more", is)
 		}

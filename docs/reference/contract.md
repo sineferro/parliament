@@ -123,9 +123,11 @@ A name that tyto has a list of has a word of its own there, as `no-controller`. 
 | Reason | Why |
 |---|---|
 | `past` | tyto does an act at once whose instant has passed |
-| `other-version`, `other-site`, `other-name`, `other-accounts`, `other-roost`, `other-networks` | In tyto that is `not-snapshot`. The file is sound, and the word says what it wants: `other-version` is of a later release |
+| `other-version`, `other-site`, `other-name`, `other-accounts`, `other-roost`, `other-networks`, `other-plant` | In tyto that is `not-snapshot`. The file is sound, and the word says what it wants: `other-version` is of a later release |
 | `exists`, `no-file` | tyto gives a snapshot as an answer, and writes and reads no file. `no-file` is 404: none can be read at that path, or made |
-| `other-run`, `site-holds`, `held-by-another`, `not-joined`, `not-exited`, `no-snapshot`, `not-restored`, `act-scheduled`, `half-restored`, `site-stands` | They are of a run that is accepted, and of what lies between a site and its nodes |
+| `other-run`, `site-holds`, `held-by-another`, `not-joined`, `not-exited`, `no-snapshot`, `not-restored`, `act-scheduled`, `half-restored`, `site-stands`, `networks-not-restored` | They are of a run that is accepted, and of what lies between a site and its nodes |
+| `unknown-port` | It is of a flightpath beside the site that does not have the switch which a plug is moved to |
+| `network-unknown`, `plant-unknown` | They are of a flightpath and an updraft beside the site that do not answer. Nothing was done |
 | `scale-refused` | tyto says why its own clock cannot be moved, as `host-vm-clock`. A site has that word for each node that refuses, in `enclosures` |
 | `network-down`, `not-ended`, `no-fault`, `no-manager`, `no-partition`, `no-switch`, `no-api`, `no-limit` | They say what a network is or has, and tyto has none |
 | `no-read-token`, `read-token-refused` | They say why parliament has nothing from a node for a token that may only read |
@@ -217,10 +219,12 @@ cannot, and parliament says which one it was.
 
 ## flightpath
 
-[flightpath](https://github.com/sineferro/flightpath) runs networks, in one of two ways:
+[flightpath](https://github.com/sineferro/flightpath) runs networks, in one of three ways:
 
 - [Inside parliament](../guides/operator.md#networks-inside). Its networks are parliament's then: their phases, faults and
   failures are in the state, the changes, the acts and the snapshots above.
+- [Beside parliament](../guides/flightpath-beside.md), as `flightpath serve --driven`. It is the same for a driver, but that the
+  networks are `unknown` while nothing is heard of them, and then no snapshot can be taken.
 - By itself, as `flightpath serve` or the command of one network. It is a layer then: it owns the cables and the power of its
   networks, and keeps this contract with the twelve tests [below](#how-it-is-held). [Its own
   page](https://github.com/sineferro/flightpath/blob/main/docs/reference/contract.md) has only what is its own, and points here
@@ -241,6 +245,17 @@ always sends and flightpath does not. These things they do differently:
 | A network that failed | Starts again after the time that its file gives as `restart`, or by `networks/start` | Stays so until it is started |
 | A network does not confirm an act | The act is done, and the network follows later | After 10 s the answer is `no-answer`, and the act may have been done |
 | The scale of time | `clock/scale` | Is 1, and there is no such call |
+| A parent that drives it | Of a [part of a site](../guides/parts.md) it is the site above, by calls that are for that alone, and `mode` is `driven`. Else there is none, and it is `free` | Sets the facts by `facts/set` and moves the time by `clock/line`, as `mode` `driven` says |
+| A parent's snapshot | `snapshot` and `restore` name a file | Take the snapshot in the body too, and `restore/check` says whether they would |
+
+## updraft
+
+[updraft](https://github.com/sineferro/updraft) works out the power and the heat of a site, in one of three ways:
+
+- [Inside parliament](../guides/power-and-heat.md). Its acts, its state and its part of a snapshot are parliament's then.
+- [Beside parliament](../guides/updraft-beside.md), as `updraft serve --driven`. It is the same for a driver, but that
+  `GET /v0/plant` has `unknown` while nothing is heard of it, and then no snapshot can be taken.
+- By itself, as `updraft serve`. Its own pages say what it keeps of this contract.
 
 ## cuckoo
 

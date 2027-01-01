@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sineferro/libhootl/api/operator"
 	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/libhootl/clock/duration"
 	"github.com/sineferro/libhootl/files/bounded"
@@ -51,9 +50,10 @@ const (
 	absent    = nodeapi.ClockAbsent
 )
 
-// clocks reads the clock of every controller, all enclosures at once.
-func (s *server) clocks(ctx context.Context) clocks {
+// clocks reads the clock of every controller, all enclosures at once, // for a reader as attached does.
+func (s *server) clocks(ctx context.Context, reader bool) clocks {
 	state, records := s.Keeper.State(), s.Records()
+	records = slices.DeleteFunc(slices.Clone(records), func(r fleet.Record) bool { return s.inPart(r.Name) })
 	all := make([][]shown, len(records))
 	var wg sync.WaitGroup
 	for i, r := range records {
@@ -61,27 +61,30 @@ func (s *server) clocks(ctx context.Context) clocks {
 		case state.Enclosures[r.Name].State != reconcile.Joined:
 			all[i] = []shown{{Enclosure: r.Name, Reason: notJoined}}
 		case r.Attached:
-			wg.Go(func() { all[i] = s.attached(ctx, r.Name) })
+			wg.Go(func() { all[i] = s.attached(ctx, r.Name, reader) })
 		default:
-			wg.Go(func() { all[i] = s.controllers(ctx, r) })
+			wg.Go(func() { all[i] = s.controllers(ctx, r, reader) })
 		}
 	}
+	across := s.clocksAcross(ctx, state, reader)
 	wg.Wait()
-	return clocks{s.Timing.Now(), append([]shown{}, slices.Concat(all...)...)}
+	shows := slices.Concat([]shown{}, slices.Concat(all...), across)
+	slices.SortStableFunc(shows, func(a, b shown) int { return strings.Compare(a.Enclosure, b.Enclosure) })
+	return clocks{s.Timing.Now(), shows}
 }
 
 // attached reads the clocks through the node, as its BMC may be out of reach from here, or not be known.
-func (s *server) attached(ctx context.Context, enclosure string) (all []shown) {
+func (s *server) attached(ctx context.Context, enclosure string, reader bool) (all []shown) {
 	ctx, cancel := clock.WithTimeout(ctx, s.Clock, clockLimit)
 	defer cancel()
 	asked := s.Timing.Now()
-	clocks, err := s.BMCClocks(ctx, enclosure, !operator.MayDoEverything(ctx))
+	clocks, err := s.BMCClocks(ctx, enclosure, reader)
 	now := asked.Add(s.Timing.Now().Sub(asked) / 2)
 	var refusal *nodeapi.Refusal
 	switch {
 	case errors.Is(err, nodeapi.ErrNoReadToken):
 		return []shown{{Enclosure: enclosure, Reason: reconcile.NoReadToken}}
-	case !operator.MayDoEverything(ctx) && errors.Is(err, nodeapi.ErrToken):
+	case reader && errors.Is(err, nodeapi.ErrToken):
 		return []shown{{Enclosure: enclosure, Reason: reconcile.ReadTokenRefused}}
 	case err != nil && !errors.As(err, &refusal):
 		return []shown{{Enclosure: enclosure, Reason: noAnswer}}
@@ -103,10 +106,10 @@ func (s *server) attached(ctx context.Context, enclosure string) (all []shown) {
 
 // silent is a BMC that parliament cannot reach. Its node knows whether it is out, and has a time of its own to say so, as the
 // BMC may have taken up all that it had.
-func (s *server) silent(ctx context.Context, enclosure string) shown {
+func (s *server) silent(ctx context.Context, enclosure string, reader bool) shown {
 	ctx, cancel := clock.WithTimeout(ctx, s.Clock, clockLimit)
 	defer cancel()
-	clocks, err := s.BMCClocks(ctx, enclosure, !operator.MayDoEverything(ctx))
+	clocks, err := s.BMCClocks(ctx, enclosure, reader)
 	if err == nil && slices.ContainsFunc(clocks, func(c nodeapi.ControllerClock) bool {
 		return c.Controller == nodeapi.BMC && c.Reason == absent
 	}) {
@@ -120,7 +123,7 @@ func showing(enclosure, controller string, shows, now time.Time) shown {
 	return shown{Enclosure: enclosure, Controller: controller, Now: shows.Format(time.RFC3339Nano), Ahead: &ahead}
 }
 
-func (s *server) controllers(whole context.Context, r fleet.Record) (all []shown) {
+func (s *server) controllers(whole context.Context, r fleet.Record, reader bool) (all []shown) {
 	ctx, cancel := clock.WithTimeout(whole, s.Clock, clockLimit)
 	defer cancel()
 	transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // a BMC signs its own
@@ -129,7 +132,7 @@ func (s *server) controllers(whole context.Context, r fleet.Record) (all []shown
 	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c := &http.Client{Transport: transport, CheckRedirect: stay}
 	// Once for all addresses, or a node that hangs would take its time for each.
-	silent := sync.OnceValue(func() shown { return s.silent(whole, r.Name) })
+	silent := sync.OnceValue(func() shown { return s.silent(whole, r.Name, reader) })
 	for _, b := range r.BMCs {
 		var list struct {
 			Members []struct {

@@ -6,7 +6,8 @@ from: invented
 size: [440, 43, 500]
 airflow: rear-to-front  # out at the ports
 parts:
+  chips: {at: [40, 5, 200], size: [80, 30, 80]}
   asic: {at: [180, 5, 200], size: [80, 30, 80]}
   "fan{1..2}": {at: [120, 3, 440], size: [40, 36, 50], step: [160, 0, 0]}
 air:
-  main: {fans: ["fan{1..2}"], past: [asic]}
+  main: {fans: ["fan{1..2}"], past: [chips]}

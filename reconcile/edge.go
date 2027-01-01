@@ -4,6 +4,7 @@ package reconcile
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -39,26 +40,77 @@ var (
 	ErrBusy   = errors.New("reconcile: the facts cannot change now")
 )
 
-// Edge gives what its nodes were read to say. It asks none.
+// Edge gives what its nodes were read to say. It asks none. Its maps are handed out again while nothing changes, and nobody
+// changes them.
 func (k *Keeper) Edge() Edge {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.settleReadings()
-	e := Edge{Read: map[string]facts.Reading{}, Facts: k.model.State(), Words: k.model.Words(), Turn: k.turn}
+	return Edge{Read: k.edgeReads(), Facts: k.model.Graph().State, Words: k.model.Words(), Turn: k.turn}
+}
+
+// edgeReads is Edge's Read: what it gave last where that still holds, as a whole and by enclosure. What changed is put into a
+// copy. It requires k.mu.
+func (k *Keeper) edgeReads() map[string]facts.Reading {
+	next, copied := k.edge, false
+	change := func() {
+		if !copied {
+			next, copied = maps.Clone(k.edge), true
+		}
+	}
 	for name, keys := range k.edges {
 		n := k.nodes[name]
-		if n == nil || n.is() != Joined {
+		had, is := k.edge[name]
+		if r := k.above.of(name); r != nil {
+			// What it was last heard to do stands while nothing is heard of its part.
+			if (r.Edge != nil) != is || !maps.Equal(r.Edge, had) {
+				change()
+				if next[name] = r.Edge; r.Edge == nil {
+					delete(next, name)
+				}
+			}
 			continue
 		}
-		read := facts.Reading{}
-		for _, key := range keys {
-			if v, is := n.state[key]; is && v.Validity == "" {
-				read[key] = v.Text
+		switch {
+		case n == nil || n.is() != Joined:
+			if is {
+				change()
+				delete(next, name)
 			}
+		case !is || !n.shows(had, keys):
+			change()
+			next[name] = n.readingOf(keys)
 		}
-		e.Read[name] = read
 	}
-	return e
+	k.edge = next
+	return next
+}
+
+// readingOf is what a node holds of keys, of those that can be read.
+func (n *node) readingOf(keys []string) facts.Reading { return readingIn(n.state, keys) }
+
+func readingIn(state map[string]nodeapi.Value, keys []string) facts.Reading {
+	holds := facts.Reading{}
+	for _, key := range keys {
+		if v, ok := state[key]; ok && v.Validity == "" {
+			holds[key] = v.Text
+		}
+	}
+	return holds
+}
+
+// shows says whether readingOf would give what had does.
+func (n *node) shows(had facts.Reading, keys []string) bool {
+	held := 0
+	for _, key := range keys {
+		if v, ok := n.state[key]; ok && v.Validity == "" {
+			if text, is := had[key]; !is || text != v.Text {
+				return false
+			}
+			held++
+		}
+	}
+	return held == len(had)
 }
 
 // Give has each node hold what comes to its machine, by enclosure, in place of what was given before. It waits for none: each is
@@ -67,6 +119,8 @@ func (k *Keeper) Give(inputs map[string][]Input, powerless facts.Powerless) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.inputs = inputs
+	k.sayInputs()
+	poke(k.moved)
 	k.model.Powerless(powerless)
 }
 
@@ -98,7 +152,7 @@ func (k *Keeper) ActIf(turn uint64, acts ...facts.Act) error {
 	}
 	k.gate.acts++
 	at, tell := k.change(at, all...)
-	k.changed = append(k.changed, changed{at, tell})
+	k.changed = append(k.changed, changed{at: at, all: tell})
 	poke(k.stir)
 	return nil
 }
@@ -106,17 +160,18 @@ func (k *Keeper) ActIf(turn uint64, acts ...facts.Act) error {
 // apart is how far the instants of two acts are from each other for each node to do them in their order.
 const apart = time.Millisecond
 
-// changed is what the nodes are yet to be told of an ActIf.
+// changed is what the nodes are yet to be told of an ActIf, or of a Word.
 type changed struct {
-	at  time.Time
-	all sent
+	at   time.Time
+	all  sent
+	word uint64 // the Word that it is of, 0 for an ActIf
 }
 
 // edgesOf is the keys that tell what each enclosure does to what is around it, for a site that goes by them.
 func edgesOf(s *site.Site) map[string][]string {
 	all := map[string][]string{}
 	for name, e := range s.Enclosures {
-		if k := s.Kinds[e.Kind]; s.Plant != nil && k.Physics != nil && e.In == "" {
+		if k := s.Kinds[e.Kind]; s.Plant != "" && k.Physics != nil && e.In == "" {
 			all[name], _ = k.Edge()
 		}
 	}

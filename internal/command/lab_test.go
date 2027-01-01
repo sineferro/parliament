@@ -59,7 +59,7 @@ func TestLabWithNetworks(t *testing.T) {
 		{"{nvl: {nvlink: {}}}", "", 0},
 		{"{nvlink: {nvlink: {}}}", "networks.yaml: networks.nvlink: " + rack + "/rack.yaml has no such network", exitcode.Usage},
 	} {
-		text := "apiVersion: parliament/v0\nkind: Networks\nnetworks: " + c.networks + "\n"
+		text := "apiVersion: parliament/v0\nkind: Simulators\nnetworks: " + c.networks + "\n"
 		os.WriteFile(filepath.Join(dir, "networks.yaml"), []byte(text), 0o600)
 		for _, form := range []string{"compose", "kustomize"} {
 			out := filepath.Join(dir, form)

@@ -52,7 +52,7 @@ func rootCommand() *cobra.Command {
 			program.Exit{Code: serve.NotUp, Text: notUp},
 			program.Exit{Code: interrupted, Text: "a signal ended the run"})...),
 		program.Exits(checkCommand(), file,
-			program.Exit{Code: exitcode.Refused, Text: "refused: --networks names a token or a key that is open to others"}),
+			program.Exit{Code: exitcode.Refused, Text: "refused: --simulators names a token or a key that is open to others"}),
 		program.Exits(makeCommand(), program.Exit{Code: exitcode.Usage,
 			Text: "usage error: a bad flag or file, --roost is no roost, or no such site"},
 			program.Exit{Code: exitcode.Refused, Text: "refused: --roost has a site of the name"}),
@@ -128,27 +128,30 @@ func readSite(path, roost string) (*site.Site, error) {
 			s.Enclosures[name] = e
 		}
 	}
-	if s.Plant != nil && !filepath.IsAbs(s.Plant.File) {
-		s.Plant.File = filepath.Join(dir, s.Plant.File)
-	}
 	return s, nil
 }
 
-// readPlant reads the plant of a site that was read by a roost, nil for one that names none.
-func readPlant(s *site.Site, path, roost string) (*plant.Plan, error) {
-	if s.Plant == nil {
+// readPlant reads the plant of a site that was read by a roost, nil for one that names none. With beside an updraft beside the
+// site is to have it.
+func readPlant(s *site.Site, path, roost string, beside bool) (*plant.Plan, error) {
+	if s.Plant == "" {
 		return nil, nil
 	}
 	if roost == "" {
 		return nil, exitcode.Usagef("%s: plant: the roost says what stands where in it: give it by --roost", path)
 	}
-	p, err := plant.Read(s)
+	p, err := plant.Read(s, roost)
 	if err != nil {
-		file := s.Plant.File
+		file := filepath.Join(roost, "plants", s.Plant+".yaml")
 		if errors.As(err, new(plant.InSite)) {
 			file = path
 		}
 		return nil, exitcode.Usage.Of(yamlfile.At(file, err))
+	}
+	if beside {
+		if err := p.FitsBeside(); err != nil {
+			return nil, exitcode.Usage.Of(yamlfile.At(path, err))
+		}
 	}
 	return p, nil
 }

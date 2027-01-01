@@ -5,20 +5,25 @@ package serve
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/sineferro/roost/format/plantfile"
+	"github.com/sineferro/roost/format/roostdir"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sineferro/libhootl/testing/await"
-	"github.com/sineferro/libhootl/testing/isolate"
 	"github.com/sineferro/roost/platform/physics"
 	"github.com/sineferro/tyto/nodeapi"
 	"github.com/sineferro/tyto/nodeapi/fake"
 
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/platforms"
+	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
 )
 
@@ -37,20 +42,32 @@ func heatedHall(t *testing.T) (Config, <-chan string) {
 		t.Fatal(err)
 	}
 	cfg := attaching(t, serveNode(t, fake.Config{}))
-	text, err := os.ReadFile(hall + "plant.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Plant.File = filepath.Join(isolate.SocketDir(t), "plant.yaml")
-	text = bytes.Replace(text, []byte("\n    tray:"), []byte("\n    other:"), 1)
-	if err := os.WriteFile(s.Plant.File, text, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	k := s.Kinds["tray"]
 	k.Physics = &physics.Device{Feeds: []physics.Feed{{}}, Tells: map[string]string{physics.Exhaust: "out"},
 		Coolant: []physics.Coolant{{Inlet: "cold", Flow: "cold.flow",
 			Stream: physics.Stream{Tells: map[string]string{physics.Heat: "heat", physics.Passes: "passes"}}}}}
 	s.Kinds["tray"] = k
+	roost, err := roostdir.Open(hall + "roost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { roost.Close() })
+	data, err := os.ReadFile(hall + "roost/plants/hall.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := plant.Lookup(roost)
+	platform := find.Platform
+	find.Platform = func(name string) (*physics.Device, error) { // so that the trays say what they do
+		if name == "tray" {
+			return k.Physics, nil
+		}
+		return platform(name)
+	}
+	file, err := plantfile.Read(data, nil, find)
+	if err != nil {
+		t.Fatal(err)
+	}
 	told := make(chan string, 1000)
 	tokens := map[string]string{}
 	var lines strings.Builder
@@ -60,6 +77,9 @@ func heatedHall(t *testing.T) (Config, <-chan string) {
 			for key, v := range map[string]string{"q:chassis.power": "5000", "q:out": "500", "q:heat": "4500",
 				"q:passes": "0.6"} {
 				n.Set(key, nodeapi.Value{Text: v})
+			}
+			if name == "t1-tray-1" { // which cools down, so more goes into its coolant than it draws
+				n.Set("q:heat", nodeapi.Value{Text: "5500"})
 			}
 		}
 		if name == "t1-tray-1" {
@@ -77,7 +97,7 @@ func heatedHall(t *testing.T) (Config, <-chan string) {
 	}
 	s.Scale = oursScale
 	cfg.Fleet.Site, cfg.Fleet.Tokens = s, tokens
-	if cfg.Plant, err = plant.Read(s); err != nil {
+	if cfg.Plant, err = plant.Build(s, file); err != nil {
 		t.Fatal(err)
 	}
 	return cfg, told
@@ -87,13 +107,27 @@ func heatedHall(t *testing.T) (Config, <-chan string) {
 // that loop lost.
 func TestASiteWithAPlant(t *testing.T) {
 	t.Parallel()
+	t.Run("whole", func(t *testing.T) { withAPlant(t, func(cfg Config) Config { return cfg }) })
+	t.Run("in parts", func(t *testing.T) {
+		withAPlant(t, func(cfg Config) Config { return inParts(t, cfg, map[string][]string{"t1": nil}) })
+	})
+}
+
+func withAPlant(t *testing.T, in func(Config) Config) {
 	cfg, told := heatedHall(t)
+	cfg = in(cfg)
 	d := drive(t, cfg)
 	defer d.stop()
 	await.Within(t, told, "what the plant tells the tray") // the temperature and the flow of its coolant at once
 	var is plant.Status
 	if code := d.call("GET", "plant", "", &is); code != http.StatusOK || is.Plant.Devices["t1-tray-1"].Watts != 5000 {
 		t.Errorf("answered %d, and the tray has %+v in the plant", code, is.Plant.Devices["t1-tray-1"])
+	}
+	var totals reconcile.Totals
+	if d.call("GET", "totals", "", &totals); totals.Places["t1"].Coolant != 19000 || totals.Places["t1"].Watts != 20000 ||
+		totals.Rows["hall/row-2"].Coolant != 37000 || totals.Site.Coolant != 46000 ||
+		totals.Places["hall"].Watts != totals.Site.Watts {
+		t.Errorf("the totals are %+v", totals)
 	}
 	if code := d.call("POST", "plant/act", `{"do": "pumps/run", "of": "trays", "to": 0}`, nil); code != http.StatusNoContent {
 		t.Fatalf("the act is answered %d", code)
@@ -115,7 +149,12 @@ func TestASiteWithAPlant(t *testing.T) {
 				if code := d.call("POST", "snapshot", `{"file": `+jsonOf(file)+`}`, nil); code != http.StatusOK {
 					t.Fatalf("a snapshot is answered %d", code)
 				}
-				if b, err := os.ReadFile(file); err != nil || !strings.Contains(string(b), `"airHandlers"`) {
+				var has struct{ Heat struct{ State []byte } }
+				b, err := os.ReadFile(file)
+				if err == nil {
+					err = json.NewDecoder(bytes.NewReader(b[max(0, bytes.IndexByte(b, '{')):])).Decode(&has)
+				}
+				if err != nil || !strings.Contains(string(has.Heat.State), `"airHandlers"`) {
 					t.Errorf("the snapshot has nothing of the plant: %v", err)
 				}
 				return
@@ -172,5 +211,93 @@ func TestAPlantThatGoesOn(t *testing.T) {
 	defer d.stop()
 	if got := flow(d); got == 0 {
 		t.Error("a new beginning has the air handler off")
+	}
+}
+
+// A real updraft that is killed and comes back has the plant go on, while the site goes on without it.
+func TestAnUpdraftBeside(t *testing.T) {
+	t.Parallel()
+	program := os.Getenv("PARLIAMENT_UPDRAFT")
+	if program == "" {
+		t.Skip("PARLIAMENT_UPDRAFT names no updraft")
+	}
+	t.Run("whole", func(t *testing.T) { besideAnUpdraft(t, program, nil) })
+	t.Run("in parts", func(t *testing.T) {
+		besideAnUpdraft(t, program, map[string][]string{"t1": nil})
+	})
+}
+
+func besideAnUpdraft(t *testing.T, program string, parts map[string][]string) {
+	cfg, told := heatedHall(t)
+	dir := t.TempDir()
+	at, token := filepath.Join(dir, "s"), filepath.Join(dir, "token")
+	if err := os.WriteFile(token, []byte("a-token-of-the-test-that-is-long-enough"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	starts := func() (kill func()) {
+		cmd := exec.Command(program, "serve", "--driven", "--listen", "unix:"+at, "--token-file", token)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		kill = sync.OnceFunc(func() { cmd.Process.Kill(); cmd.Wait() })
+		t.Cleanup(kill)
+		return kill
+	}
+	cfg.Updraft = &beside.Place{Settings: beside.Settings{Address: "unix:" + at, TokenFile: token}}
+	above, lose := cfg, (func(string) func())(nil)
+	if parts != nil {
+		above, lose = apart(t, cfg, parts)
+	}
+	d := drive(t, above)
+	d.event(0, "plant-unknown", "", "no-answer")
+	kill := starts()
+	<-told
+	if code := d.call("POST", "plant/act", `{"do": "airHandler/off", "of": "hall/unit-1"}`, nil); code != 204 {
+		t.Fatalf("an act answered %d", code)
+	}
+	last := d.status().Seq
+	kill()
+	d.event(last, "plant-unknown", "", "no-answer")
+	var not struct{ Reason string }
+	if code := d.call("POST", "plant/act", `{"do": "airHandler/on", "of": "hall/unit-1"}`, &not); code != 502 ||
+		not.Reason != "no-answer" {
+		t.Errorf("an act answered %d %s", code, not.Reason)
+	}
+	if code := d.call("POST", "snapshot", `{"file": "`+filepath.Join(dir, "snap")+`"}`, &not); code != 409 ||
+		not.Reason != "plant-unknown" {
+		t.Errorf("a snapshot answered %d %s", code, not.Reason)
+	}
+	back := func() {}
+	if parts != nil { // one is lost while it is away
+		back = lose("t1")
+		d.event(last, "part-unknown", "t1", "no-answer")
+	}
+	d.act("facts/feed", `{"feed": "power", "on": false}`)
+	if back(); parts != nil {
+		d.event(last, "part-back", "t1", "")
+	}
+	if err := os.Remove(at); err != nil {
+		t.Fatal(err)
+	}
+	starts()
+	for {
+		var is struct {
+			Unknown string
+			Plant   struct {
+				Feeds map[string]struct{ Live bool }
+				Halls map[string]struct {
+					AirHandlers map[string]struct{ Flow float64 }
+				}
+			}
+		}
+		if code := d.call("GET", "plant", "", &is); code != 200 {
+			t.Fatalf("the plant answered %d", code)
+		}
+		if is.Unknown == "" && !is.Plant.Feeds["power"].Live {
+			if flow := is.Plant.Halls["hall"].AirHandlers["unit-1"].Flow; flow != 0 {
+				t.Errorf("the air handler that was off blows %v", flow)
+			}
+			return
+		}
 	}
 }

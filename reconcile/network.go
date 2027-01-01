@@ -42,10 +42,16 @@ type Networks interface {
 	Knows(a FaultAct) error
 	// LeavesMoved says whether a cable is of a network in which it is down for as long as its plug is in another port of it.
 	LeavesMoved(l site.Link) bool
+	// Reaches says whether what runs the networks can have the plug of a link, by its name, in a port, as sw-1/p0. That is so for
+	// every port that is of none of them.
+	Reaches(link, port string) bool
 	// Do does an act now, and tells the log of what changed by it, with the act's number. The error is a FaultError where the
 	// network refuses it.
 	Do(ctx context.Context, a FaultAct, id int) error
 }
+
+// ErrPort is a move of a plug to a port that what runs the networks does not have, though it is of one of them.
+var ErrPort = errors.New("reconcile: what runs the networks does not have the port")
 
 // ErrFault is a FaultAct with a kind that there is not.
 var ErrFault = errors.New("reconcile: there is no fault of the kind")
@@ -212,20 +218,29 @@ type Powered struct {
 	Incarnation, Life, Hardware int
 }
 
-// Cables gives those of now, and a channel that is closed once they may be others.
+// Cables gives those of now, and a channel that is closed once they may be others. What it gives is handed out again while
+// nothing changes, and nobody changes it.
 func (k *Keeper) Cables() (Cables, <-chan struct{}) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.settleReadings()
-	c := Cables{Links: k.model.Links(), Enclosures: map[string]Powered{}}
+	all, copied := k.powered, false
 	for name := range k.site.Enclosures {
 		e := Powered{On: k.model.Powered(name)}
 		if n := k.nodes[name]; n != nil {
 			e.Incarnation, e.Life, e.Hardware = n.incarnation, n.life, n.hardware
+		} else if r := k.above.of(name); r != nil {
+			e.Incarnation, e.Life, e.Hardware = r.Is.Incarnation, r.Is.Life, r.Hardware
 		}
-		c.Enclosures[name] = e
+		if had, is := all[name]; !is || had != e {
+			if !copied {
+				all, copied = maps.Clone(all), true
+			}
+			all[name] = e
+		}
 	}
-	return c, k.cabled
+	k.powered = all
+	return Cables{Links: k.model.Links(), Enclosures: all}, k.cabled
 }
 
 // recable requires k.mu.

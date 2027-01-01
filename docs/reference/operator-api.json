@@ -28,7 +28,7 @@
             "type": "string"
           },
           "of": {
-            "description": "What it is done to, as `hall/unit-1`, by the names of the plant file and of the site.",
+            "description": "What it is done to, as `hall/unit-1`, by the names of the plant and of the site.",
             "type": "string"
           },
           "to": {
@@ -316,6 +316,51 @@
         ],
         "type": "object"
       },
+      "AtEthernet": {
+        "properties": {
+          "listen": {
+            "description": "The UDP address for hosts' ports on other computers.",
+            "type": "string"
+          },
+          "neighbours": {
+            "description": "The file of what each switch hears by LLDP.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AtInfiniBand": {
+        "properties": {
+          "environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What a diagnostic program needs, as iblinkinfo.",
+            "type": "object"
+          },
+          "guids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The GUID of each port of a card.",
+            "type": "object"
+          },
+          "ufm": {
+            "description": "The address of UFM's API, host:port.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AtNVLink": {
+        "properties": {
+          "nmxc": {
+            "description": "The address of NMX-C, host:port.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "BMC": {
         "properties": {
           "ipmi": {
@@ -520,35 +565,35 @@
       "Carried": {
         "properties": {
           "bytes": {
-            "description": "What it carried, InfiniBand's headers among that.",
+            "description": "The bytes of the packets, with InfiniBand's headers.",
             "type": "integer"
           },
           "from": {
-            "description": "The end that it came from, as `enclosure/port`.",
+            "description": "The port that sent, as `enclosure/port`.",
             "type": "string"
           },
           "limit": {
-            "description": "What the cable may carry this way, in bytes a second.",
+            "description": "The limit, in bytes a second.",
             "type": "integer"
           },
           "lost": {
-            "description": "Packets that found no room, or were given up as they waited in a circle.",
+            "description": "The packets that had no room, or that waited in a circle.",
             "type": "integer"
           },
           "packets": {
-            "description": "In how many packets.",
+            "description": "The packets.",
             "type": "integer"
           },
           "share": {
-            "description": "How much of the limit was used, where 1 is a cable that was always full.",
+            "description": "The bytes, as a part of what the limit lets through in that time.",
             "type": "number"
           },
           "to": {
-            "description": "The end that it went to.",
+            "description": "The port at the other end.",
             "type": "string"
           },
           "waited": {
-            "description": "How much of the time packets stood still, as the far end had no room for them, 0 to 1.",
+            "description": "The part of the time in which packets waited here for room at the other end.",
             "type": "number"
           }
         },
@@ -880,11 +925,16 @@
                 "network-down",
                 "network-failed",
                 "network-trouble",
+                "network-unknown",
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-clock",
+                "part-unknown",
                 "plant-late",
+                "plant-old",
                 "plant-stands",
+                "plant-unknown",
                 "refused",
                 "restoring",
                 "token-refused"
@@ -1120,7 +1170,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What happened:\n\n- `accepted`: An operator took the site as it is. The value is the doubts that this ended.\n- `back`: A node answers again. The value is `new-run` or `new-life` where it began one.\n- `change`: A key of a node's machine changed that the site goes by: one that its kind in the site file names in `powered`, `load`, `delivers` or `share`, or that of its feed, of a port with a link, of a leak detector or of the serial number of a card in a server, at both. No other key gives one. The read `machine-changes` of `operator` has all keys.\n- `contested`: A key of a node was put right 10 times within 10 s of real time, as where another parliament has the node too. It is told once in a run of the node, and what is put right again in that node is from then on at most once a second.\n- `cut-short`: That earlier run was killed, or ended before it knew what the nodes made of an act.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A shared fact changed.\n- `foreign-scale`: Somebody else changed the scale of a node.\n- `gap`: Changes of a node were lost.\n- `half-restored`: That earlier run ended with the site half restored.\n- `late`: A node did a shared act after its instant. The value is how much after, as `120ms`.\n- `lost`: A node stopped answering. The value is `exited` where it ended, or `token-refused` for its token.\n- `missed`: A node gave no answer to a shared act or to a change of the scale.\n- `network`: A network that runs inside is in another phase, which is the value. The key is its name.\n- `network-failed`: A network that runs inside failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network that runs inside is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that of `network-fault`, and the value why.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `new-run`: A node began a new run that nobody asked for, so what tools had done to it is lost.\n- `node-failed`: Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, and the value how many, or the key is `new-life`.\n- `operator`: A node was given an act of its own API, whose operation id is the key. The value is why not, or empty.\n- `plant`: Something happened in the site's plant, as updraft works it out. The key says what, as `breaker/opened`, and the value what it is of.\n- `plant-act`: Somebody did something to the plant. The key is what, as `airHandler/off`, and the value what it was done to and the number that it took.\n- `plant-late`: The plant is worked out late, so its machines are told late of what comes to them. The value is how much time had passed since its last step, or `off` once it is on time again.\n- `plant-stands`: The plant could not be worked out, and stands still until it can. `error` has why for people.\n- `reasserted`: A node was not as it should be, and was told again.\n- `refused`: A node refused or failed a shared act or the scale.\n- `restored`: The site became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The site goes on from what an earlier run kept. The value is as that of `restored`.",
+            "description": "What happened:\n\n- `accepted`: An operator took the site as it is. The value is the doubts that this ended.\n- `back`: A node answers again. The value is `new-run` or `new-life` where it began one.\n- `change`: A key of a node's machine changed that the site goes by: one that its kind in the site file names in `powered`, `load`, `delivers` or `share`, or that of its feed, of a port with a link, of a leak detector or of the serial number of a card in a server, at both. No other key gives one. The read `machine-changes` of `operator` has all keys.\n- `contested`: A key of a node was put right 10 times within 10 s of real time, as where another parliament has the node too. It is told once in a run of the node, and what is put right again in that node is from then on at most once a second.\n- `cut-short`: That earlier run was killed, or ended before it knew what the nodes made of an act.\n- `dropped`: An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.\n- `fact`: A shared fact changed.\n- `foreign-scale`: Somebody else changed the scale of a node.\n- `gap`: Changes of a node were lost.\n- `half-restored`: That earlier run ended with the site half restored.\n- `late`: A node did a shared act after its instant. The value is how much after, as `120ms`.\n- `lost`: A node stopped answering. The value is `exited` where it ended, or `token-refused` for its token.\n- `missed`: A node gave no answer to a shared act or to a change of the scale.\n- `network`: A network that runs inside is in another phase, which is the value. The key is its name.\n- `network-failed`: A network that runs inside failed, or for another reason than before. The key is its name, the value why, in the words of `reason` in the status, and `error` has it for people.\n- `network-fault`: A fault of a network that runs inside is there, which is `on`, or gone, which is `off`. The key is the network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.\n- `network-refused`: A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that of `network-fault`, and the value why.\n- `network-trouble`: Something went wrong by itself in a network that is up, and is tried again: `on`, or `off` once it is over. The key is its name, and `error` has it for people.\n- `network-unknown`: Nothing is heard of the networks, as the flightpath beside the site is gone or does not go by it. The value is why, in the words of `reason` in the status, or `half-restored` where they did not become those of a snapshot, and `error` has it for people.\n- `new-run`: A node began a new run that nobody asked for, so what tools had done to it is lost.\n- `node-failed`: Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, and the value how many, or the key is `new-life`. The value is empty for what a part of the site had before this run.\n- `operator`: A node was given an act of its own API, whose operation id is the key. The value is why not, or empty.\n- `part-back`: A part of the site is heard of again, and was told what it missed. The key is its name.\n- `part-clock`: The clock of the computer of a part of the site is too far off the site's for acts to be at their instants there, or is no more. The key is the part's name, the value how far it is ahead, with a minus if behind, or `off`.\n- `part-unknown`: Nothing is heard of a part of the site that another program runs. Its machines go on, and what was last heard of them stands. The key is its name, the value why, in the words of `why` of `parts` in the status, and `error` has it for people.\n- `plant`: Something happened in the site's plant, as updraft works it out. The key says what, as `breaker/opened`, and the value what it is of.\n- `plant-act`: Somebody did something to the plant. The key is what, as `airHandler/off`, and the value what it was done to and the number that it took.\n- `plant-late`: The plant is worked out late, so its machines are told late of what comes to them. The value is how much time had passed since its last step, or `off` once it is on time again.\n- `plant-stands`: The plant could not be worked out, and stands still until it can. `error` has why for people.\n- `plant-unknown`: Nothing is heard of the plant, as the updraft beside the site is gone or does not go by it. The machines keep what they were told last. The value is why, in the words of `unknown` of the plant, and `error` has it for people.\n- `reasserted`: A node was not as it should be, and was told again.\n- `refused`: A node refused or failed a shared act or the scale.\n- `restored`: The site became a snapshot. The value is the doubts of that, with a space between two.\n- `resumed`: The site goes on from what an earlier run kept. The value is as that of `restored`.",
             "enum": [
               "accepted",
               "back",
@@ -1140,13 +1190,18 @@
               "network-fault",
               "network-refused",
               "network-trouble",
+              "network-unknown",
               "new-run",
               "node-failed",
               "operator",
+              "part-back",
+              "part-clock",
+              "part-unknown",
               "plant",
               "plant-act",
               "plant-late",
               "plant-stands",
+              "plant-unknown",
               "reasserted",
               "refused",
               "restored",
@@ -2011,7 +2066,7 @@
       "Moment": {
         "properties": {
           "now": {
-            "description": "The site's time.",
+            "description": "The simulated time that the answer is of.",
             "format": "date-time",
             "type": "string"
           },
@@ -2034,16 +2089,13 @@
       },
       "Network": {
         "properties": {
-          "environment": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "What a diagnostic program needs, as iblinkinfo.",
-            "type": "object"
-          },
           "error": {
             "description": "The same for people. It is no fixed text. Left out for a token that may only read.",
             "type": "string"
+          },
+          "ethernet": {
+            "$ref": "#/components/schemas/AtEthernet",
+            "description": "Of a network of this kind."
           },
           "failures": {
             "description": "How often it failed in this run. One more for the same reason is no event.",
@@ -2056,12 +2108,9 @@
             },
             "type": "array"
           },
-          "guids": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "The GUID of each port of a card that sends data.",
-            "type": "object"
+          "infiniband": {
+            "$ref": "#/components/schemas/AtInfiniBand",
+            "description": "Of a network of this kind."
           },
           "kind": {
             "description": "What it is.",
@@ -2072,43 +2121,38 @@
             ],
             "type": "string"
           },
-          "listen": {
-            "description": "The UDP address for hosts' ports on other computers.",
-            "type": "string"
-          },
-          "neighbours": {
-            "description": "The file of what each switch hears by LLDP.",
-            "type": "string"
-          },
-          "nmxc": {
-            "description": "The address of NMX-C, host:port.",
-            "type": "string"
+          "nvlink": {
+            "$ref": "#/components/schemas/AtNVLink",
+            "description": "Of a network of this kind."
           },
           "phase": {
-            "description": "Where it is in its life.",
+            "description": "Where it is in its life. Of one that is `unknown` the faults and the failures are the last that were heard of.",
             "enum": [
               "down",
               "starting",
               "up",
-              "failed"
+              "failed",
+              "unknown"
             ],
             "type": "string"
           },
           "reason": {
-            "description": "Why it failed, in one that is `failed`: a fixed word.",
+            "description": "Why it failed, in one that is `failed`, or why nothing is heard of one that is `unknown`: a fixed word.",
             "enum": [
               "ended",
               "not-started",
-              "panic"
+              "panic",
+              "free",
+              "no-answer",
+              "other-site",
+              "out-of-step",
+              "refused",
+              "split"
             ],
             "type": "string"
           },
           "trouble": {
             "description": "What went wrong by itself and is tried again, for people. Left out for a token that may only read.",
-            "type": "string"
-          },
-          "ufm": {
-            "description": "The address of UFM's API, host:port.",
             "type": "string"
           }
         },
@@ -2158,7 +2202,7 @@
             "type": "integer"
           },
           "lastRead": {
-            "description": "When it was last read, in site time.",
+            "description": "When it last told what it holds, or that nothing of it is new.",
             "format": "date-time",
             "type": "string"
           },
@@ -2189,7 +2233,8 @@
               "joining",
               "joined",
               "lost",
-              "token-refused"
+              "token-refused",
+              "unknown"
             ],
             "type": "string"
           }
@@ -2210,6 +2255,32 @@
         },
         "required": [
           "enclosure"
+        ],
+        "type": "object"
+      },
+      "Old": {
+        "properties": {
+          "at": {
+            "description": "The instant that it is told as of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pod": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "things": {
+            "description": "What is in it, each as kind and name, as 'device r1/n1'.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pod",
+          "at",
+          "things"
         ],
         "type": "object"
       },
@@ -2375,6 +2446,49 @@
         ],
         "type": "object"
       },
+      "Part": {
+        "properties": {
+          "clockOff": {
+            "description": "How far the clock of its computer is ahead of the site's, or behind it with a minus. Left out while the two agree as far as they have to.",
+            "examples": [
+              "30s"
+            ],
+            "pattern": "^[-+]?(0|([0-9.]+(h|m|s|ms|us|ns))+)$",
+            "patternDescription": "a length of time, such as 30s",
+            "type": "string"
+          },
+          "since": {
+            "description": "Since when that is so, in site time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "Whether it has answered yet, and still does.",
+            "enum": [
+              "joining",
+              "joined",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "why": {
+            "description": "Why nothing is heard of it.",
+            "enum": [
+              "free",
+              "no-answer",
+              "other-files",
+              "other-parent",
+              "out-of-step",
+              "refused"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "PathAct": {
         "additionalProperties": false,
         "properties": {
@@ -2408,36 +2522,36 @@
       "Period": {
         "properties": {
           "because": {
-            "description": "What speaks against `kept`, for people. The texts may change.",
+            "description": "Why it is not `kept`, for people. They are no fixed texts.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "cables": {
-            "description": "What went over the cables, each direction by itself. An idle one is left out.",
+            "description": "Each direction of a cable that carried or lost something.",
             "items": {
               "$ref": "#/components/schemas/Carried"
             },
             "type": "array"
           },
           "cannotWait": {
-            "description": "The ports of cards that lost packets because they know no credits.",
+            "description": "The cards that lost packets, as they cannot be told to wait.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "seconds": {
-            "description": "Its length in real time, whatever the site's scale is.",
+            "description": "How long it was.",
             "type": "number"
           },
           "spoiled": {
-            "description": "How much of it was too slow by the computer's fault or flightpath's, 0 to 1.",
+            "description": "The part of the time in which flightpath or the computer was too slow.",
             "type": "number"
           },
           "verdict": {
-            "description": "Whether it counts. Two periods can be compared if both are `kept`.",
+            "description": "Whether it can be compared with another period: only if both are `kept`.",
             "enum": [
               "cannot-tell",
               "kept",
@@ -2507,6 +2621,13 @@
             "description": "Whether its last step came late, so that the machines were told late.",
             "type": "boolean"
           },
+          "old": {
+            "description": "What of it is as it was earlier, as a part of updraft does not answer.",
+            "items": {
+              "$ref": "#/components/schemas/Old"
+            },
+            "type": "array"
+          },
           "plant": {
             "$ref": "#/components/schemas/PlantStatus",
             "description": "What goes on in it, in the form that updraft gives it."
@@ -2514,6 +2635,10 @@
           "stands": {
             "description": "Whether it stands still, as its last step could not be worked out.",
             "type": "boolean"
+          },
+          "unknown": {
+            "description": "Why nothing is heard of the updraft beside the site, as a fixed word. The plant and what the machines are told is then as it was at `at`. Left out while it is heard.",
+            "type": "string"
           }
         },
         "required": [
@@ -3087,11 +3212,16 @@
                 "network-down",
                 "network-failed",
                 "network-trouble",
+                "network-unknown",
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-clock",
+                "part-unknown",
                 "plant-late",
+                "plant-old",
                 "plant-stands",
+                "plant-unknown",
                 "refused",
                 "restoring",
                 "token-refused"
@@ -3176,6 +3306,14 @@
             "patternDescription": "a length of time, such as 30s",
             "type": "string"
           },
+          "mode": {
+            "description": "Who sets the facts: whoever asks, or of a part its site.",
+            "enum": [
+              "free",
+              "driven"
+            ],
+            "type": "string"
+          },
           "networks": {
             "additionalProperties": {
               "$ref": "#/components/schemas/Network"
@@ -3187,6 +3325,13 @@
             "description": "The site's time.",
             "format": "date-time",
             "type": "string"
+          },
+          "parts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "description": "The parts that other programs run, by name.",
+            "type": "object"
           },
           "run": {
             "description": "Another text each time that parliament starts.",
@@ -3236,11 +3381,16 @@
                 "network-down",
                 "network-failed",
                 "network-trouble",
+                "network-unknown",
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-clock",
+                "part-unknown",
                 "plant-late",
+                "plant-old",
                 "plant-stands",
+                "plant-unknown",
                 "refused",
                 "restoring",
                 "token-refused"
@@ -3266,11 +3416,16 @@
                 "network-down",
                 "network-failed",
                 "network-trouble",
+                "network-unknown",
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-clock",
+                "part-unknown",
                 "plant-late",
+                "plant-old",
                 "plant-stands",
+                "plant-unknown",
                 "refused",
                 "restoring",
                 "token-refused"
@@ -3283,6 +3438,7 @@
         "required": [
           "site",
           "run",
+          "mode",
           "networks",
           "now",
           "scale",
@@ -3330,6 +3486,80 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Total": {
+        "properties": {
+          "coolant": {
+            "description": "How much heat they say goes into their coolant now, in W. While they warm up it is less than what becomes heat in them, and while they cool down more, so it may be above `watts`. At rest what is left of `watts` goes into the air. 0 for a site without a plant, which does not ask them.",
+            "type": "number"
+          },
+          "machines": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many enclosures are in each state, by its word.",
+            "type": "object"
+          },
+          "old": {
+            "description": "How much of `watts` is as last heard, as a part of the site is unknown.",
+            "type": "number"
+          },
+          "unread": {
+            "description": "How many do not say what they draw, so that it is not in `watts`.",
+            "type": "integer"
+          },
+          "watts": {
+            "description": "What they say they draw, in W. All of it becomes heat.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "machines",
+          "watts",
+          "coolant"
+        ],
+        "type": "object"
+      },
+      "Totals": {
+        "properties": {
+          "parts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Total"
+            },
+            "description": "By part that another program runs.",
+            "type": "object"
+          },
+          "places": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Total"
+            },
+            "description": "By place, with all that is in it: racks and halls.",
+            "type": "object"
+          },
+          "pods": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Total"
+            },
+            "description": "By pod of a hall, as hall/pod.",
+            "type": "object"
+          },
+          "rows": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Total"
+            },
+            "description": "By row of a hall, as hall/row.",
+            "type": "object"
+          },
+          "site": {
+            "$ref": "#/components/schemas/Total",
+            "description": "Of all enclosures."
+          }
+        },
+        "required": [
+          "site",
+          "places"
+        ],
         "type": "object"
       },
       "TransferStatus": {
@@ -3418,11 +3648,16 @@
                 "network-down",
                 "network-failed",
                 "network-trouble",
+                "network-unknown",
                 "new-run",
                 "node-failed",
                 "not-kept",
+                "part-clock",
+                "part-unknown",
                 "plant-late",
+                "plant-old",
                 "plant-stands",
+                "plant-unknown",
                 "refused",
                 "restoring",
                 "token-refused"
@@ -3552,6 +3787,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "other-run"
                       ]
                     }
@@ -3559,7 +3795,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `other-run`: The status that is accepted is of an earlier run."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `other-run`: The status that is accepted is of an earlier run."
           },
           "413": {
             "content": {
@@ -3852,6 +4088,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "scale-refused"
                       ]
@@ -3860,7 +4097,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `scale-refused`: The nodes of `enclosures` take no other scale, each for the reason there. No node was changed."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `scale-refused`: The nodes of `enclosures` take no other scale, each for the reason there. No node was changed."
           },
           "413": {
             "content": {
@@ -4096,14 +4333,15 @@
                   "properties": {
                     "reason": {
                       "enum": [
-                        "not-started"
+                        "not-started",
+                        "part-unknown"
                       ]
                     }
                   }
                 }
               }
             },
-            "description": "Bad Gateway, with one of these reasons:\n\n- `not-started`: The enclosure's node did not come up. `cause` has the word for it."
+            "description": "Bad Gateway, with one of these reasons:\n\n- `not-started`: The enclosure's node did not come up. `cause` has the word for it.\n- `part-unknown`: Nothing is heard of the part of the site that the enclosure is in."
           },
           "503": {
             "content": {
@@ -4230,6 +4468,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -4237,7 +4476,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -4381,6 +4620,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "no-feed"
                       ]
@@ -4389,7 +4629,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it."
           },
           "413": {
             "content": {
@@ -4533,6 +4773,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -4540,7 +4781,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -4684,6 +4925,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -4691,7 +4933,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -4836,14 +5078,17 @@
                     "reason": {
                       "enum": [
                         "conflict",
-                        "half-restored"
+                        "driven",
+                        "half-restored",
+                        "other-part",
+                        "unknown-port"
                       ]
                     }
                   }
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `other-part`: The port is of another part of the site than the plug.\n- `unknown-port`: The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables is for that. Networks in parliament's process have it."
           },
           "413": {
             "content": {
@@ -4987,6 +5232,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -4994,7 +5240,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -5138,6 +5384,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored"
                       ]
                     }
@@ -5145,7 +5392,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot."
           },
           "413": {
             "content": {
@@ -5191,8 +5438,164 @@
       }
     },
     "/v0/graphql": {
+      "get": {
+        "description": "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, which is in `extensions`, but for the BMCs, which are those of now. As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+        "operationId": "graphql-get",
+        "parameters": [
+          {
+            "description": "The question, in the language of GraphQL.",
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The operation to answer, where the question has several.",
+            "in": "query",
+            "name": "operationName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The values of the variables of the question, as a JSON object.",
+            "in": "query",
+            "name": "variables",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "bad-question",
+                        "too-deep",
+                        "too-much"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "bad-question",
+                        "too-deep",
+                        "too-much"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document says.\n- `bad-question`: The question is not GraphQL, or does not fit the schema. `errors` says where.\n- `too-deep`: The question has more than 16 fields within one another.\n- `too-much`: The question asks for more than one question may."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "graphql-off"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "graphql-off"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: No questions are answered here."
+          },
+          "503": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Ask what hangs on what",
+        "tags": [
+          "Site"
+        ],
+        "x-read-only-token": true
+      },
       "post": {
-        "description": "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, whose number is in `extensions`, but for the BMCs, which are those of now. As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+        "description": "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, which is in `extensions`, but for the BMCs, which are those of now. As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
         "operationId": "graphql",
         "requestBody": {
           "content": {
@@ -5256,7 +5659,7 @@
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `bad-question`: The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.\n- `too-deep`: The question has fields within fields more than 16 deep.\n- `too-much`: The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or be of more than 8 MiB. Or the question has more than 1000 fields, more than 16 operations and fragments, or so many variables, spreads and lists that it would take long to check. Ask for less at once."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document says.\n- `bad-question`: The question is not GraphQL, or does not fit the schema. `errors` says where.\n- `too-deep`: The question has more than 16 fields within one another.\n- `too-much`: The question asks for more than one question may."
           },
           "401": {
             "description": "The token is not the API's. There is no body.",
@@ -5295,7 +5698,7 @@
                 }
               }
             },
-            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: Parliament was started with `--graphql=false`."
+            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: No questions are answered here."
           },
           "408": {
             "content": {
@@ -5382,7 +5785,7 @@
                 }
               }
             },
-            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The site is being stopped."
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
           }
         },
         "summary": "Ask what hangs on what",
@@ -5494,6 +5897,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "network-down",
                         "no-api",
@@ -5507,7 +5911,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `no-api`: The network serves no API, or its enclosure has no power.\n- `no-fault`: The network has no fault of the kind.\n- `no-manager`: The network's subnet manager does not run.\n- `no-partition`: The network has no partition of the P_Key in `of`.\n- `no-switch`: The network has no switch of the name in `of` that has power."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `no-api`: The network serves no API, or its enclosure has no power.\n- `no-fault`: The network has no fault of the kind.\n- `no-manager`: The network's subnet manager does not run.\n- `no-partition`: The network has no partition of the P_Key in `of`.\n- `no-switch`: The network has no switch of the name in `of` that has power."
           },
           "413": {
             "content": {
@@ -5613,7 +6017,7 @@
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `invalid`: No network of that name runs inside."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `invalid`: No network of that name runs."
           },
           "401": {
             "description": "The token is not the API's. There is no body.",
@@ -5667,6 +6071,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "network-down",
                         "no-limit"
                       ]
@@ -5675,7 +6080,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `network-down`: The network is not up.\n- `no-limit`: No cable of the network has a limit."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `network-down`: The network is not up.\n- `no-limit`: No cable of the network has a limit."
           },
           "413": {
             "content": {
@@ -5693,6 +6098,23 @@
               }
             },
             "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no-answer"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: The flightpath beside the site, which runs the networks, does not answer."
           },
           "503": {
             "content": {
@@ -5757,7 +6179,7 @@
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `invalid`: No network of that name runs inside."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `invalid`: No network of that name runs."
           },
           "401": {
             "description": "The token is not the API's. There is no body.",
@@ -5811,6 +6233,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "not-ended"
                       ]
                     }
@@ -5818,7 +6241,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `not-ended`: What the network ran has not ended yet. Ask again."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `not-ended`: What the network ran has not ended yet. Ask again."
           },
           "413": {
             "content": {
@@ -5845,6 +6268,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "no-answer",
                         "not-started"
                       ]
                     }
@@ -5852,7 +6276,7 @@
                 }
               }
             },
-            "description": "Bad Gateway, with one of these reasons:\n\n- `not-started`: The network failed again. The status has why."
+            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: The flightpath beside the site, which runs the networks, does not answer.\n- `not-started`: The network failed again. The status has why."
           },
           "503": {
             "content": {
@@ -6465,9 +6889,11 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
                         "no-plant",
                         "node-says-that",
+                        "restoring",
                         "site-says-that"
                       ]
                     }
@@ -6475,7 +6901,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-plant`: The site file names no plant.\n- `node-says-that`: The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.\n- `site-says-that`: The site says whether a bus is up or an enclosure has power, and the plant follows. `detail` names the call."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-plant`: The site file names no plant.\n- `node-says-that`: The node of the enclosure says what it draws and gives off. Act on the node, or pull the enclosure.\n- `restoring`: The site is to become a snapshot, which has the plant as it was then. Ask again once it is that.\n- `site-says-that`: The site says whether a bus is up or an enclosure has power, and the plant follows. `detail` names the call."
           },
           "413": {
             "content": {
@@ -6493,6 +6919,23 @@
               }
             },
             "description": "Request Entity Too Large, with one of these reasons:\n\n- `too-large`: The body has more than 65536 bytes."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no-answer"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Gateway, with one of these reasons:\n\n- `no-answer`: The node did not answer."
           }
         },
         "summary": "Do something to the plant",
@@ -6505,7 +6948,7 @@
     },
     "/v0/restore": {
       "post": {
-        "description": "Makes the site what it was in a snapshot, and answers once it is. Site time goes on from where it is. But for [`half-restored`](../guides/operator.md#a-restore-that-does-not-reach-every-node), and `site-stands`, a refusal has changed nothing.",
+        "description": "Makes the site what it was in a snapshot, and answers once it is. Site time goes on from where it is. But for [`half-restored`](../guides/operator.md#a-restore-that-does-not-reach-every-node), `site-stands` and `networks-not-restored`, a refusal has changed nothing.",
         "operationId": "restore",
         "requestBody": {
           "content": {
@@ -6619,7 +7062,11 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "half-restored",
+                        "network-down",
+                        "network-unknown",
+                        "networks-not-restored",
                         "no-snapshot",
                         "not-joined",
                         "not-restored",
@@ -6629,6 +7076,7 @@
                         "other-plant",
                         "other-roost",
                         "other-site",
+                        "plant-unknown",
                         "scale-refused",
                         "site-stands"
                       ]
@@ -6637,7 +7085,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `not-restored`: A node did not stand still, or refuses its part for the reason there, and no node was changed. `detail` may have the versions of tyto.\n- `other-accounts`: The snapshot is of a site with other accounts.\n- `other-name`: The snapshot is of a site with another name.\n- `other-networks`: The snapshot has a network that does not run inside, or that did not take its state.\n- `other-plant`: The snapshot is of a site with another plant, or with none, or this one has none.\n- `other-roost`: The snapshot is of a site with another roost.\n- `other-site`: The snapshot is of a site with another file.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC.\n- `site-stands`: The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale that it had. It goes on by a scale, or by another restore."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-down`: The network is not up.\n- `network-unknown`: The flightpath beside the site, which runs the networks, does not answer.\n- `networks-not-restored`: The site is the snapshot's and goes on, but its networks did not become that, as what runs them failed or hung. They may be so in part, or later. Restore once more when they are up.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `not-restored`: A node did not stand still, or refuses its part for the reason there, and no node was changed. `detail` may have the versions of tyto.\n- `other-accounts`: The snapshot is of a site with other accounts.\n- `other-name`: The snapshot is of a site with another name.\n- `other-networks`: The snapshot has a network that does not run, or that does not take its state.\n- `other-plant`: The snapshot is of a site with another plant, or with none, or this one has none.\n- `other-roost`: The snapshot is of a site with another roost.\n- `other-site`: The snapshot is of a site with another file.\n- `plant-unknown`: The updraft beside the site, which works the plant out, does not answer.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC.\n- `site-stands`: The site is the snapshot's and is whole, but stands at scale 0, as nodes did not take the scale that it had. It goes on by a scale, or by another restore."
           },
           "413": {
             "content": {
@@ -6838,17 +7286,20 @@
                     "reason": {
                       "enum": [
                         "conflict",
+                        "driven",
                         "half-restored",
                         "held-by-another",
                         "no-feed",
-                        "site-holds"
+                        "other-part",
+                        "site-holds",
+                        "unknown-port"
                       ]
                     }
                   }
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.\n- `site-holds`: The site does that itself. `enclosures` has the call to use."
+            "description": "Conflict, with one of these reasons:\n\n- `conflict`: The port has the plug of a link's first end, which never moves.\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `held-by-another`: What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told.\n- `no-feed`: The kind of the enclosure, or of one that sits in it, names no `feed`, so its node cannot be told that its AC is gone, and would keep it. Name it in the site file, or start parliament with `--roost`, which has it.\n- `other-part`: The port is of another part of the site than the plug.\n- `site-holds`: The site does that itself. `enclosures` has the call to use.\n- `unknown-port`: The flightpath beside the site does not have the switch or host of the port in `to`, as none of its cables is for that. Networks in parliament's process have it."
           },
           "413": {
             "content": {
@@ -6984,6 +7435,7 @@
                   "properties": {
                     "reason": {
                       "enum": [
+                        "driven",
                         "not-pending"
                       ]
                     }
@@ -6991,7 +7443,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `not-pending`: The act is under way, was done or was taken back, or is the end of a move of plugs, which cannot be."
+            "description": "Conflict, with one of these reasons:\n\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `not-pending`: The act is under way, was done or was taken back, or is the end of a move of plugs, which cannot be."
           },
           "413": {
             "content": {
@@ -7167,10 +7619,13 @@
                     "reason": {
                       "enum": [
                         "act-scheduled",
+                        "driven",
                         "exists",
                         "half-restored",
+                        "network-unknown",
                         "no-snapshot",
                         "not-joined",
+                        "plant-unknown",
                         "scale-refused"
                       ]
                     }
@@ -7178,7 +7633,7 @@
                 }
               }
             },
-            "description": "Conflict, with one of these reasons:\n\n- `act-scheduled`: Somebody put an act into a node's schedule, which no snapshot has: `pending`.\n- `exists`: There is a file of that name.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC."
+            "description": "Conflict, with one of these reasons:\n\n- `act-scheduled`: Somebody put an act into a node's schedule, which no snapshot has: `pending`.\n- `driven`: This is a part of a site, which the parliament above it drives. Ask that.\n- `exists`: There is a file of that name.\n- `half-restored`: A restore did not reach every node. Until another does, the site takes no act, scale or snapshot.\n- `network-unknown`: The flightpath beside the site, which runs the networks, does not answer.\n- `no-snapshot`: A node gives no snapshot, or one over 16 MiB, which is `too-big`, or was too late for the instant each time, which is `late`, or ended meanwhile, which is `no-answer` or `not-taken`.\n- `not-joined`: A node does not answer, or an enclosure has none that the snapshot has one for.\n- `plant-unknown`: The updraft beside the site, which works the plant out, does not answer.\n- `scale-refused`: The nodes of `enclosures` take no other scale or cannot stand still, as one that runs a virtual machine or an emulated BMC."
           },
           "413": {
             "content": {
@@ -7267,6 +7722,39 @@
           }
         },
         "summary": "The whole site as it is",
+        "tags": [
+          "Site"
+        ],
+        "x-read-only-token": true
+      }
+    },
+    "/v0/totals": {
+      "get": {
+        "description": "Adds up what the machines were last read to say, for each place, row and pod, for each part that another program runs, and for the site. See [totals](../guides/operator.md#totals).",
+        "operationId": "totals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Totals"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The watts, the heat and the machines of each place",
         "tags": [
           "Site"
         ],

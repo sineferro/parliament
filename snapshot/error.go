@@ -23,32 +23,42 @@ type Error struct {
 
 // The Reason of an Error. An error says it by the texts below.
 const (
-	NotJoined     = "not-joined"
-	NoSnapshot    = "no-snapshot"
-	ScaleRefused  = "scale-refused"
-	ActScheduled  = "act-scheduled"
-	HalfRestored  = "half-restored"
-	SiteStands    = "site-stands"
-	NotRestored   = "not-restored"
-	NotSnapshot   = "not-snapshot"
-	OtherVersion  = "other-version"
-	OtherSite     = "other-site"
-	OtherName     = "other-name" // whose nodes have other identities
-	OtherAccounts = "other-accounts"
-	OtherRoost    = "other-roost"
-	OtherNetworks = "other-networks"
-	OtherPlant    = "other-plant"
+	NotJoined      = "not-joined"
+	NoSnapshot     = "no-snapshot"
+	ScaleRefused   = "scale-refused"
+	ActScheduled   = "act-scheduled"
+	HalfRestored   = "half-restored"
+	SiteStands     = "site-stands"
+	NetworkUnknown = "network-unknown"
+	PlantUnknown   = "plant-unknown"
+	NetworkDown    = reconcile.NetworkDown
+	NotRestored    = "not-restored"
+	NotSnapshot    = "not-snapshot"
+	OtherVersion   = "other-version"
+	OtherSite      = "other-site"
+	OtherName      = "other-name" // whose nodes have other identities
+	OtherAccounts  = "other-accounts"
+	OtherRoost     = "other-roost"
+	OtherNetworks  = "other-networks"
+	OtherPlant     = "other-plant"
+
+	// The networks alone are not what they were.
+	NetworksNotRestored = "networks-not-restored"
 )
 
 // What is wrong with the site or its nodes.
 var ofSite = map[string]string{
-	NotJoined:    "a node does not answer, is not there, or has yet to be read",
-	NoSnapshot:   "a node gives no snapshot",
-	ScaleRefused: "a node does not take the scale, so the site cannot stand, or go on",
-	ActScheduled: "a node's schedule holds an act that somebody else put there",
-	HalfRestored: "the restore did not reach every node",
-	SiteStands:   "the site is as the snapshot, and stands, as a node does not take its scale",
-	NotRestored:  "a node did not stand still, or refuses its part, and nothing changed",
+	NotJoined:           "a node does not answer, is not there, or has yet to be read",
+	NoSnapshot:          "a node, or what runs the networks or the plant, gives no snapshot",
+	ScaleRefused:        "a node does not take the scale, so the site cannot stand, or go on",
+	ActScheduled:        "a node's schedule holds an act that somebody else put there",
+	HalfRestored:        "the restore did not reach every node",
+	SiteStands:          "the site is as the snapshot, and stands, as a node does not take its scale",
+	NetworkUnknown:      "what runs the networks does not answer",
+	PlantUnknown:        "the updraft that works the plant out does not answer",
+	NetworkDown:         "a network is down, and the snapshot has faults of it",
+	NetworksNotRestored: "the site is as the snapshot and goes on, but for its networks, which did not become that in time",
+	NotRestored:         "a node did not stand still, or refuses its part, and nothing changed",
 }
 
 // What is wrong with the file, or makes it one of something else.

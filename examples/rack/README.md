@@ -6,7 +6,7 @@ machine:
 - [tyto](https://github.com/sineferro/tyto) runs each of the twelve as a process with a BMC of its own, which answers Redfish.
 - parliament starts them and holds what they share: two feeds, a busbar that either shelf can hold up, 16 NVLink cables in four
   cartridges, and 12 InfiniBand cables. [rack.yaml](rack.yaml) says what is where.
-- The [networks inside](../../docs/guides/operator.md#networks-inside) are those of [networks.yaml](networks.yaml): the NVLink
+- The [networks inside](../../docs/guides/operator.md#networks-inside) are those of [simulators.yaml](simulators.yaml): the NVLink
   that the cables make, served as NMX-C, the protocol that a manager of such a rack asks for GPUs.
 
 ## Run it
@@ -14,11 +14,11 @@ machine:
 You need Go 1.27, git, curl and jq, on Linux, macOS or a BSD. In an empty directory:
 
 ```sh
-GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.17.0
+GOBIN=$PWD/bin go install github.com/sineferro/tyto@v0.18.0
 for name in flightpath parliament; do git clone --depth 1 https://github.com/sineferro/$name; done
 go build -C parliament -o ../bin/ .
 (umask 077; echo 'admin:example-password-1:Administrator' > accounts)
-bin/parliament serve parliament/examples/rack/rack.yaml --networks parliament/examples/rack/networks.yaml \
+bin/parliament serve parliament/examples/rack/rack.yaml --simulators parliament/examples/rack/simulators.yaml \
   --tyto bin/tyto --roost parliament/examples/rack/roost --accounts accounts --dir run --listen 127.0.0.1:7080
 ```
 
@@ -48,7 +48,7 @@ curl -sk -u admin:example-password-1 $gpu/Ports/NVLink_0 | jq .ActiveWidth
 The GPUs of the domain, by NMX-C. `buf` is only a client here, which Go fetches and builds the first time:
 
 ```sh
-nmxc=$(curl -s -H "$auth" $api/status | jq -r .networks.nvl.nmxc)
+nmxc=$(curl -s -H "$auth" $api/status | jq -r .networks.nvl.nvlink.nmxc)
 gpus() {
   go run github.com/bufbuild/buf/cmd/buf@v1.76.0 curl --schema flightpath/internal/nmxc/pb --protocol grpc --http2-prior-knowledge \
     http://$nmxc/nmx_c.NMX_Controller/GetGpuInfoList | jq -r '.gpuInfoList[] | "\(.gpuUid) \(.gpuHealth)"'
@@ -79,7 +79,7 @@ curl -sk -u admin:example-password-1 $gpu | jq '.SerialNumber, .Oem'
 ## InfiniBand
 
 Each tray has two InfiniBand adapters, `hca0` cabled to `leaf-1` and `hca1` to `leaf-2`, and both leaves are cabled to `spine-1`
-and `spine-2`. On Linux, with ibsim, OpenSM and the diagnostics of rdma-core, that fabric runs too. Add this to `networks.yaml`,
+and `spine-2`. On Linux, with ibsim, OpenSM and the diagnostics of rdma-core, that fabric runs too. Add this to `simulators.yaml`,
 with the paths that yours have:
 
 ```yaml
@@ -91,7 +91,7 @@ Start parliament again with it. Look at the links, pull a cable, and look again:
 
 ```sh
 links() {
-  env $(curl -s -H "$auth" $api/status | jq -r '.networks.ib.environment | to_entries[] | "\(.key)=\(.value)"') \
+  env $(curl -s -H "$auth" $api/status | jq -r '.networks.ib.infiniband.environment | to_entries[] | "\(.key)=\(.value)"') \
     iblinkinfo -l | grep LinkUp
 }
 links

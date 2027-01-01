@@ -68,12 +68,18 @@ var anAct = refuses(map[int][]string{
 }, nil)
 
 // aMove is what one that can move a plug is refused with.
-var aMove = append(refuses(map[int][]string{http.StatusConflict: {"conflict"}}, nil), anAct...)
+var aMove = append(refuses(map[int][]string{http.StatusConflict: {"conflict", otherPart, unknownPort}}, nil), anAct...)
 
 // maxOperated is the most of a body that hands an act on: what tyto takes of the numbers of a large machine.
 const maxOperated = 1 << 20
 
-const noFeed = "no-feed" // nothing could tell the node of its AC
+const (
+	noFeed      = "no-feed"      // nothing could tell the node of its AC
+	otherPart   = "other-part"   // a plug stays in the part of the site that it is in
+	unknownPort = "unknown-port" // a flightpath beside the site does not have it
+)
+
+const noFlightpath = "The flightpath beside the site, which runs the networks, does not answer."
 
 const heldByAnother = "What an enclosure sits in holds that, and changes it by its own power, or a card holds it at what it " +
 	"sits in, as each of its numbers, and changes it by the act on itself. `heldBy` has which holds it. No node was told."
@@ -101,7 +107,7 @@ func (s *server) calls() []operator.Call {
 		"site-holds":      "The site does that itself, and no node was told. `enclosures` has the call to use.",
 		"held-by-another": heldByAnother,
 	})
-	return []operator.Call{
+	return append(s.questions(), []operator.Call{
 		{
 			Method: "GET", Path: "/v0/openapi.json", ID: "openapi", Group: groupSite, Summary: "This document",
 			Readers: true,
@@ -132,23 +138,6 @@ func (s *server) calls() []operator.Call {
 			Do: operator.Gives(s.layout),
 		},
 		{
-			Method: "POST", Path: graphqlPath, ID: "graphql", Group: groupSite, Summary: "Ask what hangs on what",
-			Readers: true,
-			Text: "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the " +
-				"site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\n" +
-				"All of an answer is of one moment, whose number is in `extensions`, but for the BMCs, which are those of now. " +
-				"As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the " +
-				"whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type " +
-				"`application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
-			Example: `{"query": "{feed(name: \"whip-1\") {on powers {name}}}"}`,
-			Refuses: refuses(map[int][]string{
-				http.StatusBadRequest:         {"bad-body", badQuestion, tooDeep, tooMuch},
-				http.StatusNotFound:           {graphqlOff},
-				http.StatusServiceUnavailable: {"stopping"},
-			}, nil),
-			Refused: inGraphQL, Do: operator.Gives(s.graphql),
-		},
-		{
 			Method: "GET", Path: "/v0/clock", ID: "clock", Group: groupSite, Summary: "The site's time",
 			Readers: true,
 			Text:    "Gives the site's time and its scale.",
@@ -176,7 +165,9 @@ func (s *server) calls() []operator.Call {
 			Summary: "What the BMCs' clocks show",
 			Text: "Reads the clock of each BMC, all enclosures at once, and gives how far it is ahead of the site's time. " +
 				"See [the BMCs' clocks](../guides/operator.md#the-bmcs-clocks).",
-			Do: operator.Gives(func(ctx context.Context, _ *struct{}) (clocks, error) { return s.clocks(ctx), nil }),
+			Do: operator.Gives(func(ctx context.Context, _ *struct{}) (clocks, error) {
+				return s.clocks(ctx, !operator.MayDoEverything(ctx)), nil
+			}),
 		},
 		{
 			Method: "GET", Path: "/v0/alarms", ID: "alarms", Group: groupSite,
@@ -185,6 +176,14 @@ func (s *server) calls() []operator.Call {
 			Text: "Reads the alarms of each machine, all enclosures at once, and gives those that stand. To set or clear one, " +
 				"pass on the node's acts. See [the alarms of the machines](../guides/operator.md#the-alarms-of-the-machines).",
 			Do: operator.Gives(func(ctx context.Context, _ *struct{}) (alarms, error) { return s.alarms(ctx), nil }),
+		},
+		{
+			Method: "GET", Path: "/v0/totals", ID: "totals", Group: groupSite,
+			Readers: true,
+			Summary: "The watts, the heat and the machines of each place",
+			Text: "Adds up what the machines were last read to say, for each place, row and pod, for each part that another " +
+				"program runs, and for the site. See [totals](../guides/operator.md#totals).",
+			Do: operator.Gives(func(context.Context, *struct{}) (reconcile.Totals, error) { return s.Keeper.Totals(), nil }),
 		},
 		{
 			Method: "GET", Path: "/v0/enclosures", ID: "enclosures", Group: groupSite, Summary: "Where the BMCs are",
@@ -202,7 +201,7 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid"},
 				http.StatusConflict:           {"not-exited"},
-				http.StatusBadGateway:         {"not-started"},
+				http.StatusBadGateway:         {"not-started", reconcile.PartUnknown},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, nil),
 			Do: operator.Does(s.start),
@@ -342,7 +341,8 @@ func (s *server) calls() []operator.Call {
 			Example: `{"do": "airHandler/off", "of": "hall/unit-1"}`,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body", "invalid"},
-				http.StatusConflict:   {noPlant, nodeSaysThat, siteSaysThat, snapshot.HalfRestored},
+				http.StatusConflict:   {noPlant, nodeSaysThat, siteSaysThat, snapshot.HalfRestored, restoring},
+				http.StatusBadGateway: {reconcile.NoAnswer},
 			}, map[string]string{"invalid": "There is no such act, or nothing that it can be done to. `detail` has which."}),
 			Do: operator.Does(s.plantAct),
 		},
@@ -355,11 +355,12 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid"},
 				http.StatusConflict:           {"not-ended"},
-				http.StatusBadGateway:         {"not-started"},
+				http.StatusBadGateway:         {reconcile.NoAnswer, "not-started"},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
-				"invalid":     "No network of that name runs inside.",
-				"not-started": "The network failed again. The status has why.",
+				"invalid":          "No network of that name runs.",
+				"not-started":      "The network failed again. The status has why.",
+				reconcile.NoAnswer: noFlightpath,
 			}),
 			Do: operator.Does(s.startNetwork),
 		},
@@ -374,8 +375,9 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest:         {"bad-body", "invalid"},
 				http.StatusConflict:           {reconcile.NetworkDown, noLimit},
+				http.StatusBadGateway:         {reconcile.NoAnswer},
 				http.StatusServiceUnavailable: {"stopping"},
-			}, map[string]string{"invalid": "No network of that name runs inside."}),
+			}, map[string]string{"invalid": "No network of that name runs.", reconcile.NoAnswer: noFlightpath}),
 			Do: operator.Gives(s.period),
 		},
 		{
@@ -418,8 +420,9 @@ func (s *server) calls() []operator.Call {
 				"is nearer than the lead is done at once, and has a number too.",
 			Example: `{"act": "facts-feed", "body": {"feed": "whip-1", "on": false}, "after": "10s"}`,
 			Refuses: refuses(map[int][]string{
-				http.StatusBadRequest:         {"bad-body", "invalid", "past", "no-act"},
-				http.StatusConflict:           {"conflict", "site-holds", "held-by-another", noFeed, snapshot.HalfRestored},
+				http.StatusBadRequest: {"bad-body", "invalid", "past", "no-act"},
+				http.StatusConflict: {"conflict", otherPart, unknownPort, "site-holds", "held-by-another", noFeed,
+					snapshot.HalfRestored},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{
 				"no-act": "There is no such act, it is none that can wait, or the tyto of the nodes of `enclosures` does not " +
@@ -446,7 +449,7 @@ func (s *server) calls() []operator.Call {
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body"},
 				http.StatusConflict: {"exists", snapshot.NotJoined, snapshot.NoSnapshot, snapshot.ScaleRefused,
-					snapshot.ActScheduled, snapshot.HalfRestored},
+					snapshot.ActScheduled, snapshot.HalfRestored, snapshot.NetworkUnknown, snapshot.PlantUnknown},
 				http.StatusNotFound:            {"no-file"},
 				http.StatusInternalServerError: {"not-written"},
 				http.StatusServiceUnavailable:  {"stopping"},
@@ -457,18 +460,19 @@ func (s *server) calls() []operator.Call {
 		{
 			Method: "POST", Path: "/v0/restore", ID: "restore", Group: groupSnapshots, Summary: "Become a snapshot",
 			Text: "Makes the site what it was in a snapshot, and answers once it is. Site time goes on from where it is. But " +
-				"for [`half-restored`](../guides/operator.md#a-restore-that-does-not-reach-every-node), and " +
-				"`site-stands`, a refusal has changed nothing.",
+				"for [`half-restored`](../guides/operator.md#a-restore-that-does-not-reach-every-node), " +
+				"`site-stands` and `networks-not-restored`, a refusal has changed nothing.",
 			Example: `{"file": "/home/me/all-up"}`,
 			Refuses: refuses(map[int][]string{
 				http.StatusBadRequest: {"bad-body", snapshot.NotSnapshot, snapshot.OtherVersion},
 				http.StatusNotFound:   {"no-file"},
 				http.StatusConflict: {snapshot.OtherSite, snapshot.OtherName, snapshot.OtherAccounts, snapshot.OtherRoost,
 					snapshot.NotJoined, snapshot.NoSnapshot, snapshot.ScaleRefused, snapshot.NotRestored, snapshot.HalfRestored,
-					snapshot.SiteStands, snapshot.OtherNetworks, snapshot.OtherPlant},
+					snapshot.SiteStands, snapshot.NetworksNotRestored, snapshot.OtherNetworks, snapshot.OtherPlant,
+					snapshot.NetworkUnknown, snapshot.NetworkDown, snapshot.PlantUnknown},
 				http.StatusServiceUnavailable: {"stopping"},
 			}, map[string]string{"bad-body": "`file` is not there, or no whole path."}),
 			Do: operator.Gives(s.restore),
 		},
-	}
+	}...)
 }

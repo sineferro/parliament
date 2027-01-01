@@ -72,7 +72,7 @@ func TestRackNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, stop := launchWith(t, run, string(text), append(options, "--networks", rack+"networks.yaml")...)
+	o, stop := launchWith(t, run, string(text), append(options, "--simulators", rack+"simulators.yaml")...)
 	o.call("POST", "/v0/clock/scale", `{"scale": 10}`, nil)
 	inventory, err := os.ReadFile(filepath.Join(run, "inventory"))
 	if err != nil {
@@ -126,13 +126,13 @@ func TestRackNetworks(t *testing.T) {
 		t.Fatalf("there are %d GPUs", len(ids))
 	}
 	var status struct {
-		Networks map[string]struct{ NMXC string }
+		Networks map[string]struct{ NVLink struct{ NMXC string } }
 	}
 	o.call("GET", "/v0/status", "", &status)
 	until := func(what string, is func(answer []byte, err error) bool) {
 		t.Helper()
 		for {
-			answer, err := gpus(o.ctx, status.Networks["nvl"].NMXC)
+			answer, err := gpus(o.ctx, status.Networks["nvl"].NVLink.NMXC)
 			if is(answer, err) {
 				return
 			}

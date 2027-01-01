@@ -72,9 +72,10 @@ long.
 **How.** The changes of a node come with its seed, which is another in each run. A node that was given one with `--seed` has it in
 every run, and is told apart by the time of the machine's last change.
 
-**Trap.** A node that did not answer for a while is no new run. It is `lost` after five seconds and at least `reconcile.minTries`
-failed reads: a pause of this process is not one of the node. Where a look at its clock was under way as it went silent, it is
-`lost` only once that has ended, up to `timing.settling` later.
+**Trap.** A node that did not answer for a while is no new run. It is `lost` after `--lost-after`, five seconds by default, and at
+least `reconcile.minTries` failed reads: a pause of this process is not one of the node. One that had joined and is refused as
+often in a row at its address has ended, and is `lost` without that time. Where a look at its clock was under way as it went
+silent, it is `lost` only once that has ended, up to `timing.settling` later.
 
 ## What the next run goes on from
 

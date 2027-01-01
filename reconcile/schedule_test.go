@@ -83,7 +83,10 @@ func TestTakenBackWhileOthersWaitForIt(t *testing.T) {
 				go func() { defer close(first); r.act(cable(true)) }()
 				synctest.Wait()
 				id := r.later(every+after/2, bus(true)) // before the instant that the snapshot can have
-				go func() { defer close(shot); _, _ = r.k.Snapshot(r.Context(), take, 0, func() {}) }()
+				go func() {
+					defer close(shot)
+					_, _ = r.k.Snapshot(r.Context(), take, 0, time.Minute, func(context.Context) {})
+				}()
 				synctest.Wait()
 				r.want("calls while the act is due", len(r.timing.calls()), 1)
 				takeBack(r.k, id)

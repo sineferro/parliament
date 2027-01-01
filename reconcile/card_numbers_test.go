@@ -109,6 +109,13 @@ func (u *unread) Changes(ctx context.Context, after uint64) (nodeapi.Changes, er
 	return u.Node.Changes(ctx, after)
 }
 
+func (u *unread) ChangesWait(ctx context.Context, after uint64, mark string, wait time.Duration) (nodeapi.Changes, error) {
+	if wait == 0 {
+		return u.Changes(ctx, after)
+	}
+	return u.Node.ChangesWait(ctx, after, mark, wait)
+}
+
 func (u *unread) shut() (open func()) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -380,12 +387,13 @@ func TestTheNumbersAtAnOldServer(t *testing.T) {
 	run(t, func(r *rig, s *site.Site, a, b *fake.Config) {
 		addressed(r, s, a, b)
 		a.Old = true
+		r.wrap = func(n *fake.Node) nodeapi.Node { return former{n, r.clk} }
 	}, func(r *rig) {
 		r.passes(5)
 		r.want("its serial number", r.at(slotSerial), "A-1")
 		r.want("what differs", r.k.State().Enclosures["a"].Differs, []Difference{{slotSerial, "A-1", "B-1", true, false}})
 		r.want("told", r.told(), []string(nil))
-		r.join("a", r.a, 2)
+		r.join("a", former{r.a, r.clk}, 2)
 		r.passes(5)
 		r.want("told as it joins", r.told(), []string{"refused a " + slotSerial + "=B-1"})
 	})
@@ -597,7 +605,10 @@ func TestARestoreOfACardThatItsServerWasNotToldOf(t *testing.T) {
 			run(t, addressed, func(r *rig) {
 				r.misseat()
 				had := r.saves()
+				r.a.Silence() // or it would be told as soon as the card is read
 				r.gives(c.act, c.body)
+				synctest.Wait()
+				r.a.Answer()
 				restores := r.shoot()
 				r.want("the server is not told yet", r.at(slotSerial), "B-1")
 				r.passes(3)

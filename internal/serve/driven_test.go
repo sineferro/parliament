@@ -58,6 +58,10 @@ func TestDriven(t *testing.T) {
 			t.Parallel()
 			d.test(t, drivenSite(t))
 		})
+		t.Run("in parts/"+d.name, func(t *testing.T) {
+			t.Parallel()
+			d.test(t, inParts(t, drivenSite(t), map[string][]string{"r1": nil}))
+		})
 	}
 }
 
@@ -83,7 +87,7 @@ func TestContractNamesItsTests(t *testing.T) {
 func drivenSite(t *testing.T) Config {
 	t.Helper()
 	const port, width = "card1", 16
-	s := &site.Site{Scale: 1, Places: map[string]site.Place{"r1": {}}, Feeds: map[string]site.Feed{"whip": {}},
+	s := &site.Site{Scale: 1, Places: map[string]site.Place{"r1": {}, "r2": {}}, Feeds: map[string]site.Feed{"whip": {}},
 		Kinds: map[string]site.Kind{"tray": {Platform: "riser", Bundle: "b1", Feed: "feed-a",
 			Ports: map[string]int{port: width}}},
 		Enclosures: map[string]site.Enclosure{},
@@ -92,8 +96,8 @@ func drivenSite(t *testing.T) Config {
 	dir := isolate.SocketDir(t)
 	cfg := Config{Listen: "unix:" + filepath.Join(dir, "s"), Log: slog.New(slog.DiscardHandler), Keep: true,
 		Fleet: fleet.Config{Name: "demo", Dir: filepath.Join(dir, "run"), Clock: clock.Real(), Site: s, Parallel: 2}}
-	for _, name := range []string{"n-1", "n-2"} {
-		s.Enclosures[name] = site.Enclosure{Kind: "tray", From: []string{"whip"}, Need: 1}
+	for name, rack := range map[string]string{"n-1": "r1", "n-2": "r2"} {
+		s.Enclosures[name] = site.Enclosure{Kind: "tray", At: site.Position{Place: rack}, From: []string{"whip"}, Need: 1}
 	}
 	if tyto, roost := realnode.Find(t); tyto != "" {
 		cfg.Fleet.Tyto, cfg.Fleet.Roost, cfg.Fleet.Accounts = tyto, roost, filepath.Join(dir, "accounts")
@@ -621,6 +625,7 @@ func aBadSnapshotChangesNothing(t *testing.T, cfg Config) {
 	dir := isolate.SocketDir(t)
 	other, broken := filepath.Join(dir, "other"), filepath.Join(dir, "broken")
 	another := cfg
+	another.Whole, another.Fleet.Site, another.Parts = nil, cfg.whole(), nil // as the parts are of the other name
 	another.Fleet.Name, another.Keep = "another", false
 	d := drive(t, another)
 	d.act("snapshot", `{"file": "`+other+`"}`)

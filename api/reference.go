@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/api/gqlcall"
 	"github.com/sineferro/libhootl/api/gqlguard"
 	"github.com/sineferro/libhootl/api/operator"
 	updraft "github.com/sineferro/updraft/plant"
@@ -20,6 +21,7 @@ import (
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/facts"
+	"github.com/sineferro/parliament/internal/beside"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -53,15 +55,16 @@ func (s *server) api() *operator.API {
 		Info: huma.Info{Title: "parliament operator API", Version: "v0", Description: aboutAPI},
 		Token: "The token of the file that `serve` names as `tokenFile`, or one of `--read-token-file` for the calls whose " +
 			"`" + forReaders + "` is true.",
-		Groups: groups, Calls: s.calls(), ReadOnly: reasonTexts[operator.ReadOnly],
+		Groups: groups, Calls: s.drivenCalls(s.calls()), ReadOnly: reasonTexts[operator.ReadOnly],
 		Names: names, Words: words, Mend: mend(),
 		Refusal: refusal{}, Refuse: s.refuse,
 		Write: func(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) },
 	})
-	question := a.Document().(object)["paths"].(object)[graphqlPath].(object)["post"].(object)
-	for _, response := range question["responses"].(object) {
-		if content, is := response.(object)["content"].(object); is {
-			content[gqlguard.ContentType] = content[jsonType]
+	for _, question := range a.Document().(object)["paths"].(object)[gqlcall.Path].(object) {
+		for _, response := range question.(object)["responses"].(object) {
+			if content, is := response.(object)["content"].(object); is {
+				content[gqlguard.ContentType] = content["application/json"]
+			}
 		}
 	}
 	return a
@@ -97,10 +100,12 @@ var words = map[string][]string{
 		facts.CauseUnread, facts.CausePower},
 	"Event.kind": slices.Sorted(maps.Keys(events.Kinds)),
 	"Node.state": {reconcile.Absent, reconcile.Joining, reconcile.Joined, reconcile.Lost,
-		reconcile.TokenRefused},
+		reconcile.TokenRefused, reconcile.Unknown},
+	"Part.state":             {reconcile.Joining, reconcile.Joined, reconcile.Unknown},
+	"Part.why":               beside.OfPart,
 	"Network.kind":           {fabrics.Ethernet, fabrics.Infiniband, fabrics.NVLink},
 	"Network.reason":         fabrics.Reasons,
-	"Network.phase":          {fabrics.Down, fabrics.Starting, fabrics.Up, fabrics.Failed},
+	"Network.phase":          {fabrics.Down, fabrics.Starting, fabrics.Up, fabrics.Failed, fabrics.Unknown},
 	"Fault.kind":             fabrics.Faults,
 	"Period.verdict":         fabrics.Verdicts,
 	"MAC.role":               {"host", "bmc"},

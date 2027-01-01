@@ -8,14 +8,15 @@ import (
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/fabrics"
+	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/snapshot"
 )
 
 // whys is every word that whyNot gives.
 var whys = []string{"absent", "contested", "cut-short", "differs", "dropped", "foreign-scale", "half-restored", "late", "lost",
-	"missed", "network-down", "network-failed", "network-trouble", "new-run", "node-failed", "not-kept", "plant-late",
-	"plant-stands", "refused", "restoring",
+	"missed", "network-down", "network-failed", "network-trouble", "network-unknown", "new-run", "node-failed", "not-kept",
+	events.PartClock, "part-unknown", "plant-late", plant.Old, "plant-stands", "plant-unknown", "refused", "restoring",
 	"token-refused"}
 
 // whyNot is every reason not to trust the run, sorted: its doubts, and what holds now.
@@ -33,8 +34,17 @@ func whyNot(state reconcile.State, networks map[string]fabrics.Status, restoring
 	if state.Unkept {
 		words["not-kept"] = true
 	}
+	for _, p := range state.Parts {
+		if p.ClockOff.Duration != 0 {
+			words[events.PartClock] = true
+		}
+	}
 	for _, n := range networks {
-		if n.Phase != fabrics.Up {
+		switch n.Phase {
+		case fabrics.Up:
+		case fabrics.Unknown:
+			words[events.NetworkUnknown] = true
+		default:
 			words[reconcile.NetworkDown] = true
 		}
 		if n.Trouble != "" {

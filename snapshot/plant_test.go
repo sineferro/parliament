@@ -3,7 +3,8 @@
 package snapshot
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
@@ -12,19 +13,31 @@ import (
 )
 
 // boiler is a plant whose state is a text.
-type boiler struct{ is string }
+type boiler struct {
+	is      string
+	refuses error
+	dies    bool // as it is to become what it was
+}
 
-func (b *boiler) Save() json.RawMessage            { return json.RawMessage(b.is) }
-func (b *boiler) Suits(state json.RawMessage) bool { return len(state) > 0 }
-func (b *boiler) Become(state json.RawMessage) (undo func()) {
+func (b *boiler) Save(context.Context) ([]byte, error) { return []byte(b.is), b.refuses }
+func (b *boiler) Suits(_ context.Context, state []byte) error {
+	if state == nil {
+		return errors.New("a site without one")
+	}
+	return b.refuses
+}
+func (b *boiler) Become(_ context.Context, state []byte) (undo func(context.Context), err error) {
+	if b.dies {
+		return nil, ErrAway
+	}
 	was := b.is
 	b.is = string(state)
-	return func() { b.is = was }
+	return func(context.Context) { b.is = was }, nil
 }
 
 func TestThePlantIsRestored(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r, b := start(t), &boiler{`"warm"`}
+		r, b := start(t), &boiler{is: `"warm"`}
 		r.Plant = b
 		file := filepath.Join(t.TempDir(), "s")
 		r.must(Write(file, giving(r.taken())))
@@ -44,9 +57,29 @@ func TestThePlantIsRestored(t *testing.T) {
 		if b.is != `"warm"` {
 			t.Errorf("after the restore it is %s", b.is)
 		}
-		snap.Plant = nil
+		b.is, b.dies = `"cold"`, true
+		r.refused("a plant that is lost in it", r.Restore(r.Context(), snap), PlantUnknown, nil)
+		if r.Timing.Scale() != 1 {
+			t.Error("the site stands, though nothing was changed")
+		}
+		for err, reasons := range map[error][2]string{ErrAway: {PlantUnknown, PlantUnknown},
+			errors.New("no"): {OtherPlant, NoSnapshot}} {
+			b.refuses = err
+			r.refused(err.Error(), r.Restore(r.Context(), snap), reasons[0], nil)
+			_, got := r.Take(r.Context())
+			if no := new(Error); !errors.As(got, &no) || no.Reason != reasons[1] {
+				t.Errorf("%v: a snapshot gives %v", err, got)
+			}
+		}
+		later := *snap
+		later.Heat = &Part{Step: snap.Step + 1, State: snap.Heat.State}
+		file = filepath.Join(t.TempDir(), "later")
+		r.must(Write(file, giving(&later)))
+		_, err = Read(file, r.Of, r.Plan)
+		r.refused("a plant of another instant", err, NotSnapshot, nil)
+		snap.Heat = nil
 		r.refused("a snapshot without one", r.Restore(r.Context(), snap), OtherPlant, nil)
-		r.Plant, snap.Plant = bare{}, json.RawMessage(`"warm"`)
+		r.Plant, snap.Heat = bare{}, &Part{State: []byte(`"warm"`)}
 		r.refused("a site without one", r.Restore(r.Context(), snap), OtherPlant, nil)
 	})
 }

@@ -159,12 +159,26 @@ func (s *Site) Take(ctx context.Context) (*Snapshot, error) {
 func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) {
 	// Another run of parliament may have had an attached node take one too.
 	taken := rand.Text()
-	var networks map[string]Network
-	var plant json.RawMessage
+	var networks, plant []byte
+	unsaved, uncooled := ErrAway, ErrAway // until they say
+	allowed := s.allowance()
+	var unready error
+	allowed.spend(ctx, func(ctx context.Context) { unready = s.Networks.Ready(ctx) })
+	if unready != nil && ctx.Err() == nil {
+		return nil, unsavedFor(unready, NetworkUnknown)
+	}
+	var step uint64
 	var doubts []string
-	shot, err := s.Keeper.Snapshot(ctx, nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}}, more,
-		func() {
-			networks, plant = s.Networks.Save(), s.Plant.Save()
+	act := nodeapi.Act{Name: nodeapi.SnapshotTake, Body: map[string]string{"name": taken}}
+	shot, err := s.Keeper.Snapshot(ctx, act, more, allowed.left,
+		func(ctx context.Context) {
+			step = s.Log.Last()
+			allowed.spend(ctx, func(ctx context.Context) {
+				var both sync.WaitGroup
+				both.Go(func() { networks, unsaved = s.Networks.Save(ctx) })
+				both.Go(func() { plant, uncooled = s.Plant.Save(ctx) })
+				both.Wait()
+			})
 			doubts, _ = s.Log.Doubts()
 		})
 	if err != nil {
@@ -172,6 +186,11 @@ func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) 
 	}
 	if len(shot.Not) > 0 {
 		return nil, &Error{Reason: NotJoined, Enclosures: shot.Not}
+	}
+	if unsaved != nil {
+		return nil, unsavedFor(unsaved, NetworkUnknown)
+	} else if uncooled != nil {
+		return nil, unsavedFor(uncooled, PlantUnknown)
 	}
 	not := map[string]string{}
 	for _, r := range shot.Results {
@@ -188,8 +207,14 @@ func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) 
 	since, _ := s.Log.Doubts()
 	doubts = append(append([]string{}, doubts...), since...)
 	slices.Sort(doubts)
-	snap := &Snapshot{Of: s.Of, Site: shot.Saved, Networks: networks, Plant: plant, Doubts: slices.Compact(doubts),
+	snap := &Snapshot{Of: s.Of, Site: shot.Saved, Step: step, Doubts: slices.Compact(doubts),
 		At: shot.At, Seq: shot.Seq}
+	if networks != nil {
+		snap.Fabric = &Part{Step: step, State: networks}
+	}
+	if plant != nil {
+		snap.Heat = &Part{Step: step, State: plant}
+	}
 	snap.Nodes, err = ofEach(ctx, NoSnapshot, shot.Nodes, func(name string, n nodeapi.Node) (Node, error) {
 		body, err := nodeapi.Ask(ctx, s.Clock, patience, func(ctx context.Context) (json.RawMessage, error) {
 			return n.Taken(ctx, taken)
@@ -208,6 +233,14 @@ func (s *Site) take(ctx context.Context, more time.Duration) (*Snapshot, error) 
 		return nil, err
 	}
 	return snap, nil
+}
+
+// unsavedFor is why the networks or the plant gave nothing. unknown is the word for those of it that do not answer.
+func unsavedFor(err error, unknown string) *Error {
+	if errors.Is(err, ErrAway) {
+		return &Error{Reason: unknown}
+	}
+	return &Error{Reason: NoSnapshot, Note: err.Error()}
 }
 
 // takes says whether the site can take a snapshot that is whole, and that it could become again.
@@ -229,12 +262,33 @@ func (s *Site) takes(ctx context.Context) error {
 	}
 	_, err = ofEach(ctx, ActScheduled, nodes, func(name string, n nodeapi.Node) (struct{}, error) {
 		all, err := nodeapi.Ask(ctx, s.Clock, patience, n.Entries)
-		if err == nil && s.Timing.Foreign(name, all) {
+		if err == nil && s.foreign(ctx, name, n, all) {
 			return struct{}{}, errPending // a node's snapshot would lose it
 		}
 		return struct{}{}, nil
 	})
 	return err
+}
+
+// across is a node that a part of the site has, and whose clock and schedule that part alone keeps.
+type across interface {
+	Foreign(ctx context.Context) (bool, error)
+	Check(ctx context.Context) error
+}
+
+func (s *Site) foreign(ctx context.Context, name string, n nodeapi.Node, all []nodeapi.Entry) bool {
+	if its, is := n.(across); is {
+		not, err := nodeapi.Ask(ctx, s.Clock, patience, its.Foreign)
+		return not && err == nil
+	}
+	return s.Timing.Foreign(name, all)
+}
+
+func (s *Site) check(ctx context.Context, name string, n nodeapi.Node) error {
+	if its, is := n.(across); is {
+		return its.Check(ctx)
+	}
+	return s.Timing.Check(ctx, name)
 }
 
 // joined is the nodes of all enclosures but those that have none.
@@ -260,7 +314,8 @@ func pending(e nodeapi.Entry) bool { return e.State == nodeapi.Pending }
 
 // Restore makes the site what it was at a snapshot that Read gave, and has it go on at the scale that it has now. What it was
 // asked for since and has not come is forgotten. Where it does not reach every node the site is half restored: it stands, nothing
-// is told to its nodes, and another Restore is all that ends that.
+// is told to its nodes, and another Restore is all that ends that. Where the networks do not become what they were, the site goes
+// on all the same, and the error says so.
 func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	if err := s.begin(ctx); err != nil {
 		return err
@@ -272,10 +327,22 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 	if err != nil {
 		return err
 	}
-	if !s.Networks.Suits(snap.Networks, snap.Site.Waiting) {
+	networks, plant := snap.Fabric.state(), snap.Heat.state()
+	allowed := s.allowance()
+	allowed.spend(ctx, func(ctx context.Context) { err = s.Networks.Suits(ctx, networks, snap.Site.Waiting) })
+	switch {
+	case errors.Is(err, ErrAway):
+		return &Error{Reason: NetworkUnknown}
+	case errors.Is(err, ErrDown):
+		return &Error{Reason: NetworkDown}
+	case err != nil:
 		return &Error{Reason: OtherNetworks}
 	}
-	if !s.Plant.Suits(snap.Plant) {
+	allowed.spend(ctx, func(ctx context.Context) { err = s.Plant.Suits(ctx, plant) })
+	switch {
+	case errors.Is(err, ErrAway):
+		return &Error{Reason: PlantUnknown}
+	case err != nil:
 		return &Error{Reason: OtherPlant}
 	}
 	if err := s.suits(ctx, snap, nodes); err != nil {
@@ -289,24 +356,32 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 		return err
 	}
 	s.stands = true
-	s.Keeper.Hold()
-	undo, err := s.Networks.Become(ctx, snap.Networks)
-	touched := false
+	resume := context.WithoutCancel(ctx) // the site is not to stand because its caller gave up
+	// Before the Hold, as the nodes are read and told for as long as an updraft hangs. The plant makes no step while the site
+	// stands.
+	var back func(context.Context)
+	allowed.spend(ctx, func(ctx context.Context) { back, err = s.Plant.Become(ctx, plant) })
 	if err != nil {
-		err = &Error{Reason: OtherNetworks}
-	} else {
-		back := s.Plant.Become(snap.Plant)
-		if touched, err = s.become(ctx, snap, begun, nodes); err != nil && !touched {
-			undo()
-			back()
+		err = &Error{Reason: PlantUnknown}
+		if half == nil {
+			return cmp.Or(err, s.goOn(resume))
 		}
+		return err
 	}
-	resume := context.WithoutCancel(ctx)           // the site is not to stand because its caller gave up
+	s.Keeper.Hold()
+	touched := false
+	allowed.spend(ctx, func(ctx context.Context) { err = notReached(s.Keeper.HoldParts(ctx)) })
+	if err == nil {
+		touched, err = s.become(ctx, allowed, snap, begun, nodes)
+	}
 	not := &Error{Enclosures: map[string]string{}} // for a site that ended meanwhile
 	if err == nil {
-		s.Networks.Refail(resume, snap.Networks)
+		var unlike error
+		allowed.spend(resume, func(ctx context.Context) { unlike = s.Networks.Become(ctx, networks) })
 		if err = s.goOn(resume); errors.As(err, &not) {
 			not.Reason = SiteStands
+		} else if err == nil && unlike != nil {
+			err = &Error{Reason: NetworksNotRestored}
 		}
 		return err
 	}
@@ -315,11 +390,26 @@ func (s *Site) Restore(ctx context.Context, snap *Snapshot) error {
 		half = not.Enclosures
 	}
 	s.Keeper.Release(half)
+	if !touched {
+		allowed.spend(resume, back)
+	}
 	if half == nil {
 		return cmp.Or(err, s.goOn(resume))
 	}
 	not.Reason = HalfRestored
 	return err
+}
+
+// notReached is for the enclosures of parts that did not hold, nil for none.
+func notReached(enclosures []string) error {
+	if len(enclosures) == 0 {
+		return nil
+	}
+	no := &Error{Reason: NotRestored, Enclosures: map[string]string{}}
+	for _, name := range enclosures {
+		no.Enclosures[name] = string(errNoAnswer)
+	}
+	return no
 }
 
 // goOn has the site go on after a restore, at the scale that it had.
@@ -389,13 +479,13 @@ func (s *Site) versions(snap *Snapshot, enclosures map[string]string) string {
 }
 
 // become has every node and then the keeper take what a snapshot has of them. touched is that a node may have changed.
-func (s *Site) become(ctx context.Context, snap *Snapshot, begun uint64, nodes map[string]nodeapi.Node,
+func (s *Site) become(ctx context.Context, allowed *allowance, snap *Snapshot, begun uint64, nodes map[string]nodeapi.Node,
 ) (touched bool, err error) {
 	given := maps.Clone(nodes)
 	maps.DeleteFunc(given, func(name string, _ nodeapi.Node) bool { _, ok := snap.Nodes[name]; return !ok })
 	// One that missed the pause would run on from its snapshot.
-	if _, err := ofEach(ctx, NotRestored, given, func(name string, _ nodeapi.Node) (struct{}, error) {
-		return struct{}{}, s.Timing.Check(ctx, name)
+	if _, err := ofEach(ctx, NotRestored, given, func(name string, n nodeapi.Node) (struct{}, error) {
+		return struct{}{}, s.check(ctx, name, n)
 	}); err != nil {
 		return false, err
 	}
@@ -418,6 +508,13 @@ func (s *Site) become(ctx context.Context, snap *Snapshot, begun uint64, nodes m
 		}
 		return changed == ""
 	})
+	if err == nil {
+		allowed.spend(context.WithoutCancel(ctx), func(ctx context.Context) {
+			if not := s.Keeper.RestoreParts(ctx, snap.Site, restored); not != nil {
+				err = &Error{Reason: HalfRestored, Enclosures: not}
+			}
+		})
+	}
 	return true, err
 }
 

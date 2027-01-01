@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sineferro/libhootl/clock"
 	"github.com/sineferro/tyto/nodeapi"
 
 	"github.com/sineferro/libhootl/clock/duration"
@@ -56,11 +57,16 @@ type Shot struct {
 // after is how much later than a snapshot the next act on the facts is.
 const after = time.Millisecond
 
+// saving is how long of the base clock the site's acts wait for what its networks and its plant give for a snapshot, at most.
+const saving = 5 * time.Second
+
 // Snapshot has every node take its snapshot, which act does, at one instant that no other act of the keeper's is for. The site
 // goes on meanwhile. The nodes are told of it earlier than of an act, by more of the base clock, or by less where an act that
-// waits would come before the instant. networks is called at that instant too, between the acts on networks that were asked for
-// before this and those after it. The error is ctx's.
-func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, more time.Duration, networks func()) (Shot, error) {
+// waits would come before the instant. beside is called at that instant too, between the acts on networks that were asked for
+// before this and those after it. No act goes on meanwhile, so its context ends after saving, and it is not called at all where
+// those before it take as long. Neither it nor a part of the site is waited for longer than within. The error is ctx's.
+func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, more, within time.Duration, beside func(context.Context),
+) (Shot, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	var at time.Time
@@ -71,28 +77,43 @@ func (k *Keeper) Snapshot(ctx context.Context, act nodeapi.Act, more time.Durati
 	if shot.Nodes, shot.Not = k.joinedNodes(); len(shot.Not) > 0 {
 		return Shot{Not: shot.Not}, nil
 	}
-	acts := map[string][]nodeapi.Act{}
-	for name := range shot.Nodes {
-		acts[name] = []nodeapi.Act{act}
-	}
+	others := Shot{At: at, Saved: shot.Saved} // of which the maps are the same
 	k.gate.newest = at.Add(after)
 	k.gate.acts++
 	turn := k.lineUpAll()
 	k.mu.Unlock()
-	under := k.begin(shot.Nodes, Operator{Act: act.Name})
+	within = min(saving, within) + max(more, 0)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		defer turn.end()
+		ctx, cancel := clock.WithTimeout(ctx, k.base, within)
+		defer cancel()
 		if turn.wait(ctx) == nil && k.timing.Until(ctx, at) == nil { // in a pause it is now
-			networks()
+			beside(ctx)
 		}
 	})
-	shot.Results = k.timing.Together(ctx, at, acts)
-	wg.Wait()
+	wg.Go(func() { k.shoot(ctx, act, within, &others) })
+	shot.Results = k.shootOwn(ctx, at, act, shot.Nodes, wg.Wait)
+	shot.Results = append(shot.Results, others.Results...)
 	k.mu.Lock()
-	k.actOver()
-	k.endActs(under, shot.Results)
 	return shot, ctx.Err()
+}
+
+// shootOwn has those of nodes that are in no part do an act, which the gate counts until they have and wait is over.
+func (k *Keeper) shootOwn(ctx context.Context, at time.Time, act nodeapi.Act, nodes map[string]nodeapi.Node, wait func(),
+) []timing.Result {
+	under := k.begin(nodes, Operator{Act: act.Name})
+	acts := map[string][]nodeapi.Act{}
+	for name := range under {
+		acts[name] = []nodeapi.Act{act}
+	}
+	results := k.timing.Together(ctx, at, acts)
+	wait()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.actOver()
+	k.endActs(under, results)
+	return results
 }
 
 // free is the next instant for a snapshot, and whether every act of before that is on its way. While the site stands all acts are
@@ -145,6 +166,12 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(nodes)) {
+		if r := k.above.of(name); r != nil {
+			if r.Is.Seed != nodes[name].Seed {
+				return name
+			}
+			continue
+		}
 		// One that joined meanwhile has no seed yet. Another life of the same run may be of the restore itself.
 		if n := k.nodes[name]; n == nil || n.seed != nodes[name].Seed {
 			return name
@@ -163,8 +190,11 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 		k.log.Append(events.Event{At: now, Kind: events.Lost, Enclosure: name,
 			Source: events.Source{Incarnation: n.incarnation}, Value: Exited})
 	}
-	readings := map[string]facts.Reading{}
+	readings := k.above.restored(nodes, k.keys)
 	for _, name := range slices.Sorted(maps.Keys(nodes)) {
+		if k.nodes[name] == nil {
+			continue
+		}
 		n, m := k.nodes[name], nodes[name].Machine
 		n.life = m.Life
 		n.hardware++
@@ -177,9 +207,11 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 			k.log.Append(events.Event{At: now, Kind: events.Change, Enclosure: name, Source: source, Key: c.Key,
 				Value: n.textOf(c.Key)})
 		}
-		n.seq, n.last, n.lastRead, n.lost, n.tries, n.answeredAt = m.Seq, time.Time{}, now, false, 0, base
+		n.seq, n.last, n.lastRead, n.lost, n.tries, n.answeredAt, n.mark = m.Seq, time.Time{}, now, false, 0, base, ""
+		n.refused = 0
+		n.unlisted = true
 		n.failure, n.contested = nil, false
-		n.modelled = k.readingOf(n)
+		n.modelled, n.held = n.readingOf(k.keys[name]), nil
 		readings[name] = n.modelled
 		k.powerAt[name] = instant{at: now}
 	}
@@ -194,7 +226,7 @@ func (k *Keeper) Restore(s Saved, doubts []string, since uint64, nodes map[strin
 		clear(n.alone)
 		n.forgetFeeds()
 		for _, key := range s.Refused[name] {
-			n.alone[key] = true
+			n.alone[key], k.refusers[n] = true, true
 			n.errand(key).refused()
 		}
 		for _, key := range s.Stuck[name] {

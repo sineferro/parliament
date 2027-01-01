@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/sineferro/libhootl/api/gqlcall"
 	"github.com/sineferro/libhootl/api/operator"
 	"github.com/sineferro/tyto/nodeapi"
 	"github.com/sineferro/tyto/nodeapi/fake"
@@ -58,8 +59,9 @@ func (r *rig) as(token, method, path, body string) (int, string) {
 }
 
 // readable is the calls that a token which may only read is for. One more belongs here only once it was looked at for secrets.
-var readable = []string{"alarms", "changes", "clock", "controller-clocks", "enclosures", "graphql", "openapi", "operator-graphql",
-	"operator-read", "plant", "site", "status"}
+var readable = []string{"alarms", "changes", "clock", "controller-clocks", "enclosures", "graphql", "graphql-get", "openapi",
+	"operator-graphql",
+	"operator-read", "plant", "site", "status", "totals"}
 
 // lacks says whether a call finds nothing to tell of in a site like those here, which have no plant.
 func lacks(c operator.Call, status int) bool { return c.ID == "plant" && status == http.StatusConflict }
@@ -68,6 +70,9 @@ func askable(c operator.Call) string {
 	path := strings.Replace(c.Path, "{id}", "updates", 1)
 	if c.ID == "operator-read" {
 		path += "?enclosure=a"
+	}
+	if c.ID == "graphql-get" {
+		path += "?query=%7Bfeeds%7Bname%7D%7D"
 	}
 	return path
 }
@@ -259,6 +264,7 @@ func TestAReaderAsksANodeThatTakesNoQuestion(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, withReaders(readerToken), func(r *rig) {
 		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports, Old: true})
+		r.old = "b"
 	})
 	status, got := r.as(readerToken, "POST", "/v0/operator/graphql", `{"enclosures": ["a", "b"], "body": {"query": "{x}"}}`)
 	if status != 400 || !reflect.DeepEqual(jsonOf(t, got), jsonOf(t, `{"reason": "no-act", "enclosures": {"b": "no-act"}}`)) {
@@ -309,7 +315,7 @@ func everyField(r *rig) string {
 			} `json:"__schema"`
 		}
 	}
-	_, got := r.as(readerToken, "POST", graphqlPath, `{"query": "{__schema {types {name fields {name args {type {kind}} `+
+	_, got := r.as(readerToken, "POST", gqlcall.Path, `{"query": "{__schema {types {name fields {name args {type {kind}} `+
 		`type {name kind ofType {name kind ofType {name kind ofType {name kind}}}}}}}}"}`)
 	if err := json.Unmarshal([]byte(got), &schema); err != nil {
 		r.Fatal(err)

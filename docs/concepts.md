@@ -33,7 +33,7 @@ over the operator API. Parliament then makes the facts true in the nodes, each t
 one instant.
 
 One fact has one owner. Parliament owns what lies between enclosures. What is inside one is its node's: whether its host is on,
-what it draws, what firmware it has. Parliament reads that ten times a second, and lets facts follow from it: a bus is up because
+what it draws, what firmware it has. Parliament reads that as it changes, and lets facts follow from it: a bus is up because
 enough shelves say that they deliver.
 
 A **node** is one tyto process for one enclosure. Parliament starts it, or [attaches](guides/operator.md#nodes-that-run-already)

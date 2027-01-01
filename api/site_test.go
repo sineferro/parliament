@@ -181,7 +181,7 @@ func loopOfFile(row map[string]any, l any) map[string]any {
 
 // given is a site with that alone which the call is to give, as a file of only that is read.
 func given(s site.Site) site.Site {
-	s.Start, s.Scale, s.Plant = time.Time{}, 1, nil // of the plant a call of its own tells
+	s.Start, s.Scale, s.Plant = time.Time{}, 1, "" // of the plant a call of its own tells
 	s.Kinds, s.Enclosures = maps.Clone(s.Kinds), maps.Clone(s.Enclosures)
 	for name, k := range s.Kinds {
 		s.Kinds[name] = site.Kind{Left: site.Left{Feed: true}, Platform: k.Platform, Bundle: k.Bundle, Ports: k.Ports,

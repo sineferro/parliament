@@ -4,7 +4,6 @@ package site
 
 import (
 	"errors"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,17 +12,17 @@ import (
 )
 
 func TestPlant(t *testing.T) {
-	s, err := Read(strings.NewReader(head + `plant: {file: p.yaml, racks: {a: strips}, doors: {b: passive}, aisles: {c: tiles}}`))
+	s, err := Read(strings.NewReader(head + "plant: hall\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &Plant{File: "p.yaml", Racks: map[string]string{"a": "strips"}, Doors: map[string]string{"b": "passive"},
-		Aisles: map[string]string{"c": "tiles"}}
-	if !reflect.DeepEqual(s.Plant, want) {
-		t.Errorf("it is %+v", s.Plant)
+	if s.Plant != "hall" {
+		t.Errorf("it is %q", s.Plant)
 	}
-	if _, err := Read(strings.NewReader(head + "plant: {racks: {a: strips}}")); !errors.Is(err, ErrForm) {
-		t.Errorf("without a file it gives %v", err)
+	for _, bad := range []string{"plant: ../hall", "plant: {file: p.yaml}"} {
+		if _, err := Read(strings.NewReader(head + bad)); !errors.Is(err, ErrForm) {
+			t.Errorf("%s gives %v", bad, err)
+		}
 	}
 }
 

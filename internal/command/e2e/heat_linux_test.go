@@ -29,16 +29,16 @@ kinds:
 feeds: {power: {at: hall}}
 loops:
   coolant: {at: hall, serves: [wet/main]}
-plant: {file: plant.yaml}
+plant: heat
 enclosures:
   "air-{1..2}": {kind: air, at: "dry/air-{1..2}", feeds: {from: {feed-a: power, feed-b: power}}}
   "tray-{1..2}": {kind: tray, at: "wet/tray-{1..2}", feeds: {from: [power]}}
 `
-	heatPlant = `apiVersion: updraft/v1
+	heatPlant = `apiVersion: roost/v1
 kind: Plant
 kinds:
   airHandlers:
-    unit: {from: invented, flow: 3, fan: 1500, coil: {watts: 30000, difference: 25, flow: 3, water: 80}}
+    unit: {from: invented, flow: 180, fan: 1500, coil: {watts: 30000, difference: 25, flow: 180, water: 80}}
   loops:
     plates:
       from: invented
@@ -53,11 +53,8 @@ kinds:
     program: {from: invented, delay: 5}
 capping:
   servers: {kind: program, limit: 9000, most: 7500, of: ["dry/air-{1..2}"], from: invented}
-rooms:
+halls:
   hall:
-    from: invented
-    volume: 60
-    structure: {stores: 200000, passes: 500}
     airHandlers:
       unit: {kind: unit, set: 22, water: {temperature: 8, flow: 80}}
 loops:
@@ -69,6 +66,7 @@ from: invented
 size: [4000, 3000, 4000]
 rows:
   row-1: {at: [1000, 1200], faces: south, racks: {"1": dry-rack, "2": wet-rack}}
+physics: {from: invented, volume: 60, structure: {stores: 200000, passes: 500}}
 `
 	heatRack = `apiVersion: roost/v1
 kind: Rack
@@ -88,7 +86,7 @@ func heatRoost(t *testing.T, tyto, roost string) string {
 	if err := os.CopyFS(dir, os.DirFS(roost)); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{"halls/hall.yaml": heatHall,
+	for name, text := range map[string]string{"halls/hall.yaml": heatHall, "plants/heat.yaml": heatPlant,
 		"racks/dry-rack.yaml": heatRack + `  "air-{1..2}": {platform: gpu-node, unit: 2}` + "\n",
 		"racks/wet-rack.yaml": heatRack + `  "tray-{1..2}": {platform: liquid-tray, unit: 4}` + "\n" +
 			`manifolds: {main: {serves: ["tray-{1..2}"]}}` + "\n"} {
@@ -151,9 +149,6 @@ func TestHeatOfRealNodes(t *testing.T) {
 	t.Parallel()
 	tyto, roost := realnode.Need(t)
 	run := runDir(t)
-	if err := os.WriteFile(filepath.Join(filepath.Dir(run), "plant.yaml"), []byte(heatPlant), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	o, stop := launchWith(t, run, heatSite, "--tyto", tyto, "--roost", heatRoost(t, tyto, roost), "--accounts",
 		accountsBeside(run))
 	a := asked{operated: o}

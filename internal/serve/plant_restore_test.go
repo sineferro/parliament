@@ -4,6 +4,7 @@ package serve
 
 import (
 	"context"
+	"github.com/sineferro/roost/format/roostdir"
 	"log/slog"
 	"maps"
 	"os"
@@ -14,9 +15,8 @@ import (
 	"time"
 
 	"github.com/sineferro/libhootl/clock"
+	"github.com/sineferro/roost/format/plantfile"
 	"github.com/sineferro/tyto/nodeapi/fake"
-	updraft "github.com/sineferro/updraft/plant"
-	"github.com/sineferro/updraft/plant/plantfile"
 
 	"github.com/sineferro/parliament/events"
 	"github.com/sineferro/parliament/facts"
@@ -42,13 +42,18 @@ func behindOne(t *testing.T) (*site.Site, *plant.Plan) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	from, err := plantfile.ReadFile(hall + "plant.yaml")
+	roost, err := roostdir.Open(hall + "roost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { roost.Close() })
+	from, err := plant.File(roost, s.Plant)
 	if err != nil {
 		t.Fatal(err)
 	}
 	from.Feeds["up"] = from.Feeds["power"]
 	for name, kind := range map[string]string{"power": "", "of-trays": "tray", "of-leaves": "leaf"} {
-		from.Feeds[name], s.Feeds[name] = updraft.Feed{On: "up"}, s.Feeds["power"]
+		from.Feeds[name], s.Feeds[name] = plantfile.Feed{On: "up"}, s.Feeds["power"]
 		for enclosure, e := range s.Enclosures {
 			if e.Kind == kind {
 				e.From = []string{name}
@@ -73,7 +78,7 @@ func TestNoActOfThePlantOutlastsARestore(t *testing.T) {
 		base, log := clock.Real(), events.New(100000)
 		tm := timing.New(base, time.Time{}, 1, func(e events.Event) { log.Append(e) })
 		k := reconcile.New(s, facts.New(s), tm, log, base, reconcile.Pace{})
-		p, err := plant.New(plant.Config{Plan: plan, Keeper: k, Time: tm, Log: log, Logger: slog.New(slog.DiscardHandler)})
+		p, err := plant.New(ctx, plant.Config{Plan: plan, Keeper: k, Time: tm, Log: log, Logger: slog.New(slog.DiscardHandler)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +125,7 @@ func TestNoActOfThePlantOutlastsARestore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := p.Do(plant.Act{Do: "breaker/open", Of: "up"}); err != nil {
+			if err := p.Do(ctx, plant.Act{Do: "breaker/open", Of: "up"}); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(after)

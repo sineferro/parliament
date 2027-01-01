@@ -17,6 +17,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	apiclient "github.com/sineferro/libhootl/api/client"
+	"github.com/sineferro/libhootl/api/driven"
 	"github.com/sineferro/libhootl/api/eventlog"
 	"github.com/sineferro/libhootl/api/gqlguard"
 	"github.com/sineferro/libhootl/api/operator"
@@ -28,6 +30,7 @@ import (
 	"github.com/sineferro/parliament/fabrics"
 	"github.com/sineferro/parliament/fleet"
 	"github.com/sineferro/parliament/graph"
+	"github.com/sineferro/parliament/parts"
 	"github.com/sineferro/parliament/plant"
 	"github.com/sineferro/parliament/reconcile"
 	"github.com/sineferro/parliament/site"
@@ -62,7 +65,10 @@ type Config struct {
 	// Period ends the period of one whose cables have limits, and begins the next. Its errors are those of fabrics.
 	Period  func(ctx context.Context, name string) (fabrics.Period, error)
 	Plant   *plant.Plant // works out the power and the heat, nil for a site that names no plant
-	GraphQL bool         // answer questions in it, for which more of the site is held in memory
+	Part    *parts.Part  // has the site above, nil for a site that is no part of one
+	Parts   *parts.Parts // of the site, and Cut who has what, nil for a site that is not cut
+	Cut     *site.Parts
+	GraphQL bool // answer questions in it, for which more of the site is held in memory
 }
 
 type server struct {
@@ -158,6 +164,7 @@ type status struct {
 	Run  string `json:"run" doc:"Another text each time that parliament starts."`
 	Clock
 	Lead duration.Duration `json:"lead" doc:"How long ahead of an instant the nodes are told of an act."`
+	Mode string            `json:"mode" doc:"Who sets the facts: whoever asks, or of a part its site." enum:"free,driven"`
 	reconcile.State
 	Networks map[string]fabrics.Status `json:"networks" doc:"The networks that run inside, by name."`
 	Trust
@@ -175,7 +182,12 @@ func (s *server) status(ctx context.Context, _ *struct{}) (status, error) {
 	if !operator.MayDoEverything(ctx) {
 		state, networks = stateForReaders(state), networksForReaders(networks)
 	}
-	return status{s.Name, s.Log.Run(), now, events.Measured(s.Keeper.Lead()), state, networks, Trust{len(why) == 0, why}}, nil
+	trust := Trust{len(why) == 0, why}
+	mode := driven.Free
+	if s.Part != nil {
+		mode = driven.Driven
+	}
+	return status{s.Name, s.Log.Run(), now, events.Measured(s.Keeper.Lead()), mode, state, networks, trust}, nil
 }
 
 // trusted is the state, the networks inside as they were then or later, and every reason not to trust it. A restore that ends in
@@ -186,7 +198,7 @@ func (s *server) trusted() (reconcile.State, map[string]fabrics.Status, []string
 	networks := s.Networks()
 	why := whyNot(state, networks, restoring)
 	if s.Plant != nil {
-		why = slices.Sorted(slices.Values(append(why, s.Plant.Doubts()...)))
+		why = slices.Compact(slices.Sorted(slices.Values(append(why, s.Plant.Doubts()...))))
 	}
 	return state, networks, why
 }
@@ -256,7 +268,15 @@ func (s *server) start(_ context.Context, in *operator.Body[nodeBody]) error {
 		return unknown()
 	}
 	err := s.Start(s.site, name)
+	above, refusedThere := errors.AsType[*apiclient.Refusal](err)
 	switch {
+	case refusedThere:
+		no := &refusal{status: above.Status, Reason: above.Reason}
+		_ = above.Read(no)
+		no.Enclosure = name
+		return no
+	case errors.Is(err, parts.ErrLost):
+		return &refusal{status: http.StatusBadGateway, Reason: reconcile.PartUnknown, Enclosure: name}
 	case errors.Is(err, fleet.ErrNotExited):
 		return &refusal{status: http.StatusConflict, Reason: "not-exited", Enclosure: name}
 	case err != nil && s.site.Err() == nil:
@@ -276,6 +296,8 @@ func (s *server) startNetwork(_ context.Context, in *operator.Body[networkBody])
 		return &refusal{status: http.StatusConflict, Reason: "not-ended"}
 	case errors.Is(err, fabrics.ErrNotStarted):
 		return &refusal{status: http.StatusBadGateway, Reason: "not-started"}
+	case errors.Is(err, fabrics.ErrNoAnswer):
+		return &refusal{status: http.StatusBadGateway, Reason: reconcile.NoAnswer}
 	}
 	return err
 }
@@ -289,6 +311,8 @@ func (s *server) period(_ context.Context, in *operator.Body[networkBody]) (fabr
 		return p, &refusal{status: http.StatusConflict, Reason: noLimit}
 	case errors.Is(err, fabrics.ErrDown):
 		return p, &refusal{status: http.StatusConflict, Reason: reconcile.NetworkDown}
+	case errors.Is(err, fabrics.ErrNoAnswer):
+		return p, &refusal{status: http.StatusBadGateway, Reason: reconcile.NoAnswer}
 	}
 	return p, err
 }

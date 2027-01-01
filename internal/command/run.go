@@ -91,7 +91,8 @@ func steps(ctx context.Context, cfg serve.Config, s *scenario.Scenario, r serve.
 		return err
 	}
 	at := scenario.Config{Address: strings.TrimPrefix(r.API, "http://"), Token: strings.TrimSpace(string(token)), Dir: dir,
-		Enclosures: enclosuresOf(cfg.Fleet.Site, r.Nodes), HTTP: &http.Client{Transport: transport}, Clock: cfg.Fleet.Clock,
+		Enclosures: enclosuresOf(cmp.Or(cfg.Whole, cfg.Fleet.Site), r.Nodes),
+		HTTP:       &http.Client{Transport: transport}, Clock: cfg.Fleet.Clock,
 		Began: func(step int, name string) {
 			cfg.Log.Info("a step begins", "step", step, "name", name)
 		}}

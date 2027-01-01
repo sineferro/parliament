@@ -25,12 +25,13 @@ cannot have is an error. So is a rack, a slot or a manifold that the layouts of 
 prints how many slots are taken, how many enclosures use the air of each contained aisle, and what each loop feeds. The plant that
 a site names is held to it by --roost too, and where its numbers are from is printed, with each that it left out,
 and what its rooms, loops and feeds are like at rest. With --tyto
-it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --networks the
-file for the networks of serve and run is held to the site too. The files that vm names are not looked for, as they may be on
-another computer.`,
+it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --simulators
+the file that serve and run take by that name is held to the site too. The files that vm names are not looked for, as they may be
+on another computer.`,
 		Args: cobra.ExactArgs(1)}
 	roost := roostFlag(cmd)
-	networks := cmd.Flags().String("networks", "", "the file of the networks to run inside, as serve takes it")
+	simulators := cmd.Flags().String("simulators", "", "the file of the networks and of the simulators beside the site, as "+
+		"serve takes it")
 	var insecure bool
 	insecureFiles(cmd, &insecure)
 	tyto := cmd.Flags().String("tyto", "", "the tyto program that is to serve from --roost (default none)")
@@ -48,14 +49,20 @@ another computer.`,
 				return exitcode.Usagef("--tyto: %w", err)
 			}
 		}
-		if *networks != "" {
-			if _, err := readNetworks(*networks, args[0], s, insecure); err != nil {
+		cut, beside := false, false
+		if *simulators != "" {
+			c, err := readSimulators(*simulators, args[0], s, insecure)
+			if err != nil {
 				return err
 			}
+			cut, beside = c.Parts != nil, c.Updraft != nil
+		}
+		if err := s.Fits(); err != nil && !cut {
+			return exitcode.Usage.Of(fmt.Errorf("%s: %w", args[0], err))
 		}
 		var heat string
-		if s.Plant != nil && *roost != "" {
-			p, err := readPlant(s, args[0], *roost)
+		if s.Plant != "" && *roost != "" {
+			p, err := readPlant(s, args[0], *roost, beside)
 			if err != nil {
 				return err
 			}
@@ -75,11 +82,11 @@ func planted(p *plant.Plan) (string, error) {
 	var b strings.Builder
 	outside, inside := p.Devices()
 	fmt.Fprintf(&b, "plant: %d enclosures say what they draw and give off, and updraft works out %d\n", outside, inside)
-	for _, kind := range p.Idle() {
-		fmt.Fprintf(&b, "plant: no enclosure is of the kind %s\n", kind)
+	if p.Replaced() {
+		b.WriteString("plant: its file says what stands where, and what the site says counts\n")
 	}
 	for _, feed := range p.Loose() {
-		fmt.Fprintf(&b, "plant: warning: the plant file has no feed %s, so it has power whatever happens in the plant\n", feed)
+		fmt.Fprintf(&b, "plant: warning: the plant has no feed %s, so it has power whatever happens in the plant\n", feed)
 	}
 	for _, pairs := range p.Paired() {
 		fmt.Fprintf(&b, "plant: %s\n", pairs)

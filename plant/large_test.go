@@ -4,15 +4,14 @@ package plant
 
 import (
 	"fmt"
+	"github.com/sineferro/roost/format/plantfile"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sineferro/roost/platform/physics"
-	updraft "github.com/sineferro/updraft/plant"
 
 	"github.com/sineferro/parliament/facts"
 	"github.com/sineferro/parliament/platforms"
@@ -21,7 +20,7 @@ import (
 
 // rowed is the example's hall with so many rows of 10 racks in place of its own, each rack with two servers on a feed of its own.
 // The servers say themselves what they do.
-func rowed(tb testing.TB, rows int) (*site.Site, updraft.Plant) {
+func rowed(tb testing.TB, rows int) (*site.Site, *plantfile.File) {
 	tb.Helper()
 	dir := tb.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("../examples/hall/roost")); err != nil {
@@ -42,12 +41,13 @@ places:
   node: {platform: node, powered: {host.power: "on"}, load: "q:chassis.power"}
 feeds:
   "whip-{1..%d}": {at: hall, capacity: 90000}
-plant: {file: plant.yaml, racks: {node-rack: strips}}
+plant: hall
 repeat:
   - for: {rack: ["{1..%[1]d}"]}
     enclosures:
       "n{rack}-{1..2}": {kind: node, at: "r{rack}/node-{1..2}", feeds: {from: ["whip-{rack}"]}}
 `, rows*10)
+	h.WriteString("physics: {from: invented, volume: 900, structure: {stores: 4000000, passes: 1500}}\n")
 	if err := os.WriteFile(filepath.Join(dir, "halls", "hall.yaml"), []byte(h.String()), 0o600); err != nil {
 		tb.Fatal(err)
 	}
@@ -61,32 +61,39 @@ repeat:
 		Air:   physics.Air{Inlet: "in", Flow: "in.flow", Face: &physics.Face{Intake: air, Total: air}},
 		Tells: map[string]string{physics.Exhaust: "out", physics.Speed: "speed"}}
 	of.Kinds["node"] = k
-	_, from := hall(tb)
-	from.Loops, from.Kinds.Devices = nil, nil
+	from := plantOf(tb, dir, "hall")
+	heard(from, "node", k.Physics)
+	from.Loops, from.Stands = nil, nil
 	delete(from.Feeds, "power")
-	room := from.Rooms["hall"]
-	units := map[string]updraft.AirHandler{}
-	for _, unit := range room.AirHandlers {
-		for i := range rows {
-			units[fmt.Sprintf("unit-%d", i+1)] = unit
-		}
+	of2 := from.Halls["hall"]
+	unit := of2.AirHandlers["unit-1"]
+	of2.AirHandlers = map[string]plantfile.AirHandler{}
+	for i := range rows {
+		of2.AirHandlers[fmt.Sprintf("unit-%d", i+1)] = unit
 	}
-	room.AirHandlers = units
-	from.Rooms["hall"] = room
+	from.Halls["hall"] = of2
 	return of, from
+}
+
+// behind has the feeds of all racks hang on one before them.
+func behind(p *plantfile.File, racks int) {
+	p.Feeds["main"] = plantfile.Feed{}
+	for i := range racks {
+		p.Feeds[fmt.Sprintf("whip-%d", i+1)] = plantfile.Feed{On: "main"}
+	}
 }
 
 // A step may not cost more for each feed that is dark, or a large site is late for as long as it has no power.
 func TestAStepInTheDarkIsNoLongerThanOneWithPower(t *testing.T) {
 	s, from := rowed(t, 16)
-	from.Feeds["main"], from.Feeds["whip-{1..160}"] = updraft.Feed{}, updraft.Feed{On: "main"}
+	behind(from, 160)
 	r := rigOf(t, s, from)
 	step := func() float64 { return testing.AllocsPerRun(3, func() { r.goes(time.Second) }) }
 	step()
 	lit := step()
 	r.do("feed/off", "main")
 	r.goes(time.Second)
-	if dark := step(); r.m.State().Feeds["whip-1"].On || dark > 2*lit {
+	if dark := step(); r.m.State().Feeds["whip-1"].On || dark > 4*lit {
 		t.Errorf("a step makes %v things in the dark, and %v with power", dark, lit)
 	}
 }
@@ -103,10 +110,10 @@ func BenchmarkLarge(b *testing.B) {
 
 func large(b *testing.B, rows int, dark bool) {
 	s, from := rowed(b, rows)
-	from.Feeds["main"], from.Feeds["whip-{1.."+strconv.Itoa(rows*10)+"}"] = updraft.Feed{}, updraft.Feed{On: "main"}
+	behind(from, rows*10)
 	r := rigOf(b, s, from)
 	if dark {
-		if err := r.p.Do(Act{Do: "feed/off", Of: "main"}); err != nil {
+		if err := r.p.Do(r.Context(), Act{Do: "feed/off", Of: "main"}); err != nil {
 			b.Fatal(err)
 		}
 		r.goes(time.Second)

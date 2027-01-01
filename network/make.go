@@ -93,7 +93,7 @@ func Make(n New) ([]byte, error) {
 	// So that whatever is made can be served: names, sizes and technology are held to the rules of every site file.
 	s, err := site.ReadWith(bytes.NewReader(w.out.Bytes()), n.Platforms)
 	if err == nil {
-		err = Check(s)
+		err = cmp.Or(Check(s), s.Fits())
 	}
 	if err != nil {
 		return nil, cannot("it would be refused: %w", err)

@@ -62,9 +62,9 @@ type Timing interface {
 	Found() map[string]timing.Found
 }
 
-// Pace is how often each node is read, and how long one may not answer before it is lost. It is lost up to 10 s later than
-// that where a look at its clock was under way. Both are of the base clock, and zero is for DefaultPace's. A program has that
-// one, and only tests another.
+// Pace is how often a node is read while there is something to do there, and how long one may not answer before it is lost.
+// It is lost up to 10 s later than that where a look at its clock was under way. Both are of the base clock, and zero is for
+// DefaultPace's. A program has that one, and only tests another.
 type Pace struct{ Every, Limit time.Duration }
 
 // DefaultPace is the Pace of a site that asks for none.
@@ -81,6 +81,8 @@ var (
 	ErrEnded  = errors.New("reconcile: the site no longer runs")
 	ErrNoAct  = errors.New("reconcile: there was no such act")
 	ErrOver   = errors.New("reconcile: the act does not wait any more, or is the end of a move")
+	// ErrOtherPart is a plug that is to go to a port of another part of the site.
+	ErrOtherPart = errors.New("reconcile: the port is of another part of the site")
 )
 
 // Keeper owns the model of a site's facts and follows its nodes. It is safe for concurrent use.
@@ -104,19 +106,25 @@ type Keeper struct {
 	ended chan struct{} // closed once Run is over
 	stir  chan struct{} // Run has something new to look at
 	dirt  chan struct{} // what is kept may have changed
+	moved chan struct{} // what a node should hold may have changed by what did not come from it
 
 	// mu guards all that follows, and the nodes in it. It is never held over a call to a node, to a network or to save. What the
 	// keeper tells the log of a change it tells under mu, so that the order of the log is that of the changes.
 	mu sync.Mutex
 
-	model   *facts.Model
-	inputs  map[string][]Input           // Give's
-	turn    uint64                       // Edge's
-	wants   map[string]map[string]target // by enclosure and machine key, what follows from the model
-	powerAt map[string]instant           // by enclosure, when its power, delivery or hold of PERST last changed
-	told    map[fact]instant             // when each fact that the log was told of last changed
-	news    map[string]instant           // by enclosure, the readings that settleReadings has yet to follow
-	cabled  chan struct{}                // closed and replaced where Cables may be others
+	model    *facts.Model
+	inputs   map[string][]Input           // Give's
+	turn     uint64                       // Edge's
+	wants    map[string]map[string]target // by enclosure and machine key, what follows from the model
+	powerAt  map[string]instant           // by enclosure, when its power, delivery or hold of PERST last changed
+	told     map[fact]instant             // when each fact that the log was told of last changed
+	news     map[string]instant           // by enclosure, the readings that settleReadings has yet to follow
+	cabled   chan struct{}                // closed and replaced where Cables may be others
+	refusers map[*node]bool               // those that refused something, for the lead. It forgets them as it finds none in them
+
+	// What Edge and Cables gave last.
+	edge    map[string]facts.Reading
+	powered map[string]Powered
 
 	nodes    map[string]*node
 	last     map[string]*node     // the last to join, whether or not it left
@@ -133,6 +141,10 @@ type Keeper struct {
 	parting bool              // the nodes are being given their parts of a snapshot
 	half    map[string]string // what is wrong with each node that a restore did not reach, for which all are only read, or nil
 	lines   lines
+
+	above *above                  // of a site that is cut into parts, nil for any other
+	below *below                  // of a part of one, nil for any other
+	turns []func(context.Context) // what brings the nodes of a part to each line that it was told
 
 	troubles troubles
 
@@ -153,10 +165,11 @@ func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clo
 	pace = Pace{cmp.Or(pace.Every, DefaultPace.Every), cmp.Or(pace.Limit, DefaultPace.Limit)}
 	k := &Keeper{site: s, timing: t, log: log, base: base, pace: pace, keys: m.Keys(), sources: map[string][]string{},
 		standIns: standIns(s, nil), cards: cardsOf(s), edges: edgesOf(s),
-		ended: make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1),
+		ended: make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1), moved: make(chan struct{}, 1),
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
 		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}),
+		refusers: map[*node]bool{}, edge: map[string]facts.Reading{}, powered: map[string]Powered{},
 		nodes: map[string]*node{}, last: map[string]*node{}, hardware: map[string]*hardware{}, troubles: newTroubles(),
 		lines: lines{last: map[string]<-chan struct{}{}}}
 	k.gate.eased = sync.NewCond(&k.mu)
@@ -201,7 +214,10 @@ func (k *Keeper) Run(ctx context.Context) {
 	defer wg.Wait()
 	tell := func(all []changed) {
 		for _, c := range all {
-			wg.Go(func() { k.together(ctx, c.at, c.all, nil) })
+			wg.Go(func() {
+				k.together(ctx, c.at, c.all, nil)
+				k.wordOver(c.word)
+			})
 		}
 	}
 	defer func() {
@@ -211,12 +227,27 @@ func (k *Keeper) Run(ctx context.Context) {
 		k.mu.Unlock()
 		tell(left) // which gives them up
 	}()
+	turned := make(chan struct{}) // once the nodes go by all lines that came before
+	close(turned)
 	wg.Go(func() { k.storeChanges(ctx) })
+	wg.Go(func() { k.watchMoves(ctx) })
 	for ctx.Err() == nil {
 		k.mu.Lock()
-		starting, changed := k.starting, k.changed
-		k.starting, k.changed = nil, nil
+		starting, changed, turns := k.starting, k.changed, k.turns
+		k.starting, k.changed, k.turns = nil, nil, nil
 		k.mu.Unlock()
+		if len(turns) > 0 {
+			before := turned
+			after := make(chan struct{})
+			turned = after
+			wg.Go(func() {
+				defer close(after)
+				<-before
+				for _, turn := range turns {
+					turn(ctx)
+				}
+			})
+		}
 		tell(changed)
 		for _, n := range starting {
 			wg.Go(func() { k.follow(ctx, n) })
@@ -242,8 +273,8 @@ func (k *Keeper) Run(ctx context.Context) {
 	}
 }
 
-// sleep returns after d of the base clock, 0 for never, or when woken or ctx ends.
-func (k *Keeper) sleep(ctx context.Context, d time.Duration, wake <-chan struct{}) {
+// sleep returns after d of the base clock, 0 for never, or when woken, which it says, or ctx ends.
+func (k *Keeper) sleep(ctx context.Context, d time.Duration, wake <-chan struct{}) (woken bool) {
 	var over <-chan time.Time
 	if d > 0 {
 		t := k.base.NewTimer(d)
@@ -253,8 +284,10 @@ func (k *Keeper) sleep(ctx context.Context, d time.Duration, wake <-chan struct{
 	select {
 	case <-over:
 	case <-wake:
+		return true
 	case <-ctx.Done():
 	}
+	return false
 }
 
 func poke(c chan struct{}) {

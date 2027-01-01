@@ -34,8 +34,11 @@ type Snapshot struct {
 	Site   reconcile.Saved `json:"site"`
 	Nodes  map[string]Node `json:"nodes"` // by enclosure, but for those that had none
 
-	Networks map[string]Network `json:"networks,omitempty"` // by name, those that run inside
-	Plant    json.RawMessage    `json:"plant,omitempty"`    // what works out the power and the heat has it
+	// Step is the last event of the site by the instant. Each part that a simulator gave has it too, so that no part of another
+	// instant passes for one of this.
+	Step   uint64 `json:"step,omitempty"`
+	Fabric *Part  `json:"fabric,omitempty"` // of what runs the networks, nil for a site without them
+	Heat   *Part  `json:"heat,omitempty"`   // of what works out the power and the heat, nil for a site without that
 
 	// Of the run that took it, and so not in the file: its instant, and the last event then, as a reconcile.Shot has them.
 	At  time.Time `json:"-"`
@@ -85,7 +88,7 @@ func OfSite(s *site.Site, name, accounts string) (Of, error) {
 // state says whether it fits.
 func asWritten(s *site.Site) *site.Site {
 	is := *s
-	is.Start, is.Scale, is.Networks, is.Plant = time.Time{}, 0, nil, nil
+	is.Start, is.Scale, is.Networks, is.Plant = time.Time{}, 0, nil, ""
 	is.Kinds, is.Links = maps.Clone(s.Kinds), slices.Clone(s.Links)
 	for name, k := range is.Kinds {
 		if k.Left.Feed {
@@ -212,10 +215,25 @@ func opened(body []byte, v any) error {
 
 func decode(body []byte, of Of, s *site.Site) (*Snapshot, error) {
 	snap := new(Snapshot)
-	if err := opened(body, snap); err != nil {
+	was := struct {
+		*Snapshot
+		Networks json.RawMessage `json:"networks"` // where a file from before Step has what is the State of Fabric now
+		Plant    json.RawMessage `json:"plant"`    // where one from before Heat has the State of that
+	}{Snapshot: snap}
+	if err := opened(body, &was); err != nil {
 		return nil, err
 	}
+	if was.Networks != nil && snap.Fabric == nil {
+		snap.Fabric = &Part{Step: snap.Step, State: was.Networks}
+	}
+	if was.Plant != nil && snap.Heat == nil {
+		snap.Heat = &Part{Step: snap.Step, State: was.Plant}
+	}
 	switch {
+	case snap.Heat != nil && snap.Heat.Step != snap.Step:
+		return nil, &Error{Reason: NotSnapshot, Note: "what it has of the plant is of another instant"}
+	case snap.Fabric != nil && snap.Fabric.Step != snap.Step:
+		return nil, &Error{Reason: NotSnapshot, Note: "what it has of the networks is of another instant"}
 	case snap.Of.Site != of.Site:
 		return nil, &Error{Reason: OtherSite}
 	case snap.Of.Name != of.Name:

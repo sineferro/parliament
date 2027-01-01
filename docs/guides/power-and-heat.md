@@ -1,9 +1,11 @@
 # Power and heat of a site
 
-A site file that names a [plant file](../reference/site-file.md#plant) has its rooms, doors, loops, feeds and breakers worked
-out while it runs. [updraft](https://github.com/sineferro/updraft) does that, and every equation is its own. The numbers are those
-of the plant file and of the roost, or else updraft's, but for [a few of parliament's](../stand-ins.md#power-and-heat). Parliament
-tells it what stands where and what the machines draw and give off, and tells the machines what they get.
+A site file that names a [plant](../reference/site-file.md#plant) of its roost has its rooms, doors, loops, feeds and
+breakers worked out while it runs. [updraft](https://github.com/sineferro/updraft) does that, in parliament's process or [beside
+it](updraft-beside.md), and every equation is its own.
+The numbers are those of the roost: of the plant, of the files of its halls, racks and doors, and of the `physics` of its
+platforms, or else the roost's defaults. Parliament tells updraft what stands where and what the machines draw and give off,
+and tells the machines what they get.
 
 `examples/hall` has a plant: 24 machines, a closed hot aisle, three cooled rear doors and two pump units. Most of its values are
 invented, and `check` counts those that are not.
@@ -20,19 +22,20 @@ parliament check examples/chillers/site.yaml --roost examples/hall/roost
 ```
 
 That also prints the rooms, loops and feeds at rest, how many enclosures say themselves what they do, and where the plant's
-numbers are from. A number that nobody gave is listed as invented: updraft's own, and as `depth` that of each aisle that is not
-contained, which is parliament's. updraft writes the source that the file gives beside each other one.
+numbers are from. A number that nobody gave is listed as invented, by its place. Each other one has the source that its file
+gives.
 
-`check` also says which breaker will open under what hangs on it at rest, and which kinds of devices no enclosure is of. A feed
-of the plant file that the site does not have, and on which nothing hangs, is refused: it is most likely a name written wrong. A
-feed of the site that the plant file leaves out, though it has others, gets a warning, as it has power whatever happens before
-it. A fan that stands in no stream of its machine's air gets one too, as it draws power and moves nothing. So does a loop that
-serves enclosures of a kind without a circuit of coolant, which is most likely one that the plant file forgot.
+`check` also says which breaker will open under what hangs on it at rest. A feed of the plant that the site does not have,
+and on which nothing hangs, is refused: it is most likely a name written wrong. A feed of the site that the plant leaves out,
+though it has others, gets a warning, as it has power whatever happens before it. A fan that stands in no stream of its
+machine's air gets one too, as it draws power and moves nothing. So does a loop that serves a platform without a circuit of
+coolant. A plant whose file says itself what stands where is named, as the site's says counts.
 
 **A machine on several loops** has one circuit for each. No file says which hangs on which: the circuits, in the order in which
-the platform or the plant file has them, go with the loops in the order of their names. So another name for a loop can swap two.
+the platform has them, go with the loops in the order of their names. So another name for a loop can swap two.
 `check` prints the pairs, as `gpus on trays, nics on z-loop`. With one loop all circuits hang on that, and any other number is
-refused.
+refused. A rack has one way of pipes to each loop with one cost, so a manifold that costs something beside a second loop that
+does not go by it is refused.
 
 ## What happens in a step
 
@@ -51,12 +54,12 @@ A step takes one second of site time, or 100 ms of the real clock where the site
 
 The tyto of the nodes has to have the act `machine-inputs`. The platform's `physics` has to tell its `draw` and `exhaust`, and the
 `heat` and `passes` of each coolant. One that keeps any of these from the site is refused. `shed` and `speed` are read where it
-tells them.
+tells them. A platform that tells no draw may have it in the `load` of its kind.
 
-Which signals these are is in `physics` of the machine's platform. A machine whose platform has none is worked out by updraft,
-from the numbers that the plant file has for its kind. It is as busy as it can be until the act `load` says otherwise. It is
-told nothing, and its watts count on the feed. A kind that is in neither is refused, as any number that parliament took for it
-would look like a measured one.
+Which signals these are is in `physics` of the machine's platform. A machine whose `physics` names no signal is worked out by
+updraft, from the numbers there. It is as busy as it can be until the act `load` says otherwise. It is told nothing, and its
+watts count on the feed. A platform without `physics` is refused, as any number that parliament took for it would look like a
+measured one.
 
 A machine whose node answers and has no value for something draws or gives off none of it, as one that is off. What its coolant
 paths let pass stays as it was, as a cold plate is open with and without power. A node that does not answer, or gives a reading
@@ -70,9 +73,9 @@ again.
 
 ## PDUs, transfer switches and generators
 
-What is before a feed of the site is in the plant file alone, so the site needs no name for a PDU, a UPS or a generator.
+What is before a feed of the site is in the plant alone, so the site needs no name for a PDU, a UPS or a generator.
 
-**A cord in a PDU** is a feed of the site that the plant file puts on an outlet. Give each cord that may go dark on its own a
+**A cord in a PDU** is a feed of the site that the plant puts on an outlet. Give each cord that may go dark on its own a
 feed, and leave the outlets to the plant:
 
 ```yaml
@@ -81,22 +84,22 @@ feeds:
   node-1-a: {at: n1}
   node-1-b: {at: n1}
 enclosures:
-  node-1: {kind: node, at: n1/node-1, feeds: {from: [node-1-a, node-1-b], need: 1}}
+  node-1: {kind: node, at: n1/node-1, feeds: {from: {feed1: node-1-a, feed2: node-1-b}}}
 ```
 
 ```yaml
-# plant.yaml
+# plants/NAME.yaml of the roost
 pdus:
   strip-a: {kind: strip, on: board}
   strip-b: {kind: strip, on: board}
 feeds:
-  "node-{1..2}-a": {on: "strip-a/{}"}
-  "node-{1..2}-b": {on: "strip-b/{}"}
+  "node-{1..2}-a": {on: "strip-a/{1..2}"}
+  "node-{1..2}-b": {on: "strip-b/{1..2}"}
 ```
 
 A breaker of a bank that opens takes the feeds on its outlets, and so the machines whose other cords are not enough. `strip-a`,
 `strip-a/bank1` and `strip-a/5` are feeds for the acts too. A feed or a bus of the site with the name of a PDU is refused, and
-so is a feed or a PDU of the plant file with the name of an enclosure: the acts would not know which of the two is meant.
+so is a feed or a PDU of the plant with the name of an enclosure: the acts would not know which of the two is meant.
 
 **A transfer switch** that finds its other feed live turns after what it `waits`. A machine loses its AC only by a feed that is
 dark at the end of a step, which is a second as a rule. So a machine does not see a gap that is shorter and falls within one,
@@ -105,12 +108,12 @@ as they do with any feed. While no switch calls for a generator it gives nothing
 as a feed that is off.
 
 **Chillers** are in the loop that they cool, with the feed of each. A loop of the site that brings water to others, as
-`facility`, may be in the plant file for that, and the others name it as their `loop`. While its pumps stand no heat is taken
+`facility`, may be in the plant for that, and the others name it as their `loop`. While its pumps stand no heat is taken
 from those behind it.
 
 ## Caps
 
-A plant file can have [programs that cap](https://github.com/sineferro/updraft/blob/main/docs/reference/plant-file.md), which hold
+A plant can have [programs that cap](https://github.com/sineferro/roost/blob/main/docs/reference/roost.md), which hold
 a feed or a group under a limit. updraft says how many watts each machine may draw. One that updraft works out obeys by itself.
 A machine that says itself what it does is told, and its platform says how it takes that:
 
@@ -127,7 +130,7 @@ physics:
 ```
 
 The signal gets what the machine may draw, less what all the rest of it draws by its last reading, divided by the number of these
-parts, in whole watts. So the platform decides that they share alike, and nothing in the plant file or the site says otherwise.
+parts, in whole watts. So the platform decides that they share alike, and nothing in the plant or the site says otherwise.
 A part that is idle keeps the watts that it does not use: the machine then draws less than it may. No cap takes a part below its
 idle draw. Once the program lets go, the input is taken back and the signal is what the platform has it at.
 
@@ -136,7 +139,7 @@ hangs on its feed, so name in `of` those that can obey. A part that also slows d
 `min(chassis.gpu-cap, past(gpu1.temp0.upper-critical, 400, 700))`. A `past(...)` alone, or a `sum` or `max` with the input in it,
 is no such signal: it could let more through than the program allows.
 
-**The delay is that of the plant file.** `delay` of the program's kind is over when updraft gives the cap. What comes after that
+**The delay is that of the plant.** `delay` of the program's kind is over when updraft gives the cap. What comes after that
 is on top: a step until the machine is told, one or two ticks of the machine until it draws less, and a step until the plant sees
 it. That is three seconds of site time at the least, and nobody has measured how much more. A site that runs faster than its nodes
 are read has longer steps, and so more of that: at twenty times the clock a step is 2 s. A program that sees its caps obeyed late
@@ -158,8 +161,8 @@ that stays as it is, and the curve has two readings that may lie far apart.
 rack, `breaker` of a feed, `coolant` of a loop and `heat` of an enclosure.
 
 - `outOfRange` and `outsidePoints` are updraft's marks. Such a value is no result. `check` says it of a room.
-- `early` and `late` of a breaker are two readings of its curve, and the plant opens it by the one that the plant file names.
-- `invented` lists the numbers that were left out, with the depth of each aisle that is not contained.
+- `early` and `late` of a breaker are two readings of its curve, and the plant opens it by the one that the plant names.
+- `invented` lists the numbers that were left out, by their places.
 
 `plant` of the question has by updraft's names what the site has no part for: every one of its `feeds` with its breaker, line,
 UPS, switch or generator, the `pdus` with their banks and outlets, and the `probes`. `coolant` has each pump and each chiller.
@@ -193,7 +196,8 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"do": "airHandler/off", "of": "hall/
 | `aisle/open`, `aisle/shut` | `hall/hot-1` | |
 | `load`, `cap`, `cap/clear`, `fan/off`, `fan/on`, `fan/speed`, `supply/fail`, `supply/mend` | An enclosure that updraft works out, or its fan or supply as `node-1/psu1` | As updraft has it |
 
-updraft may have more, and each of them is done. What it does to a device it does to an enclosure, by its name in the site.
+updraft may have more, and each of them is done. What it does to a device it does to an enclosure, by its name in the site. While
+the site is to become a snapshot an act is refused as `restoring`, as it would be lost with that.
 
 An act on a machine with a node is refused with `node-says-that`: act on the node. So is one that names several of which one has a
 node. `feed/off` of a bus and `device/off` of an enclosure are refused with `site-says-that`: `facts/bus` and `facts/enclosure` do
@@ -201,7 +205,7 @@ that to the site, and the plant follows. An act is done at once and cannot wait 
 its own times.
 
 The acts on facts stay, and the plant follows them. `facts/feed` cuts a feed in the plant, and switching it on closes its breaker
-too. `facts/loop` stops the pumps of a loop, or lets them run again: as many as were wanted before, or what the plant file says if
+too. `facts/loop` stops the pumps of a loop, or lets them run again: as many as were wanted before, or what the plant says if
 that was none. The water of the building comes back with the flow that it had.
 
 A pump is in a unit that the loop's `from` names, by turns where there are several. While a unit is out or has no AC its pumps
@@ -215,7 +219,7 @@ dark gives its machines no power until that is back.
 ## Snapshots
 
 A snapshot of the site has the state of the plant: temperatures, how warm each breaker is, and what was done to it. A restore
-puts it back with the machines, which are told nothing of what was worked out before it. A plant file that
+puts it back with the machines, which are told nothing of what was worked out before it. A plant that
 names other rooms, air handlers, feeds, loops or parts is refused with `other-plant`. A change of a number alone is not noticed,
 and the run goes on by the new one.
 
@@ -227,7 +231,7 @@ generator still takes to start. So it shows what it showed, and an act is undone
 between. After a kill it is as of the last act or event of the plant, or the last change of a fact. What had gone on since, as
 heat or a wait, is lost.
 
-The plant goes on by names where the site file or the plant file has changed:
+The plant goes on by names where the site file or the plant has changed:
 
 - What is in both is as it was. An enclosure may stand somewhere else.
 - What is new begins at rest.

@@ -37,10 +37,15 @@ alone they fail. `make real` runs all tests with them, one package at a time, an
 alone:
 
 ```sh
-git clone --depth 1 --branch v0.17.0 https://github.com/sineferro/tyto ../tyto
+git clone --depth 1 --branch v0.18.0 https://github.com/sineferro/tyto ../tyto
 go build -C ../tyto -o ../bin/tyto .
 make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath ../tyto/testing/roost)"
 ```
+
+`make real-beside`, with the same two, runs the tests with a real flightpath and a real updraft beside the site, as
+`TestBothSimulatorsBeside`, and `TestBothSimulatorsBesideParts` for a site whose parts are programs too. It builds both programs
+from the modules that `go.mod` names. For others, give their paths as `PARLIAMENT_FLIGHTPATH` and `PARLIAMENT_UPDRAFT` to
+`go test`. Without them these tests are skipped, by `make real` too.
 
 Most of them are in `internal/command/e2e`, and need Linux. They start the test binary itself as parliament, so that what is
 signalled and killed is the real thing. `TestDriven` in `internal/serve` has the twelve tests of [the

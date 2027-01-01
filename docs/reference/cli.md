@@ -40,14 +40,14 @@ cannot have is an error. So is a rack, a slot or a manifold that the layouts of 
 prints how many slots are taken, how many enclosures use the air of each contained aisle, and what each loop feeds. The plant that
 a site names is held to it by --roost too, and where its numbers are from is printed, with each that it left out,
 and what its rooms, loops and feeds are like at rest. With --tyto
-it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --networks the
-file for the networks of serve and run is held to the site too. The files that vm names are not looked for, as they may be on
-another computer.
+it warns on stderr where that program reads another format of a roost, and mentions another release of roost. With --simulators
+the file that serve and run take by that name is held to the site too. The files that vm names are not looked for, as they may be
+on another computer.
 
 Exit codes:
   0   done
   2   usage error: a bad flag, or a file that is not there or is broken
-  4   refused: --networks names a token or a key that is open to others
+  4   refused: --simulators names a token or a key that is open to others
   5   internal error
 
 Usage:
@@ -56,8 +56,8 @@ Usage:
 Flags:
   -h, --help[=true|false]             help for check
       --insecure-files[=true|false]   take files of tokens, keys and accounts that others than their owner can read
-      --networks string               the file of the networks to run inside, as serve takes it
       --roost string                  the roost of the platforms: takes from it what the site file leaves out, and compares the rest (default none)
+      --simulators string             the file of the networks and of the simulators beside the site, as serve takes it
       --tyto string                   the tyto program that is to serve from --roost (default none)
 ```
 
@@ -335,14 +335,16 @@ Flags:
       --insecure-files[=true|false]   take files of tokens, keys and accounts that others than their owner can read
       --ipmi-port uint16              the port of IPMI in the same way (default that of --port)
       --listen string                 the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path (default "127.0.0.1:0")
+      --lost-after duration           how long a node may give no answer before it is lost. One that is refused at its address is lost at once (default 5s)
       --name string                   the site's name, which gives the nodes their identities (default the file's)
-      --networks string               a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)
       --parallel int                  how many nodes may be starting at once (default the number of processors)
+      --part string                   run this part of the site alone, by its name in the file of --simulators, for the parliament that runs the site
       --port uint16                   the port of Redfish, and of IPMI without --ipmi-port: of each BMC with --prefix, of the first one with --address (default 8443)
       --prefix string                 a prefix, as 127.1.0.0/24 or 10.0.5.20/24, of which each BMC gets an address of its own
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
       --restart[=true|false]          start a node again that ends by itself, or that did not start in place of one that hung
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
+      --simulators string             a YAML file of the networks to run over the site's cables, and of where flightpath and updraft run if beside the site
       --token-file string             the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)
       --tyto string                   the tyto program (required, unless every enclosure is attached)
 ```
@@ -383,14 +385,16 @@ Flags:
       --ipmi-port uint16              the port of IPMI in the same way (default that of --port)
       --key string                    the file of the certificate's key, PEM
       --listen string                 the operator API's address: IP:PORT of this computer alone, as 127.0.0.1:0, or unix:/path. With --cert it is IP:PORT of any address, or :PORT for all (default "127.0.0.1:0")
+      --lost-after duration           how long a node may give no answer before it is lost. One that is refused at its address is lost at once (default 5s)
       --name string                   the site's name, which gives the nodes their identities (default the file's)
-      --networks string               a YAML file of the networks to run inside, over the site's cables: Ethernet, InfiniBand and NVLink (default none)
       --parallel int                  how many nodes may be starting at once (default the number of processors)
+      --part string                   run this part of the site alone, by its name in the file of --simulators, for the parliament that runs the site
       --port uint16                   the port of Redfish, and of IPMI without --ipmi-port: of each BMC with --prefix, of the first one with --address (default 8443)
       --prefix string                 a prefix, as 127.1.0.0/24 or 10.0.5.20/24, of which each BMC gets an address of its own
       --read-token-file string        a file, mode 0600, of up to 64 tokens of the API that may only read, one a line, read again at each request
       --restart[=true|false]          start a node again that ends by itself, or that did not start in place of one that hung
       --roost string                  the roost that the nodes serve from (required, unless every enclosure is attached)
+      --simulators string             a YAML file of the networks to run over the site's cables, and of where flightpath and updraft run if beside the site
       --token-file string             the file of the API's token, mode 0600, read again at each request, made if missing (default DIR/token)
       --tyto string                   the tyto program (required, unless every enclosure is attached)
 ```

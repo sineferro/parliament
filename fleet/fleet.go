@@ -130,7 +130,9 @@ type Fleet struct {
 	exits   chan Exit
 	stop    func() // ends every node, once, and returns when all have ended
 	stopped chan struct{}
-	again   sync.WaitGroup // keepInventory's, which is over once the fleet is stopped
+	// Listed is what the file of the inventory has, nil for the Records. Relist writes it anew.
+	Listed func() []Record
+	again  sync.WaitGroup // keepInventory's, which is over once the fleet is stopped
 
 	writing sync.Mutex // of the inventory's file and of what follows. It is taken before mu
 	behind  bool       // the inventory is not what the fleet is, and is tried for

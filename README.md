@@ -18,7 +18,7 @@ a shelf's own is planned. Parliament starts or attaches to those nodes and makes
 each node's operator API. A tool under test talks to the nodes directly, never through parliament.
 
 This is early work: every format may change from one release to the next, but later releases read the snapshots and run
-directories of earlier ones. It needs tyto v0.17.0 or later.
+directories of earlier ones. It needs tyto v0.18.0 or later.
 
 A [release](https://github.com/sineferro/parliament/releases) has the program for Linux, macOS and FreeBSD, and
 [images](docs/guides/lab.md#get-the-images) for a lab. Or [build it](#build-and-test).
@@ -43,13 +43,16 @@ Read [the concepts](docs/concepts.md) first. Then pick what you want to do:
    rack](docs/guides/your-own-rack.md).
 3. **Drive a site** by its operator API: [running a site](docs/guides/operator.md). The nodes may [run
    already](docs/guides/operator.md#nodes-that-run-already), as whole racks in pods of their own, and then parliament needs no
-   tyto itself.
+   tyto itself. Its networks run in the same process, or in [a flightpath beside
+   it](docs/guides/flightpath-beside.md). A site of more than 4096 enclosures, or on several computers, runs [in
+   parts](docs/guides/parts.md).
 4. **Test a flow** over a site, as steps and what must hold after each: [scenarios](docs/guides/scenarios.md).
 5. **Judge a network**: [what the network of a site is worth](docs/guides/fabric-report.md), as radix, blocking factor, worst-case
    throughput, whether it is rail-optimized, and what is cabled wrong. For [a fabric that runs](docs/guides/routes-report.md),
    simulated or real, which cables hold up the patterns of MPI, and whether the routes can deadlock.
 6. **Run a lab**, a site with virtual machines in one container, by compose or in Kubernetes: [a lab](docs/guides/lab.md).
-7. **Work out the power and the heat** of a hall while its machines run: [a plant](docs/guides/power-and-heat.md).
+7. **Work out the power and the heat** of a hall while its machines run: [a plant](docs/guides/power-and-heat.md). It is
+   worked out in the same process, or in [an updraft beside it](docs/guides/updraft-beside.md).
 8. **Test in a workflow of GitHub**: [the action](docs/guides/github-action.md) starts a site for the steps after it.
 
 ## The commands

@@ -157,11 +157,11 @@ kinds:
 ## From flightpath
 
 ```
-$ parliament serve site.yaml --networks networks.yaml ... --dir run
+$ parliament serve site.yaml --simulators simulators.yaml ... --dir run
 $ parliament routes run/networks/ib/routes --site site.yaml
 ```
 
-This is for a [network inside](operator.md#networks-inside) called `ib`, which `networks.yaml` gives `routes: true`.
+This is for a [network inside](operator.md#networks-inside) called `ib`, which `simulators.yaml` gives `routes: true`.
 `flightpath infiniband ib.yaml ... --dir run --routes` runs a fabric without a site, and has them in `run/ib/routes`.
 
 flightpath writes the directory after each sweep in which OpenSM has set the routes. It is always a whole one.

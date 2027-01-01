@@ -167,7 +167,7 @@ func ended(ctx context.Context, err error, step int, name string) error {
 // run is one Run.
 type run struct {
 	cfg   Config
-	api   *client
+	api   *apiClient
 	scale float64 // what the scenario last set, or found
 
 	since map[string]uint64 // for each step that a later one names, the last event before it
@@ -471,10 +471,17 @@ type machineHas struct {
 	keys       map[string]string
 }
 
+// fact is one of a node's machine.
+type fact struct {
+	Key      string `json:"key"`
+	Value    string `json:"value"`
+	Validity string `json:"validity"`
+}
+
 func (a machineHas) do(ctx context.Context, r *run) error {
 	return forEach(a.enclosures, func(name string) error {
 		var m struct {
-			State []struct{ Key, Value, Validity string } `json:"state"`
+			State []fact `json:"state"`
 		}
 		err := r.api.get(ctx, "operator/machine", url.Values{"enclosure": {name}}, &m)
 		if reason := reasonOf(err); reason != "" {
@@ -483,7 +490,7 @@ func (a machineHas) do(ctx context.Context, r *run) error {
 			return err
 		}
 		for _, key := range slices.Sorted(maps.Keys(a.keys)) {
-			i := slices.IndexFunc(m.State, func(v struct{ Key, Value, Validity string }) bool { return v.Key == key })
+			i := slices.IndexFunc(m.State, func(v fact) bool { return v.Key == key })
 			var had string
 			switch {
 			case i < 0:

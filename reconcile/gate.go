@@ -142,6 +142,9 @@ func (k *Keeper) Hold() {
 		k.gate.eased.Wait()
 	}
 	k.gate.stopped = true
+	for _, n := range k.nodes {
+		poke(n.wake) // which ends the question that is held there
+	}
 	for k.gate.acts > 0 || k.gate.passes > 0 {
 		k.gate.eased.Wait()
 	}
@@ -161,6 +164,16 @@ func (k *Keeper) Part() {
 func (k *Keeper) Release(half map[string]string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.release(half)
+	if k.above != nil {
+		for name := range k.above.parts {
+			k.above.to.Say(name, Word{Over: &Over{k.above.hold, half}})
+		}
+	}
+}
+
+// release requires k.mu.
+func (k *Keeper) release(half map[string]string) {
 	k.half, k.parting = half, false
 	poke(k.dirt)
 	k.goOn()

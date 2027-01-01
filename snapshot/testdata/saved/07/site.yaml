@@ -1,0 +1,72 @@
+# An invented site that has something of all that a site file can say, for the digest in the files beside it.
+apiVersion: parliament/v0
+kind: Site
+clock: {start: 2030-01-01T00:00:00Z, scale: 1}
+places:
+  room: {kind: room}
+  rack: {kind: rack, in: room}
+  pod: {kind: hall, layout: pod}
+  laid: {kind: rack, in: pod, at: row-1/1}
+networks:
+  fabric:
+    technology: NDR
+    shape: fat-tree
+    blocking: "3:2"
+    throughput: "1"
+    rails: 1
+    tolerance: {blocking: "2:1", throughput: 2/3, cables: 1}
+    deviationAcceptedBy: somebody
+kinds:
+  shelf: {platform: shelf, bundle: b1, feed: ac, delivers: {unit.power: "on"}, share: out.load}
+  tray:
+    platform: tray # its feed and its widths are the roost's
+    powered: {unit.power: "on"}
+    load: "q:in.load"
+    leaks: [leak0]
+    flows: [pump0]
+    releasesPerst: [{host.power: "on", board.mode: "a<b"}, {unit.power: "on"}]
+    ports: [nv0, nv1]
+  inner:
+    platform: inner
+    feed: ac
+    perst: slot.perst
+    identity: board
+    ports: {"up{0..1}": {width: 4, powered: {unit.power: "on"}}}
+  host:
+    platform: host
+    feed: [feed-a, feed-b]
+    ports: {ib0: 4, ib1: 4}
+    network:
+      ib0: {of: fabric, rail: "1", plane: "1", number: "1", device: mlx5_0}
+      ib1: {of: fabric, rail: "1", plane: "2", number: "1", device: mlx5_1}
+  switch:
+    platform: switch
+    feed: ac
+    ports: {"p{1..2}": 4}
+    network: {"p{1..2}": {of: fabric, joins: hosts, number: "{1..2}"}}
+    passes: true
+feeds:
+  whip: {at: room, capacity: 9000}
+buses:
+  bar: {at: rack/9, from: [shelf-1], need: 1, capacity: 8000}
+loops:
+  inside: {at: laid, serves: [laid/main]} # what is on it and what feeds it are the roost's
+  around: {at: pod, from: [host-1], need: 1, serves: [laid/door]}
+  cool: {at: rack, serves: [tray-1, tray-2]}
+enclosures:
+  shelf-1: {kind: shelf, at: rack/1, feeds: {from: [whip], need: 1}}
+  tray-1: {kind: tray, at: rack/2, feeds: {from: [bar], need: 1}, vm: /etc/tray.yaml}
+  tray-2: {kind: tray, at: rack/3, feeds: {from: [bar], need: 1}}
+  inner-1: {kind: inner, in: tray-1, part: nv1}
+  host-1:
+    kind: host
+    at: laid/cdu
+    feeds: {from: {feed-a: whip, feed-b: bar}}
+    group: g1
+    attach: "192.0.2.1:9000"
+    bmc: {redfish: "192.0.2.1:443", ipmi: "192.0.2.1:623"}
+  sw-1: {kind: switch, at: laid/wet, feeds: {from: [whip], need: 1}, level: 1}
+links:
+  - {a: tray-1/nv0, b: tray-2/nv0, path: loom}
+  - {a: host-1/ib0, b: sw-1/p1, width: 2}
+plant: pod

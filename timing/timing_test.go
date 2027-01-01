@@ -762,6 +762,11 @@ func TestLead(t *testing.T) {
 		n.Silence()
 		r.Check(r.Context(), "b")
 		lead("without the slow node", 1000*ms)
+		r.slow("a", 60*ms, 0)
+		r.ok(r.Check(r.Context(), "a"))
+		lead("once another is the slowest", 1800*ms)
+		r.Leave("a")
+		lead("once that has left", 1000*ms)
 		r.ok(r.SetScale(r.Context(), 0))
 		lead("in a pause", 0)
 	})
@@ -850,6 +855,27 @@ func TestUntilByAsksAnewAsTheScaleChanges(t *testing.T) {
 	})
 }
 
+func TestOtherScale(t *testing.T) {
+	play(t, 1, func(r *rig) {
+		r.join("a", 0)
+		for _, next := range []float64{0, 60} {
+			was, other := r.Scale(), make(chan float64, 1)
+			go func() {
+				r.ok(r.OtherScale(r.Context(), was))
+				other <- r.Scale()
+			}()
+			r.pass(time.Second)
+			if len(other) > 0 {
+				r.Errorf("a wait for another scale than %v is over while that holds", was)
+			}
+			r.ok(r.SetScale(r.Context(), next))
+			if got := <-other; got == was {
+				r.Errorf("it is over at %v, the scale of before", got)
+			}
+		}
+	})
+}
+
 // A slow node holds the end of the change up long after its turn, and no instant.
 func TestUntilGoesByATurnThatIsToCome(t *testing.T) {
 	play(t, 1, func(r *rig) {
@@ -928,4 +954,53 @@ func TestASlowNode(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A node whose clock has been where it should be for a while is read once at a look, and five times again once it is not, or
+// after no answer. A change of somebody else's is told at the first look all the same.
+func TestASteadyNodeIsReadOnce(t *testing.T) {
+	play(t, 1, func(r *rig) {
+		read := 0
+		n := &deaf{Node: fake.New(r.clk, fake.Config{})}
+		r.nodes["a"] = n.Node.(*fake.Node)
+		r.ok(r.Join(r.Context(), "a", hooked{Node: n, clock: func() { read++ }}))
+		look := func() int {
+			r.Helper()
+			r.pass(time.Second)
+			read = 0
+			r.ok(r.Check(r.Context(), "a"))
+			return read
+		}
+		looks := func() (all []int) {
+			for range 5 {
+				all = append(all, look())
+			}
+			return all
+		}
+		want := []int{5, 5, 5, 1, 1}
+		if got := looks(); !slices.Equal(got, want) {
+			r.Errorf("after a join the looks read %v times, want %v", got, want)
+		}
+		r.ok(n.Do(r.Context(), setScale(30)))
+		if got := look(); got != 11 { // one, the five that find it, and five once it is put right
+			r.Errorf("the look that finds another scale reads %d times", got)
+		}
+		r.tells(events.Event{Kind: events.ForeignScale, Enclosure: "a", Value: "30"})
+		if got := looks(); !slices.Equal(got, want) {
+			r.Errorf("once it was put right the looks read %v times, want %v", got, want)
+		}
+		n.mute = true
+		if err := r.Check(r.Context(), "a"); !errors.Is(err, nodeapi.ErrNoAnswer) {
+			r.Errorf("Check = %v", err)
+		}
+		n.mute = false
+		if got := look(); got != 5 {
+			r.Errorf("the look after no answer reads %d times", got)
+		}
+		r.ok(r.SetScale(r.Context(), 2))
+		if got := look(); got != 5 {
+			r.Errorf("the look after a change of the site's scale reads %d times", got)
+		}
+		r.honest("a")
+	})
 }

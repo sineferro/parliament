@@ -4,49 +4,129 @@ package plant
 
 import (
 	"errors"
+	"github.com/sineferro/roost/format/plantfile"
+	"github.com/sineferro/roost/format/roostdir"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/sineferro/roost/format/layoutfile"
 	"github.com/sineferro/roost/platform/physics"
 	updraft "github.com/sineferro/updraft/plant"
-	"github.com/sineferro/updraft/plant/plantfile"
 
 	"github.com/sineferro/parliament/platforms"
 	"github.com/sineferro/parliament/site"
 )
 
 const (
-	hallSite  = "../examples/hall/hall.yaml"
-	hallPlant = "../examples/hall/plant.yaml"
+	hallSite     = "../examples/hall/hall.yaml"
+	chillersSite = "../examples/chillers/site.yaml"
+	exampleRoost = "../examples/hall/roost"
 )
 
 // hall is the example, with its plant.
-func hall(t testing.TB) (*site.Site, updraft.Plant) {
+func hall(t testing.TB) (*site.Site, *plantfile.File) {
 	t.Helper()
-	return example(t, hallSite, hallPlant)
+	return example(t, hallSite, exampleRoost)
 }
 
-func example(t testing.TB, siteFile, plantFile string) (*site.Site, updraft.Plant) {
+// example is a site, by the roost in dir, and the plant that it names there, which stays open for the test.
+func example(t testing.TB, siteFile, dir string) (*site.Site, *plantfile.File) {
 	t.Helper()
 	f, err := os.Open(siteFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	s, err := site.ReadWith(f, platforms.Of("../examples/hall/roost"))
+	s, err := site.ReadWith(f, platforms.Of(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	from, err := plantfile.ReadFile(plantFile)
+	return s, plantOf(t, dir, s.Plant)
+}
+
+// plantOf reads a plant as File does, but that the test may say what the physics of a platform are.
+func plantOf(t testing.TB, dir, name string) *plantfile.File {
+	t.Helper()
+	r, err := roostdir.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, from
+	t.Cleanup(func() { r.Close() })
+	data, err := os.ReadFile(filepath.Join(dir, "plants", name+".yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]*physics.Device{}
+	find := Lookup(r)
+	platform := find.Platform
+	find.Platform = func(name string) (*physics.Device, error) {
+		if d := said[name]; d != nil {
+			return d, nil
+		}
+		return platform(name)
+	}
+	from, err := plantfile.Read(data, nil, find)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heardOf.Store(from, said)
+	t.Cleanup(func() { heardOf.Delete(from) })
+	return from
+}
+
+// heardOf has, by a plant, the physics that its test says.
+var heardOf sync.Map
+
+// heard has a plant that plantOf read have the physics of a platform be is.
+func heard(p *plantfile.File, platform string, is *physics.Device) {
+	said, _ := heardOf.Load(p)
+	said.(map[string]*physics.Device)[platform] = is
+}
+
+// edited is a copy of the example's roost with texts replaced, by file, each old one and what takes its place.
+func edited(t testing.TB, edits map[string][]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(exampleRoost)); err != nil {
+		t.Fatal(err)
+	}
+	for file, pairs := range edits {
+		name := filepath.Join(dir, file)
+		text, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < len(pairs); i += 2 {
+			if !strings.Contains(string(text), pairs[i]) {
+				t.Fatalf("%s has no %q", file, pairs[i])
+			}
+			text = []byte(strings.Replace(string(text), pairs[i], pairs[i+1], 1))
+		}
+		if err := os.WriteFile(name, text, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// kindsOf is the kinds of the hall's plant with more of them written in, so that each has what roost fills in.
+func kindsOf(t testing.TB, more string) plantfile.Kinds {
+	t.Helper()
+	dir := edited(t, map[string][]string{"plants/hall.yaml": {"kinds:\n", "kinds:\n  " + more + "\n"}})
+	return plantOf(t, dir, "hall").Kinds
+}
+
+// unitsOf has f change each air handler of the hall of a plant.
+func unitsOf(p *plantfile.File, f func(name string, units map[string]plantfile.AirHandler)) {
+	units := p.Halls["hall"].AirHandlers
+	for _, name := range slices.Sorted(maps.Keys(units)) {
+		f(name, units)
+	}
 }
 
 func TestTheHallIsBuilt(t *testing.T) {
@@ -66,8 +146,8 @@ func TestTheHallIsBuilt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := sorted(st.Rooms["hall"].Aisles), []string{"hot-1", "row-1-front", "row-2-front", "row-3-front",
-		"row-3-rear"}; !slices.Equal(got, want) {
+	if got, want := sorted(st.Rooms["hall"].Aisles), []string{"hot-1", "row-1/front", "row-2/front", "row-3/front",
+		"row-3/rear"}; !slices.Equal(got, want) {
 		t.Errorf("it has the aisles %q, want %q", got, want)
 	}
 	if got, want := sorted(st.Loops), []string{"doors", "own-loop", "trays"}; !slices.Equal(got, want) {
@@ -91,74 +171,75 @@ func TestTheHallIsBuilt(t *testing.T) {
 	if doors != 3 {
 		t.Errorf("%d racks have a door, want 3", doors)
 	}
-	if len(from.Racks) > 0 || from.Rooms["hall"].Aisles != nil || from.Loops["trays"].Feeds != nil {
+	// What goes by a manifold pays what its pipes cost.
+	if kind := p.of.Kinds.Racks[p.of.Racks["t1"].Kind]; kind.Manifold == nil {
+		t.Errorf("the pipes of the rack cost nothing: %+v", kind)
+	}
+	if len(from.Feeds) != 2 || from.Loops["trays"].Feeds != nil {
 		t.Error("what was read has changed")
 	}
+	if !p.Replaced() {
+		t.Error("the plant's file says what stands, and this is not told")
+	}
 }
 
-// The spaces are those of the hall: 3 racks of 0.6 m, 1.2 m high, and 1.07 m from the door in row 1 to row 2.
-func TestTheAislesOfTheHall(t *testing.T) {
+// What stands is the site's, whatever the file says of it.
+func TestTheSiteSaysWhatStands(t *testing.T) {
 	s, from := hall(t)
-	b := &builder{is: from, aisles: map[string]map[string]updraft.Aisle{}, Plan: &Plan{site: s}}
-	b.is.Racks = map[string]updraft.Rack{}
-	if err := b.racks(); err != nil {
+	delete(s.Enclosures, "t1-tray-4")
+	l := s.Loops["trays"]
+	l.Serves = slices.DeleteFunc(slices.Clone(l.Serves), func(e string) bool { return e == "t1-tray-4" })
+	l.Left.Serves = slices.DeleteFunc(slices.Clone(l.Left.Serves), func(e string) bool { return e == "t1-tray-4" })
+	s.Loops["trays"] = l
+	p, err := Build(s, from)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]updraft.Aisle{
-		"hot-1":       {Kind: "grilles", Side: "hot", Contained: true, Volume: 1.8 * 1.2 * 1.07},
-		"row-3-front": {Side: "cold", Volume: 1.8 * 1.2 * openDepth},
-		"row-3-rear":  {Side: "hot", Volume: 1.8 * 1.2 * openDepth},
-	} {
-		got := b.aisles["hall"][name]
-		if d := got.Volume - want.Volume; d > 1e-9 || d < -1e-9 {
-			t.Errorf("%s has %v m3, want %v", name, got.Volume, want.Volume)
-		}
-		if got.Volume = want.Volume; got != want {
-			t.Errorf("%s is %+v, want %+v", name, got, want)
-		}
+	if _, there := p.of.Racks["t1"].Devices["tray-4"]; there || len(p.model.Devices()) != 23 {
+		t.Errorf("the rack has %+v", p.of.Racks["t1"].Devices)
 	}
 }
 
-// turned has all in a rack breathe from its rear.
-func turned(s *site.Site, rack string) {
-	is := *s.Racks[rack]
-	is.Spots = slices.Clone(is.Spots)
-	for i := range is.Spots {
-		is.Spots[i].Breathes = layoutfile.Rear
-	}
-	s.Racks[rack] = &is
-}
-
-// Where most of what is in a rack breathes from the rear, that is its cold side.
-func TestARackThatBreathesFromTheRear(t *testing.T) {
-	s, from := hall(t)
-	turned(s, "n1")
-	b := &builder{is: from, aisles: map[string]map[string]updraft.Aisle{}, Plan: &Plan{site: s}}
-	b.is.Racks = map[string]updraft.Rack{}
-	if err := b.racks(); err != nil {
+// A site may have several halls, each laid out by a file of the roost.
+func TestASiteOfTwoHalls(t *testing.T) {
+	dir := edited(t, map[string][]string{"plants/hall.yaml": {"halls:\n",
+		"halls:\n  annex: {layout: hall, push: 200, dewPoint: 10, " +
+			"airHandlers: {spare: {kind: unit, set: 22, feed: cooling, water: {temperature: 8, flow: 80}}}}\n"}})
+	text, err := os.ReadFile(hallSite)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string][2]string{"n1": {"hot-1", "row-1-front"}, "n2": {"row-1-front", "hot-1"}} {
-		if got := b.is.Racks[name]; got.Cold != want[0] || got.Hot != want[1] {
-			t.Errorf("%s breathes from %s into %s, want %q", name, got.Cold, got.Hot, want)
-		}
+	two := strings.Replace(string(text), "places:\n", "places:\n  annex: {kind: hall, layout: hall}\n"+
+		"  far: {kind: rack, in: annex, at: row-1/1}\n", 1)
+	two = strings.Replace(two, "enclosures:\n",
+		"enclosures:\n  far-node: {kind: node, at: far/node-1, feeds: {from: [power]}}\n", 1)
+	s, err := site.ReadWith(strings.NewReader(two), platforms.Of(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Build(s, plantOf(t, dir, "hall"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sorted(p.of.Rooms); !slices.Equal(got, []string{"annex", "hall"}) || p.of.Racks["far"].Room != "annex" {
+		t.Errorf("it has the rooms %q, and far is in %q", got, p.of.Racks["far"].Room)
 	}
 }
 
 // What the feeds of a machine and of its pumps are is the site's: all that it names, by turns, or none.
 func TestWhatHangsOnEachFeed(t *testing.T) {
 	s, from := hall(t)
-	outsideTrays(s, &from)
+	outsideTrays(s, from)
 	s.Feeds["other"] = site.Feed{}
 	for name, on := range map[string][]string{"own-tray-1": {"power", "other"}, "own-tray-2": nil, "cdu-1": {"power", "other"},
 		"n1-node-1": {"power", "other"}} {
 		e := s.Enclosures[name]
 		e.From = on
+		if name == "n1-node-1" {
+			e.By = map[string]string{"feed1": "power", "feed2": "other"}
+		}
 		s.Enclosures[name] = e
 	}
-	node := from.Kinds.Devices["node"]
-	node.Supplies = map[string]updraft.Supply{"psu1": {Cord: 1, Rated: 3000}, "psu2": {Cord: 2, Rated: 3000}}
-	from.Kinds.Devices["node"] = node
 	r := rigOf(t, s, from)
 	r.says(4000, 3000)
 	r.goes(3 * time.Second)
@@ -194,27 +275,27 @@ func TestAnEnclosureInAnother(t *testing.T) {
 }
 
 // cappedInVain has a program cap trays that take no cap.
-func cappedInVain(s *site.Site, p *updraft.Plant) {
+func cappedInVain(t testing.TB, s *site.Site, p *plantfile.File) {
 	outsideTrays(s, p)
 	k := s.Kinds["tray"]
 	k.Cap = nil
 	s.Kinds["tray"] = k
-	capTrays(p, 4000)
+	capTrays(t, p, 4000)
 }
 
 // withStrips gives the plant two PDUs, each with two banks of two outlets.
-func withStrips(p *updraft.Plant) {
-	bank := updraft.Bank{Breaker: "main", Rating: 2000, Outlets: 2}
-	p.Kinds.PDUs = map[string]updraft.PDUKind{"strip": {Banks: []updraft.Bank{bank, bank}}}
-	p.PDUs = map[string]updraft.PDU{"strip-{1..2}": {Kind: "strip", On: "power"}}
+func withStrips(p *plantfile.File) {
+	bank := plantfile.Bank{Breaker: "main", Rating: 2000, Outlets: 2}
+	p.Kinds.PDUs = map[string]plantfile.PDUKind{"strip": {Banks: []plantfile.Bank{bank, bank}}}
+	p.PDUs = map[string]plantfile.PDU{"strip-1": {Kind: "strip", On: "power"}, "strip-2": {Kind: "strip", On: "power"}}
 }
 
 // cords has each of the nodes of the first rack hang on an outlet of its own, in the first bank of either PDU.
-func cords(s *site.Site, p *updraft.Plant) {
+func cords(s *site.Site, p *plantfile.File) {
 	withStrips(p)
-	p.Feeds["cord-{1..2}"] = updraft.Feed{On: "strip-{}/1"}
 	for i, node := range []string{"n1-node-1", "n1-node-2"} {
 		cord := []string{"cord-1", "cord-2"}[i]
+		p.Feeds[cord] = plantfile.Feed{On: []string{"strip-1/1", "strip-2/1"}[i]}
 		s.Feeds[cord] = site.Feed{}
 		e := s.Enclosures[node]
 		e.From = []string{cord}
@@ -222,10 +303,10 @@ func cords(s *site.Site, p *updraft.Plant) {
 	}
 }
 
-// A feed of the site may be one of a range of the plant file, and hang on an outlet. One bank of a PDU takes what is on it alone.
+// A feed of the site may be one of a range of the plant, and hang on an outlet. One bank of a PDU takes what is on it alone.
 func TestCordsOnOutlets(t *testing.T) {
 	s, from := hall(t)
-	cords(s, &from)
+	cords(s, from)
 	r := rigOf(t, s, from)
 	r.goes(3 * time.Second)
 	st := r.p.Status().Plant
@@ -258,13 +339,13 @@ func TestCordsOnOutlets(t *testing.T) {
 // A PDU with nothing in it may be there, as one that only a probe is plugged into.
 func TestAnEmptyPDU(t *testing.T) {
 	s, from := hall(t)
-	withStrips(&from)
+	withStrips(from)
 	if _, err := Build(s, from); err != nil {
 		t.Error(err)
 	}
 }
 
-// A feed of the site that a plant file leaves out beside others may be a slip. A file without any means it.
+// A feed of the site that a plant leaves out beside others may be a slip. A plant without any means it.
 func TestFeedsThatAreLeftOut(t *testing.T) {
 	s, p := hall(t)
 	s.Feeds["other"] = site.Feed{}
@@ -281,147 +362,143 @@ func TestFeedsThatAreLeftOut(t *testing.T) {
 			l.Feeds = nil
 			p.Loops[name] = l
 		}
-		for name, u := range p.Rooms["hall"].AirHandlers {
+		unitsOf(p, func(name string, units map[string]plantfile.AirHandler) {
+			u := units[name]
 			u.Feed = ""
-			p.Rooms["hall"].AirHandlers[name] = u
-		}
+			units[name] = u
+		})
 	}
 }
 
 // Of a machine on several loops nothing says which circuit is for which, so the plan has to.
 func TestTheCircuitsOfAMachine(t *testing.T) {
 	s, from := hall(t)
-	outsideTrays(s, &from)
+	outsideTrays(s, from)
 	k := s.Kinds["tray"]
 	first, second := k.Physics.Coolant[0], k.Physics.Coolant[0]
 	first.Name, second.Name = "gpus", "nics"
 	k.Physics.Coolant = []physics.Coolant{first, second}
-	serves := func() (all []string) {
-		for _, e := range s.Loops["trays"].Serves {
-			if s.Enclosures[e].Kind == "tray" {
-				all = append(all, e)
-			}
+	var serves []string
+	for _, e := range s.Loops["trays"].Serves {
+		if s.Enclosures[e].Kind == "tray" {
+			serves = append(serves, e)
 		}
-		return all
-	}()
+	}
+	l := s.Loops["trays"]
+	l.Manifolds, l.Left.Serves = nil, nil // pipes that cost would have to cost the same to every circuit of a rack
+	s.Loops["trays"] = l
 	more := from.Loops["doors"]
 	for name, want := range map[string]string{
-		"a-loop": "circuits of the kind tray: gpus on a-loop, nics on trays (enclosures: 8)",
-		"z-loop": "circuits of the kind tray: gpus on trays, nics on z-loop (enclosures: 8)",
+		"a-loop": "circuits of the platform tray: gpus on a-loop, nics on trays (units: 8)",
+		"z-loop": "circuits of the platform tray: gpus on trays, nics on z-loop (units: 8)",
 	} {
 		s.Loops[name], from.Loops[name] = site.Loop{Serves: append(slices.Clone(serves), "leaf-1")}, more
 		p, err := Build(s, from)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := p.Paired(); len(got) != 1 || got[0] != want {
+		if got := p.Paired(); len(got) != 1 || got[0].String() != want {
 			t.Errorf("with %s it says %q, want %q", name, got, want)
 		}
-		want := name + " takes no heat from the kind leaf, which has no circuit of coolant in the plant (enclosures: 1)"
-		if got := p.Uncooled(); len(got) != 1 || got[0] != want {
+		want := name + " takes no heat from the platform leaf, which has no circuit of coolant (units: 1)"
+		if got := p.Uncooled(); len(got) != 1 || got[0].String() != want {
 			t.Errorf("with %s it says %q, want %q", name, got, want)
 		}
 		delete(s.Loops, name)
 		delete(from.Loops, name)
 	}
 	p, err := Build(s, from)
-	if err != nil || p.Paired() != nil || p.Uncooled() != nil {
-		t.Errorf("on one loop each it says %q and %q, %v", p.Paired(), p.Uncooled(), err)
-	}
-}
-
-func TestTheDepthOfAnOpenAisleIsInvented(t *testing.T) {
-	r := newRig(t, false)
-	var got []string
-	for _, f := range r.p.Status().Invented {
-		if strings.HasSuffix(f.Place, "/depth") && f.Is == openDepth {
-			got = append(got, f.Place)
-		}
-	}
-	if want := []string{"/rooms/hall/aisles/row-1-front/depth", "/rooms/hall/aisles/row-2-front/depth",
-		"/rooms/hall/aisles/row-3-front/depth", "/rooms/hall/aisles/row-3-rear/depth"}; !slices.Equal(got, want) {
-		t.Errorf("of the depths %q are said to be invented, want %q", got, want)
+	if err != nil || len(p.Paired()) != 0 || len(p.Uncooled()) != 0 {
+		t.Fatalf("on one loop each: %v", err)
 	}
 }
 
 func TestAPlantThatDoesNotFit(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		do   func(s *site.Site, p *updraft.Plant)
+		do   func(s *site.Site, p *plantfile.File)
 		says string
 	}{
-		{"racks", func(_ *site.Site, p *updraft.Plant) { p.Racks = map[string]updraft.Rack{"r": {}} }, "racks: "},
-		{"devices", func(_ *site.Site, p *updraft.Plant) { p.Devices = map[string]updraft.Device{"d": {}} }, "devices: "},
-		{"aisles", func(_ *site.Site, p *updraft.Plant) {
-			r := p.Rooms["hall"]
-			r.Aisles = map[string]updraft.Aisle{"a": {}}
-			p.Rooms = map[string]updraft.Room{"hall": r}
-		}, "rooms.hall.aisles: "},
-		{"another room", func(_ *site.Site, p *updraft.Plant) { p.Rooms["other"] = p.Rooms["hall"] }, "rooms.other: "},
-		{"no room", func(_ *site.Site, p *updraft.Plant) { delete(p.Rooms, "hall") }, "stands in hall"},
-		{"no loop", func(_ *site.Site, p *updraft.Plant) { delete(p.Loops, "doors") }, "loops: "},
-		{"the feeds of a loop's pumps", func(_ *site.Site, p *updraft.Plant) {
+		{"another hall", func(_ *site.Site, p *plantfile.File) { p.Halls["other"] = p.Halls["hall"] }, "halls.other: "},
+		{"another layout", func(_ *site.Site, p *plantfile.File) {
+			h := p.Halls["hall"]
+			h.Layout = "small"
+			p.Halls = map[string]plantfile.Hall{"hall": h}
+		}, "halls.hall.layout: "},
+		{"no hall", func(_ *site.Site, p *plantfile.File) { delete(p.Halls, "hall") }, "stands in hall"},
+		{"no loop", func(_ *site.Site, p *plantfile.File) { delete(p.Loops, "doors") }, "loops: "},
+		{"the feeds of a loop's pumps", func(_ *site.Site, p *plantfile.File) {
 			l := p.Loops["trays"]
 			l.Feeds = []string{"power", "power"}
 			p.Loops["trays"] = l
-		}, "loops.trays.feeds: "},
-		{"a feed that is not there", func(_ *site.Site, p *updraft.Plant) { p.Feeds["powr"] = updraft.Feed{} }, "feeds.powr: "},
-		{"one that hangs on another", func(_ *site.Site, p *updraft.Plant) { p.Feeds["powr"] = updraft.Feed{On: "power"} },
+		}, "/loops/trays/feeds"},
+		{"a feed that is not there", func(_ *site.Site, p *plantfile.File) {
+			p.Feeds["powr"] = plantfile.Feed{}
+		}, "feeds.powr: "},
+		{"one that hangs on another", func(_ *site.Site, p *plantfile.File) { p.Feeds["powr"] = plantfile.Feed{On: "power"} },
 			"feeds.powr: "},
-		{"a PDU as a feed", func(s *site.Site, p *updraft.Plant) {
+		{"a PDU as a feed", func(s *site.Site, p *plantfile.File) {
 			withStrips(p)
 			s.Feeds["strip-2"] = site.Feed{}
-		}, "pdus.strip-{1..2}: "},
-		{"a feed with an enclosure's name", func(_ *site.Site, p *updraft.Plant) {
-			p.Feeds["n1-node-{1..2}"] = updraft.Feed{On: "power"}
-		}, "feeds.n1-node-{1..2}: the plant does not fit the site: enclosures.n1-node-1 of the site has that name too"},
-		{"a PDU with an enclosure's name", func(_ *site.Site, p *updraft.Plant) {
+		}, "pdus.strip-2: "},
+		{"a feed with an enclosure's name", func(_ *site.Site, p *plantfile.File) {
+			p.Feeds["n1-node-1"] = plantfile.Feed{On: "power"}
+		}, "feeds.n1-node-1: the plant does not fit the site: enclosures.n1-node-1 of the site has that name too"},
+		{"a PDU with an enclosure's name", func(_ *site.Site, p *plantfile.File) {
 			withStrips(p)
-			p.PDUs["leaf-1"] = updraft.PDU{Kind: "strip", On: "power"}
+			p.PDUs["leaf-1"] = plantfile.PDU{Kind: "strip", On: "power"}
 		}, "pdus.leaf-1: the plant does not fit the site: enclosures.leaf-1 of the site has that name too"},
-		{"a bus as a feed", func(s *site.Site, p *updraft.Plant) {
+		{"a bus as a feed", func(s *site.Site, p *plantfile.File) {
 			s.Buses = map[string]site.Bus{"bar": {From: []string{"leaf-1"}, Need: 1}}
-			p.Feeds["bar"] = updraft.Feed{}
+			p.Feeds["bar"] = plantfile.Feed{}
 		}, "feeds.bar: "},
-		{"a kind that its platform has too", func(s *site.Site, p *updraft.Plant) {
-			tray := p.Kinds.Devices["tray"]
-			outsideTrays(s, p)
-			p.Kinds.Devices["tray"] = tray
-		}, "kinds.devices.tray: "},
-		{"no kind", func(_ *site.Site, p *updraft.Plant) { delete(p.Kinds.Devices, "tray") }, "has no physics"},
-		{"a kind that nobody works out", func(_ *site.Site, p *updraft.Plant) {
-			p.Kinds.Devices["tray"] = updraft.DeviceKind{Outside: true}
-		}, "has no physics"},
-		{"a rack without its spot", func(s *site.Site, _ *updraft.Plant) {
+		{"a rack without its spot", func(s *site.Site, _ *plantfile.File) {
 			s.Places["n1"], s.Racks["n1"] = site.Place{Kind: "rack", In: "hall"}, nil
 		}, "enclosures.n1-node-1: the plant does not fit the site: it is in n1, which is in hall and has no `at` there"},
-		{"no kind of door", func(s *site.Site, _ *updraft.Plant) { s.Plant.Doors = nil }, "cooled door"},
-		{"a door before the machines", func(s *site.Site, _ *updraft.Plant) { turned(s, "n3") }, "breathe from"},
-		{"a rack that is not there", func(s *site.Site, _ *updraft.Plant) { s.Plant.Racks["x"] = "strips" }, "plant.racks.x: "},
-		{"an aisle that is not there", func(s *site.Site, _ *updraft.Plant) { s.Plant.Aisles["x"] = "grilles" },
-			"plant.aisles.x: "},
-		{"what updraft refuses", func(s *site.Site, _ *updraft.Plant) { s.Plant.Aisles["hot-1"] = "x" }, "no kind of aisle"},
-		{"a tray without coolant", func(s *site.Site, _ *updraft.Plant) {
+		{"two in a slot", func(s *site.Site, _ *plantfile.File) {
+			e := s.Enclosures["n1-node-2"]
+			e.At = s.Enclosures["n1-node-1"].At
+			s.Enclosures["n1-node-2"] = e
+		}, "enclosures.n1-node-2: "},
+		{"what updraft refuses", func(_ *site.Site, p *plantfile.File) { delete(p.Kinds.Breakers, "main") }, "breaker"},
+		{"a tray without coolant", func(s *site.Site, _ *plantfile.File) {
 			l := s.Loops["trays"]
 			l.Serves = slices.DeleteFunc(slices.Clone(l.Serves), func(e string) bool { return e == "t1-tray-1" })
+			l.Manifolds = slices.DeleteFunc(slices.Clone(l.Manifolds), func(m site.Manifold) bool { return m.Place == "t1" })
+			l.Left.Serves = nil
 			s.Loops["trays"] = l
-		}, "enclosures.t1-tray-1: "},
-		{"a cap for a machine that takes none", cappedInVain,
+		}, "t1/tray-1 has 1 circuits"},
+		{"a cap for a machine that takes none", func(s *site.Site, p *plantfile.File) { cappedInVain(t, s, p) },
 			"capping: the plant does not fit the site: t1-tray-1 is capped, and its platform tray has nothing "},
-		{"the same in a plant that comes to no rest", func(s *site.Site, p *updraft.Plant) {
-			cappedInVain(s, p)
-			hall := p.Rooms["hall"]
-			hall.AirHandlers = nil
-			p.Rooms["hall"] = hall
+		{"the same in a plant that comes to no rest", func(s *site.Site, p *plantfile.File) {
+			cappedInVain(t, s, p)
+			h := p.Halls["hall"]
+			h.AirHandlers = nil
+			p.Halls = map[string]plantfile.Hall{"hall": h}
 		}, "capping: the plant does not fit the site: t1-tray-1 is capped, and its platform tray has nothing "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, p := hall(t)
-			p.Rooms = maps.Clone(p.Rooms)
-			c.do(s, &p)
+			c.do(s, p)
 			if _, err := Build(s, p); !errors.Is(err, ErrPlant) || !strings.Contains(err.Error(), c.says) {
 				t.Errorf("it gives %v, want %q", err, c.says)
 			}
 		})
+	}
+}
+
+// A large site has thousands of machines, so what is asked of each is looked up.
+func TestBuildLooksUpAMachine(t *testing.T) {
+	s, from := rowed(t, 2)
+	plan, err := Build(s, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := plan.machines[7].enclosure
+	if got := plan.device(name); got != plan.machines[7].device || plan.named[got] != name {
+		t.Errorf("the device of %s is %q", name, got)
+	}
+	if got := testing.AllocsPerRun(10, func() { plan.device(name) }); got != 0 {
+		t.Errorf("the name of a device makes %v things", got)
 	}
 }

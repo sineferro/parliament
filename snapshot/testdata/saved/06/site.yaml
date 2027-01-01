@@ -69,4 +69,4 @@ enclosures:
 links:
   - {a: tray-1/nv0, b: tray-2/nv0, path: loom}
   - {a: host-1/ib0, b: sw-1/p1, width: 2}
-plant: {file: plant.yaml, racks: {tray-rack: strips}, doors: {tray-rack: passive}, aisles: {hot-1: tiles}}
+plant: pod

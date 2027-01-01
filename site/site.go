@@ -19,6 +19,7 @@ import (
 
 // Site is a file read, its ranges expanded and its names checked: whatever it names, it holds. Every map is by name.
 type Site struct {
+	Name       string    `json:"-"` // what the run of it is called, which no file says: its nodes' identities are of it
 	Start      time.Time // the site time that a run begins at, zero for the wall's
 	Scale      float64
 	Places     map[string]Place
@@ -29,7 +30,7 @@ type Site struct {
 	Enclosures map[string]Enclosure
 	Networks   map[string]Network
 	Links      []Link
-	Plant      *Plant `json:",omitempty"` // what works out its power and its heat, nil for nothing
+	Plant      string `json:",omitempty"` // the plant of the roost that works out its power and heat, "" for none
 
 	// What the roost has for the places that are laid out: a hall, or a rack, whether it stands in such a hall or in none.
 	// Both are nil where no place has a layout, and where the file was read without a roost.

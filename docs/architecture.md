@@ -33,8 +33,8 @@ One process holds the site. Each node is a process of its own, which `fleet` sta
    node should hold from then on: AC, the state of its links, the health of its leak detectors.
 3. `snapshot` writes the facts to the run directory, where `--dir` keeps them.
 4. `timing` puts the acts into the schedule of each node for that one instant, and looks whether they were done in time.
-5. The keeper reads the machine of each node ten times a second. A shelf that no longer delivers takes its bus down, and that is a
-   fact again, for which other nodes are told.
+5. The keeper holds a question at each node that is at rest, which the node answers once something happens in its machine, and
+   reads it then. A shelf that no longer delivers takes its bus down, and that is a fact again, for which other nodes are told.
 6. What became of it is in the events, each with its instant of site time and a number.
 
 ## Layers
@@ -52,8 +52,16 @@ of the linter, as its table is closed: a package that has no place fails, and fi
 2. **Nodes.** `fleet` runs the nodes, and does not know what the site makes of them. What speaks to one is tyto's own client,
    `nodeapi`.
 3. **Keeping them.** `timing`, `reconcile` and `snapshot` keep the nodes as the facts are, and `events` has what happened.
-4. **Networks inside.** `fabrics` runs networks of flightpath over the cables and the power, and alone imports what runs them.
-   `plant` does the same with updraft: it steps the power and the heat by what `reconcile` last read, and has no equation.
+   Of a [site in parts](guides/parts.md) each part keeps its own nodes. The `reconcile` above has the facts of the whole site all
+   the same, and goes by what the parts read, so that there is one order of events and one answer. `parts` has what the two say
+   to each other: numbered words down, and up what is new, which is waited for.
+4. **Networks.** `fabrics` has networks of flightpath run over the cables and the power, and alone imports what runs them. It asks
+   for all by one interface in the words of flightpath's API. Behind that are the library in this process or a flightpath beside
+   it, and only the opening knows which. The site says what was pulled, moved and switched, and flightpath what a link is then.
+   `internal/beside` has what is no matter of networks: where such a program is, what numbers the steps that it is told, why it
+   is not known how it is, and how it is taken back.
+   `plant` does the same with updraft, in this process or beside it: it steps the power and the heat by what
+   `reconcile` last read, and has no equation. A step holds nothing that an act, an answer or the nodes wait for.
 5. **Drivers.** `api` shows and steers all that, and holds none of it. `graph` answers its questions in GraphQL: it walks the
    graph that `facts` works by, and has the names of the site file from the side that `facts` has no use for. `scenario` is a
    client of the API.
@@ -81,11 +89,12 @@ change to one of these goes there.
 | `graph`, `api` | The limits on a question in GraphQL and the form of its answer, from `gqlguard` |
 | `internal/command`, `internal/serve` | How a command line ends and is documented, from `program` |
 | `site`, `scenario`, `fabrics`, `lab`, `internal/command` | The reading of a YAML file, and what is wrong with it, from `yamlfile` |
-| `internal/serve`, `fabrics` | The files of tokens and keys, from `secret` and `reread` |
+| `internal/serve`, `fabrics`, `internal/beside` | The files of tokens and keys, from `secret` and `reread` |
 | `internal/serve` | The API's TLS and its socket, from `tlsfiles` and `unixsocket` |
 | `snapshot` | The files of a state, whole or not there at all, from `sealed` |
 | `fleet` | The running of a node's process and its end, from `group`, and the lock on a run directory, from `dirlock` |
-| `api`, `scenario`, `snapshot` | The reading of an answer or a file up to a limit, from `bounded` |
+| `fabrics`, `plant`, `internal/beside` | How a layer is driven and asked, from `driven` and `client` |
+| `api`, `scenario`, `snapshot`, `internal/beside` | The reading of an answer or a file up to a limit, from `bounded` |
 
 ## What comes from flightpath
 
@@ -95,15 +104,17 @@ parliament's.
 | Package here | Takes |
 |---|---|
 | `network` | The reports on a network and on routes, and the making of one |
-| `fabrics` | What runs a network |
+| `fabrics` | What runs a network, and the API and the client of a flightpath beside the site |
 | `site` | The reading of a blocking factor and a throughput, from `topology/cabling` |
 
 No other package imports it.
 
 ## What comes from updraft
 
-[updraft](https://github.com/sineferro/updraft) has the physics of power and heat. `plant` makes its plant file of the site's
-places and the user's own, steps it, and keeps its state. `api` and `graph` show what it says, by its own types.
+[updraft](https://github.com/sineferro/updraft) has the physics of power and heat. `plant` has the roost resolve the plant that
+the site names, with what stands in the site, has updraft build it, steps it, and keeps its state. It asks for that by one
+interface in the words of updraft's API, and the library or a client is behind it. `api` and `graph` show
+what it says, by its own types.
 
 ## What comes from roost
 

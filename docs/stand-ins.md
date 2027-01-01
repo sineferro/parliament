@@ -39,17 +39,17 @@ was compared with a real site. A stand-in is no fault, and a run with stand-ins 
 
 ## Power and heat
 
-A site that names a [plant file](guides/power-and-heat.md) has more of them:
+A site that names a [plant](guides/power-and-heat.md) has more of them:
 
 - **How fast a room warms or cools** is good for no plan. [Which way it goes](guides/power-and-heat.md#what-the-plant-says) is.
-- **An aisle that is not contained** is 1.2 m deep. Neither a site nor a roost says how deep it is, so it is among the `invented`
-  numbers of `check` and of `GET /v0/plant`.
+- **An aisle that is not contained** is 1.2 m deep where the hall's file says no depth, and is then among the `invented` numbers
+  of `check` and of `GET /v0/plant`.
 - **A plant that comes to no rest** begins at 22 C, everywhere in it.
 - **A machine that tells one draw for all of its cords** shares it evenly among those that have power.
 - **A machine that does not tell the speed of its fans** has them at full speed while it has power.
 - **Which circuit of a machine hangs on which loop** goes [by the names of the loops](guides/power-and-heat.md).
 - **A machine is told a change** of 0.2 K or 1 % of a flow, and none that is smaller. Both are invented.
-- **A machine that breathes from the other side** than the rest of its rack stands by itself in the open room.
+- **A machine that breathes from the other side** than the rest of its rack breathes the air of the open room.
 - **A machine outside of every hall with a layout** has air of its own, and no room gets warm of it. One in a place that is in
   such a hall and has no `at` there is refused.
 - **An enclosure that sits in another** is left out, as the readings of that one have its watts and its heat.

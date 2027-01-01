@@ -23,18 +23,22 @@ roost's, and what goes between racks is the site's.
 
 **A loop that loses what feeds it stays as it was, unless the site has a plant.** How long coolant goes on, and what gets warm
 first, is physics, and parliament has none. The site says what hangs on what, so that a program that knows can work it out. With
-a plant file that is updraft, which parliament steps as it steps flightpath. Without one a driver says what is lost.
+a plant of the roost, which updraft works out and parliament steps as it steps flightpath. Without one a driver says what is lost.
 
-**A machine without physics needs numbers in the plant file.** A guess at its watts would look like a reading, and leaving it out
-would make a feed that carries too little. So the kind has numbers, or the site is refused.
+**A machine without physics is refused.** A guess at its watts would look like a reading, and leaving it out
+would make a feed that carries too little. So its platform has the numbers, or the site is refused.
 
 **Which source is on which feed of a machine is written, never guessed.** A list of two sources says how many of them it takes,
 and not which power supply is on which. For a machine with several feeds such a list is refused with the map to write, as either
 guess would make a wrong machine that looks right. One source is no guess: it feeds all of them.
 
-**The networks run inside parliament**, and not in a flightpath beside it. So there is one API to drive a site, a fault of a
-network is an act at an instant like any other, and a snapshot has machines and networks of one instant. The price is that a
-flood of frames takes processors from the process that keeps the site's time.
+**The networks run inside parliament, or in a flightpath beside it**, by one setting, and a driver does not see which. There is
+one API to drive a site, a fault of a network is an act at an instant like any other, and a snapshot has machines and networks
+of one instant. Inside is the default, as nothing can be lost between the two. Its price is that a flood of frames takes
+processors from the process that keeps the site's time.
+
+**A flightpath beside the site is told all at once.** Every change sends the whole state, with a number. That costs more bytes
+than the change alone, and in turn nothing has to be worked out after a loss: what it was told last is all there is.
 
 **A period of a network with limits is no part of a run's verdict.** It says whether two runs of a job can be compared, and a site
 is as sound with a limit that was not kept as with one that was. Whoever compares asks for it, and the call is flightpath's own.

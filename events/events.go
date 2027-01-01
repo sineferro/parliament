@@ -65,11 +65,17 @@ const (
 	NetworkTrouble = "network-trouble"
 	NetworkFault   = "network-fault"
 	NetworkRefused = "network-refused"
+	NetworkUnknown = "network-unknown"
 
-	Plant       = "plant"
-	PlantAct    = "plant-act"
-	PlantLate   = "plant-late"
-	PlantStands = "plant-stands"
+	Plant        = "plant"
+	PlantAct     = "plant-act"
+	PlantLate    = "plant-late"
+	PlantStands  = "plant-stands"
+	PlantUnknown = "plant-unknown"
+
+	PartUnknown = "part-unknown"
+	PartBack    = "part-back"
+	PartClock   = "part-clock"
 )
 
 // Kinds is every kind of an Event, and what it says to a reader of the operator API.
@@ -97,7 +103,7 @@ var Kinds = map[string]string{
 	Dropped:      "An act that waited in that earlier run will not be done. The value has it as JSON, as the schedule had it.",
 	NewRun:       "A node began a new run that nobody asked for, so what tools had done to it is lost.",
 	NodeFailed: "Something went wrong in a node that nobody asked for. The key is the member of tyto's validity that has it, " +
-		"and the value how many, or the key is `new-life`.",
+		"and the value how many, or the key is `new-life`. The value is empty for what a part of the site had before this run.",
 	Network: "A network that runs inside is in another phase, which is the value. The key is its name.",
 	NetworkFailed: "A network that runs inside failed, or for another reason than before. The key is its name, the value why, " +
 		"in the words of `reason` in the status, and `error` has it for people.",
@@ -107,6 +113,9 @@ var Kinds = map[string]string{
 		"network's name and the kind of the fault, and what it is of, as `lan/switch-stop/leaf-1`.",
 	NetworkRefused: "A later act on a network came to nothing, or a restore did not make or mend a fault. The key is as that " +
 		"of `network-fault`, and the value why.",
+	NetworkUnknown: "Nothing is heard of the networks, as the flightpath beside the site is gone or does not go by it. The " +
+		"value is why, in the words of `reason` in the status, or `half-restored` where they did not become those of a " +
+		"snapshot, and `error` has it for people.",
 	Plant: "Something happened in the site's plant, as updraft works it out. The key says what, as `breaker/opened`, and the " +
 		"value what it is of.",
 	PlantAct: "Somebody did something to the plant. The key is what, as `airHandler/off`, and the value what it was done to " +
@@ -114,5 +123,13 @@ var Kinds = map[string]string{
 	PlantLate: "The plant is worked out late, so its machines are told late of what comes to them. The value is how much time " +
 		"had passed since its last step, or `off` once it is on time again.",
 	PlantStands: "The plant could not be worked out, and stands still until it can. `error` has why for people.",
-	Accepted:    "An operator took the site as it is. The value is the doubts that this ended.",
+	PlantUnknown: "Nothing is heard of the plant, as the updraft beside the site is gone or does not go by it. The machines " +
+		"keep what they were told last. The value is why, in the words of `unknown` of the plant, and `error` has it for people.",
+	PartUnknown: "Nothing is heard of a part of the site that another program runs. Its machines go on, and what was " +
+		"last heard of them stands. The key is its name, the value why, in the words of `why` of `parts` in the status, " +
+		"and `error` has it for people.",
+	PartBack: "A part of the site is heard of again, and was told what it missed. The key is its name.",
+	PartClock: "The clock of the computer of a part of the site is too far off the site's for acts to be at their instants " +
+		"there, or is no more. The key is the part's name, the value how far it is ahead, with a minus if behind, or `off`.",
+	Accepted: "An operator took the site as it is. The value is the doubts that this ended.",
 }

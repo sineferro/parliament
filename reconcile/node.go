@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"syscall"
 	"time"
 
 	"github.com/sineferro/roost/platform/statekey"
@@ -57,7 +58,11 @@ type node struct {
 	state    map[string]nodeapi.Value // of the keys that it follows
 	pages    int                      // how many full ones it gave in a row
 	lastRead time.Time                // site time
+	mark     string                   // of the last read's answer
+	unlisted bool                     // the last read was of all of it, and listed no change to know its run by again
+	rtt      time.Duration            // how long that took, which the goroutine alone has
 	modelled facts.Reading            // what the model was last given of it
+	held     facts.Reading            // modelled as it is saved, nil until a save asks. Nobody changes it
 	hardware int                      // Powered's
 
 	// Its reads by their number, from 1.
@@ -72,6 +77,8 @@ type node struct {
 	tokenDenied  bool      // the last failed for the token
 	tokenRefused bool      // it is lost for that
 	answeredAt   time.Time // by the base clock
+	refused      int       // in a row, of those, that found nothing at its address
+	refusedAt    time.Time // by the base clock, the first of them
 
 	// What it is told.
 	errands   map[string]*errand // by key
@@ -153,6 +160,9 @@ func (k *Keeper) Add(all ...Newcomer) (read func(context.Context) error, err err
 	k.mu.Lock()
 	for i, c := range all {
 		nodes[i] = k.enroll(c)
+	}
+	if k.above.cut() {
+		k.above.begun = true
 	}
 	k.mu.Unlock()
 	poke(k.stir)
@@ -237,6 +247,7 @@ func (k *Keeper) enroll(c Newcomer) *node {
 		n.before.end()
 	}
 	k.nodes[c.Enclosure], k.last[c.Enclosure] = n, n
+	k.below.changed(c.Enclosure)
 	k.starting = append(k.starting, n)
 	return n
 }
@@ -252,10 +263,12 @@ func (k *Keeper) Leave(enclosure string) {
 	}
 	n.end()
 	delete(k.nodes, enclosure)
+	k.below.changed(enclosure)
 	k.drop(enclosure, now)
 }
 
-// follow is a node's goroutine: it reads the node at the keeper's pace, or when woken, until the node leaves or ctx ends.
+// follow is a node's goroutine: it reads the node when that says that something happened, when woken, and at the keeper's pace
+// while there is something to do, until the node leaves or ctx ends.
 func (k *Keeper) follow(ctx context.Context, n *node) {
 	defer close(n.ended)
 	if n.before != nil {
@@ -275,14 +288,21 @@ func (k *Keeper) follow(ctx context.Context, n *node) {
 		more := k.pass(ctx, n)
 		k.passed()
 		if !more {
-			if now := k.base.Now(); now.Sub(checked) >= checkEvery && !k.failing(n) {
-				checked = now
-				// What it finds it tells itself, and a node that gave no answer gives the next read none either.
-				if err := k.timing.Check(ctx, n.enclosure); errors.Is(err, timing.ErrNotJoined) {
-					_ = k.timing.Join(ctx, n.enclosure, n.api) // it refused the scale, and may take it by now
-				}
+			k.checkClock(ctx, n, &checked)
+			if !k.sleep(ctx, k.pace.Every, n.wake) {
+				k.rest(ctx, n, &checked)
 			}
-			k.sleep(ctx, k.pace.Every, n.wake)
+		}
+	}
+}
+
+// checkClock has timing look at a node's clock where that is due.
+func (k *Keeper) checkClock(ctx context.Context, n *node, checked *time.Time) {
+	if now := k.base.Now(); now.Sub(*checked) >= checkEvery && !k.failing(n) {
+		*checked = now
+		// What it finds it tells itself, and a node that gave no answer gives the next read none either.
+		if err := k.timing.Check(ctx, n.enclosure); errors.Is(err, timing.ErrNotJoined) {
+			_ = k.timing.Join(ctx, n.enclosure, n.api) // it refused the scale, and may take it by now
 		}
 	}
 }
@@ -320,8 +340,14 @@ func (k *Keeper) failing(n *node) bool {
 // limit is how long a node has for one request: it is not to take up all the time that it has.
 func (k *Keeper) limit() time.Duration { return k.pace.Limit / minTries }
 
-// unanswered makes a node lost that has not answered for as long as the pace has it, or that refuses the token, which is an
-// answer and needs no such time.
+// refused says whether the system found nothing at a node's address, which it says at once: the port is closed, or the unix
+// socket is gone or nobody listens at it.
+func refused(err error) bool {
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT)
+}
+
+// unanswered makes a node lost that has not answered for as long as the pace has it. One that had joined and is refused three
+// times in a row has ended, and one that refuses the token has answered: neither needs such time.
 func (k *Keeper) unanswered(n *node, err error) {
 	now, base := k.timing.Now(), k.base.Now()
 	k.mu.Lock()
@@ -334,11 +360,22 @@ func (k *Keeper) unanswered(n *node, err error) {
 		n.answeredAt = base
 	}
 	n.tries++
+	switch {
+	case !refused(err):
+		n.refused = 0
+	case n.refused == 0:
+		n.refused, n.refusedAt = 1, base
+	default:
+		n.refused++
+	}
+	// Over two paces at the least, however often it was woken: one that is being restarted has that long to be back.
+	gone := n.known && n.refused >= minTries && base.Sub(n.refusedAt) >= (minTries-1)*k.pace.Every
 	known := n.lost && n.tokenRefused == n.tokenDenied
-	early := n.tries < minTries || !n.tokenDenied && base.Sub(n.answeredAt) < k.pace.Limit
+	early := !gone && (n.tries < minTries || !n.tokenDenied && base.Sub(n.answeredAt) < k.pace.Limit)
 	if known || early || k.nodes[n.enclosure] != n {
 		return
 	}
+	k.below.changed(n.enclosure)
 	e := events.Event{At: now, Kind: events.Lost, Enclosure: n.enclosure}
 	if n.tokenDenied {
 		e.Value = TokenRefused

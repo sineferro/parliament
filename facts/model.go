@@ -33,6 +33,7 @@ type Model struct {
 	cools map[string][]string // by enclosure, the loops that serve it
 	at    map[string]int      // where in facts each of the site's own is
 	holds map[string][]string // by enclosure, those in it that are told of its PERST, sorted
+	slots map[string][]slot   // by enclosure, where it is in takes
 	perst map[string]int      // where in facts the PERST of each of these is
 	index map[string]int      // where in the site's order each link is, by name
 
@@ -47,8 +48,9 @@ type Model struct {
 	outdated         map[string]bool // those whose reading is of before their AC fell
 	loss             map[string]float64
 	delay            map[string]duration.Duration
-	cables           []site.Link    // the site's, each with the port that its plug is in or on its way to as its B end
-	moving           map[string]int // the moves of each link's plug that no PluggedAct ended
+	cables           []site.Link     // the site's, each with the port that its plug is in or on its way to as its B end
+	moving           map[string]int  // the moves of each link's plug that no PluggedAct ended
+	far              map[string]bool // Told's Far, of a part of a site
 
 	// What follows.
 	links  map[string][]int // by enclosure, where in cables those are that end at it, in their order
@@ -60,7 +62,10 @@ type Model struct {
 	stale  bool // Settle has something to do
 	graph  *Graph
 
-	touched map[string]bool // Touched's
+	touched map[string]bool   // Touched's
+	shown   []LinkState       // Links', nil once it may be other
+	words   *Words            // Words', likewise
+	tallies map[string]*tally // by feed and bus, what is taken from it
 }
 
 // lie is what the nodes at the ends of a cable are to hold of it. The link is up where it is neither out nor dark.
@@ -106,7 +111,7 @@ func New(s *site.Site) *Model {
 		loops: map[string]string{}, leaks: map[string]string{}, readings: map[string]Reading{}, gone: map[string]bool{},
 		outdated: map[string]bool{},
 		loss:     map[string]float64{}, delay: map[string]duration.Duration{}, cables: slices.Clone(s.Links),
-		moving: map[string]int{}, touched: map[string]bool{},
+		moving: map[string]int{}, touched: map[string]bool{}, slots: map[string][]slot{},
 	}
 	for name, e := range s.Enclosures {
 		k := s.Kinds[e.Kind]
@@ -126,6 +131,11 @@ func New(s *site.Site) *Model {
 			m.holds[in] = append(m.holds[in], name)
 		}
 	}
+	for source, takers := range m.takes {
+		for i, name := range takers {
+			m.slots[name] = append(m.slots[name], slot{source, i})
+		}
+	}
 	for _, name := range sorted(s.Buses) {
 		for _, source := range s.Buses[name].From {
 			m.gives[source] = append(m.gives[source], name)
@@ -136,6 +146,7 @@ func New(s *site.Site) *Model {
 			m.cools[served] = append(m.cools[served], name)
 		}
 	}
+	m.tallies = m.tallied()
 	m.lies = make([]lie, len(m.cables))
 	m.settle()
 	clear(m.touched)
@@ -255,6 +266,7 @@ func (m *Model) read(enclosure string, r Reading) error {
 	}
 	m.readings[enclosure] = kept
 	delete(m.gone, enclosure)
+	m.count(enclosure)
 	return nil
 }
 
@@ -265,12 +277,14 @@ func (m *Model) Drop(enclosure string) ([]Change, error) {
 		return nil, ErrUnknown
 	}
 	m.gone[enclosure] = true
+	m.count(enclosure)
 	return m.settleOne(enclosure), nil
 }
 
 // Touched is the enclosures whose Want may be another since the last call, sorted. A link that is down for another cause than
 // before gives no Change, and yet its ends are to hold something else.
 func (m *Model) Touched() []string {
+	maps.DeleteFunc(m.touched, func(name string, _ bool) bool { return !m.has(name) }) // the far end of a part's link
 	all := sorted(m.touched)
 	clear(m.touched)
 	return all
@@ -365,8 +379,12 @@ func (m *Model) check(a Act) (do func(), err error) {
 	}
 }
 
-// Words is what somebody said of every feed and loop, apart from what State has them as.
+// Words is what somebody said of every feed and loop, apart from what State has them as. Its maps are handed out again until
+// something changes, and nobody changes them.
 func (m *Model) Words() Words {
+	if m.words != nil {
+		return *m.words
+	}
 	w := Words{Feeds: map[string]Word{}, Loops: map[string]Word{}}
 	for name := range m.site.Feeds {
 		w.Feeds[name] = Word{m.asked[KeyFeed+name], !m.off[name] && m.dark[name]}
@@ -374,6 +392,7 @@ func (m *Model) Words() Words {
 	for name := range m.site.Loops {
 		w.Loops[name] = Word{m.asked[KeyLoop+name], m.wanted(name) == LoopOK && m.dry[name]}
 	}
+	m.words = &w
 	return w
 }
 
@@ -500,10 +519,10 @@ func mark[T any](marks map[string]bool, known map[string]T, name string, v bool)
 	return func() { marks[name] = v }, nil
 }
 
-// lie is how a cable lies now.
-func (m *Model) lie(l site.Link) lie {
+// lieOf is how a cable lies, given what keeps it down.
+func lieOf(l site.Link, why []Cause) lie {
 	is := lie{Link: l}
-	for _, cause := range m.why(l) {
+	for _, cause := range why {
 		if cause.Enclosure == "" {
 			is.out = true
 		} else {
@@ -517,7 +536,11 @@ func (l lie) up() bool { return !l.out && !l.dark }
 
 // lay works out how the cable at a place in the site's order lies, and touches the ends that it has and had where that is new.
 func (m *Model) lay(i int) lie {
-	was, is := m.lies[i], m.lie(m.cables[i])
+	why := m.why(m.cables[i])
+	if m.shown != nil && !slices.Equal(why, m.shown[i].Why) {
+		m.shown = nil
+	}
+	was, is := m.lies[i], lieOf(m.cables[i], why)
 	if is != was {
 		for _, end := range []site.End{was.A, was.B, is.A, is.B} {
 			m.touched[end.Enclosure] = true
@@ -532,6 +555,7 @@ func (m *Model) settle() []Change {
 	// It starts from no power at all: a ring of enclosures and buses would else go on when nothing feeds it.
 	had := m.ac
 	m.ac, m.up, m.stale, m.graph = map[string]bool{}, map[string]bool{}, false, nil
+	m.shown, m.words = nil, nil
 	for again := true; again; {
 		again = false
 		for name, e := range m.site.Enclosures {
@@ -550,6 +574,7 @@ func (m *Model) settle() []Change {
 			m.outdated[name] = true
 		}
 	}
+	m.tally()
 	m.cause = make(map[string]string, len(m.site.Enclosures))
 	for name := range m.site.Enclosures {
 		m.cause[name] = m.powerless(name, m.kind(name).Powered)
@@ -649,12 +674,11 @@ func (m *Model) list() []Change {
 	for i, l := range m.cables {
 		all = append(all, Change{Key: KeyLink + nameOf(l), Value: word(m.lay(i).up(), "up", "down"), Cable: m.cable(i)})
 	}
-	draws := m.draws()
 	for _, name := range feeds {
-		own(KeyFeedOver, name, word(draws[name].over(m.site.Feeds[name].Capacity), "true", "false"))
+		own(KeyFeedOver, name, word(m.draw(name).over(m.site.Feeds[name].Capacity), "true", "false"))
 	}
 	for _, name := range buses {
-		own(KeyBusOver, name, word(draws[name].over(m.site.Buses[name].Capacity), "true", "false"))
+		own(KeyBusOver, name, word(m.draw(name).over(m.site.Buses[name].Capacity), "true", "false"))
 	}
 	return all
 }

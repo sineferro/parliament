@@ -14,7 +14,7 @@ import (
 )
 
 const fast = `apiVersion: parliament/v0
-kind: Networks
+kind: Simulators
 restart: 1s
 networks: {fast: {infiniband: {ibsim: /ibsim}}} # as the image has it
 `

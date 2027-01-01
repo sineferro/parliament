@@ -105,6 +105,9 @@ func (b BMC) unknown() []string {
 	return append(not, "macs")
 }
 
+// Relist is for Listed, once that gives something else. It requires that Listed was set before.
+func (f *Fleet) Relist() { f.keepInventory() }
+
 // keepInventory has the inventory be what the fleet is, later where it cannot be written now. No node ends because of that.
 func (f *Fleet) keepInventory() {
 	f.writing.Lock()
@@ -147,7 +150,11 @@ func (f *Fleet) rewritten() bool {
 
 // writeInventory requires f.writing.
 func (f *Fleet) writeInventory() error {
-	b, err := json.MarshalIndent(f.Records(), "", "  ") //nolint:gosec // the logins are what it is for: its file is 0600
+	all := f.Records
+	if f.Listed != nil {
+		all = f.Listed
+	}
+	b, err := json.MarshalIndent(all(), "", "  ") //nolint:gosec // the logins are what it is for: its file is 0600
 	if err != nil {
 		return err
 	}
