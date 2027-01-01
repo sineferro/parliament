@@ -94,6 +94,7 @@ func TestWorkflows(t *testing.T) {
 		Except: map[string]string{
 			"make real":                         "it needs a tyto",
 			"make real-contract":                "it needs a tyto",
+			"make real-beside":                  "it needs a tyto",
 			"make test-action":                  "it needs a tyto",
 			"make images":                       "it needs containers",
 			"go build -C tyto -o ../bin/tyto .": "it builds that tyto",

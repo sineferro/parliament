@@ -14,7 +14,7 @@ TESTFLAGS = $(if $(COUNT),-count=$(COUNT))
 # go test says nothing of a test that was skipped.
 SKIPPED   = [ -n "$$PARLIAMENT_TYTO" ] || echo "NOT RUN: the tests with real nodes, as PARLIAMENT_TYTO is not set. See make real"
 
-.PHONY: build test race fuzz fmt lint cross spdx check real real-contract images reference dist \
+.PHONY: build test race fuzz fmt lint cross spdx check real real-contract real-beside images reference dist \
 	test-image-names test-action verdict clean help
 
 ## build: every package, and the program as ./parliament
@@ -61,6 +61,17 @@ real-contract:
 	test -x "$(PARLIAMENT_TYTO)" && test -d "$(PARLIAMENT_ROOST)"
 	$(GO) test -count=1 -v -run '^(TestDriven|TestContractNamesItsTests)$$' ./internal/serve
 
+## real-beside: those with a real flightpath and a real updraft beside the site, both built from the modules that go.mod names
+real-beside:
+	test -x "$(PARLIAMENT_TYTO)" && test -d "$(PARLIAMENT_ROOST)"
+	@set -e; for name in flightpath updraft; do \
+		$(GO) mod download github.com/sineferro/$$name; \
+		$(GO) build -C "$$($(GO) list -m -f '{{.Dir}}' github.com/sineferro/$$name)" -o "$(CURDIR)/local/beside/$$name" .; \
+	done
+	PARLIAMENT_FLIGHTPATH="$(CURDIR)/local/beside/flightpath" PARLIAMENT_UPDRAFT="$(CURDIR)/local/beside/updraft" \
+		$(GO) test -count=1 -p 1 -run 'Updraft|Flightpath|EachForm|EveryForm|Simulators' \
+		./fabrics ./plant ./internal/serve ./internal/command/e2e
+
 ## lint: gofmt, go vet and golangci-lint (.golangci.yml)
 lint:
 	test -z "$$(gofmt -l .)"
@@ -81,6 +92,7 @@ check: COUNT := 1
 check: build lint cross test-image-names test race dist
 	@echo 'check: passed. CI also runs, and this did not:'
 	@echo '  make real real-contract  needs a tyto and its test roost, as PARLIAMENT_TYTO and PARLIAMENT_ROOST'
+	@echo '  make real-beside         needs the same'
 	@echo '  make test-action         needs a tyto too, and node'
 	@echo '  make images              needs docker or nerdctl'
 	@echo '  the action, action.yml, used in a job of GitHub, where make test-action has a stand-in for that'

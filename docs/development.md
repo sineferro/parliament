@@ -42,9 +42,9 @@ go build -C ../tyto -o ../bin/tyto .
 make real PARLIAMENT_TYTO="$(realpath ../bin/tyto)" PARLIAMENT_ROOST="$(realpath ../tyto/testing/roost)"
 ```
 
-`PARLIAMENT_FLIGHTPATH` names a flightpath program in the same way. With it the tests that every form of running the networks
-has to pass, in `fabrics`, run with a real one beside the site too, and without it that one is skipped. `PARLIAMENT_UPDRAFT` names
-an updraft for those of `plant` and `internal/serve`.
+`make real-beside`, with the same two, runs the tests with a real flightpath and a real updraft beside the site, as
+`TestBothSimulatorsBeside`. It builds both programs from the modules that `go.mod` names. For others, give their paths as
+`PARLIAMENT_FLIGHTPATH` and `PARLIAMENT_UPDRAFT` to `go test`. Without them these tests are skipped, by `make real` too.
 
 Most of them are in `internal/command/e2e`, and need Linux. They start the test binary itself as parliament, so that what is
 signalled and killed is the real thing. `TestDriven` in `internal/serve` has the twelve tests of [the
