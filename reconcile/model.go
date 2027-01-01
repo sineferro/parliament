@@ -59,6 +59,7 @@ func (k *Keeper) settleBy(changes []facts.Change, when func(facts.Change) instan
 		k.log.Append(evs...)
 	}
 	poke(k.dirt)
+	poke(k.moved)
 	k.recable()
 	for _, name := range touched {
 		before := k.wants[name]
@@ -208,6 +209,7 @@ func sameBut(a, b facts.Reading, but string) bool {
 // drop requires k.mu.
 func (k *Keeper) drop(enclosure string, now time.Time) {
 	poke(k.dirt)
+	poke(k.moved)
 	k.recable()
 	changes, _ := k.model.Drop(enclosure) // the site has it
 	k.settle(changes, instant{at: now}, 0)

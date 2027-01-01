@@ -264,6 +264,7 @@ func TestAReaderAsksANodeThatTakesNoQuestion(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, withReaders(readerToken), func(r *rig) {
 		r.nodes["b"] = fake.New(r.siteClock, fake.Config{Feed: "feed-a", Links: ports, Old: true})
+		r.old = "b"
 	})
 	status, got := r.as(readerToken, "POST", "/v0/operator/graphql", `{"enclosures": ["a", "b"], "body": {"query": "{x}"}}`)
 	if status != 400 || !reflect.DeepEqual(jsonOf(t, got), jsonOf(t, `{"reason": "no-act", "enclosures": {"b": "no-act"}}`)) {

@@ -57,6 +57,9 @@ type node struct {
 	state    map[string]nodeapi.Value // of the keys that it follows
 	pages    int                      // how many full ones it gave in a row
 	lastRead time.Time                // site time
+	mark     string                   // of the last read's answer
+	unlisted bool                     // the last read was of all of it, and listed no change to know its run by again
+	rtt      time.Duration            // how long that took, which the goroutine alone has
 	modelled facts.Reading            // what the model was last given of it
 	held     facts.Reading            // modelled as it is saved, nil until a save asks. Nobody changes it
 	hardware int                      // Powered's
@@ -256,7 +259,8 @@ func (k *Keeper) Leave(enclosure string) {
 	k.drop(enclosure, now)
 }
 
-// follow is a node's goroutine: it reads the node at the keeper's pace, or when woken, until the node leaves or ctx ends.
+// follow is a node's goroutine: it reads the node when that says that something happened, when woken, and at the keeper's pace
+// while there is something to do, until the node leaves or ctx ends.
 func (k *Keeper) follow(ctx context.Context, n *node) {
 	defer close(n.ended)
 	if n.before != nil {
@@ -276,14 +280,21 @@ func (k *Keeper) follow(ctx context.Context, n *node) {
 		more := k.pass(ctx, n)
 		k.passed()
 		if !more {
-			if now := k.base.Now(); now.Sub(checked) >= checkEvery && !k.failing(n) {
-				checked = now
-				// What it finds it tells itself, and a node that gave no answer gives the next read none either.
-				if err := k.timing.Check(ctx, n.enclosure); errors.Is(err, timing.ErrNotJoined) {
-					_ = k.timing.Join(ctx, n.enclosure, n.api) // it refused the scale, and may take it by now
-				}
+			k.checkClock(ctx, n, &checked)
+			if !k.sleep(ctx, k.pace.Every, n.wake) {
+				k.rest(ctx, n, &checked)
 			}
-			k.sleep(ctx, k.pace.Every, n.wake)
+		}
+	}
+}
+
+// checkClock has timing look at a node's clock where that is due.
+func (k *Keeper) checkClock(ctx context.Context, n *node, checked *time.Time) {
+	if now := k.base.Now(); now.Sub(*checked) >= checkEvery && !k.failing(n) {
+		*checked = now
+		// What it finds it tells itself, and a node that gave no answer gives the next read none either.
+		if err := k.timing.Check(ctx, n.enclosure); errors.Is(err, timing.ErrNotJoined) {
+			_ = k.timing.Join(ctx, n.enclosure, n.api) // it refused the scale, and may take it by now
 		}
 	}
 }

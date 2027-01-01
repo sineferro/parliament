@@ -142,6 +142,9 @@ func (k *Keeper) Hold() {
 		k.gate.eased.Wait()
 	}
 	k.gate.stopped = true
+	for _, n := range k.nodes {
+		poke(n.wake) // which ends the question that is held there
+	}
 	for k.gate.acts > 0 || k.gate.passes > 0 {
 		k.gate.eased.Wait()
 	}

@@ -154,7 +154,8 @@ func (k *Keeper) change(at time.Time, acts ...Waiting) (time.Time, sent) {
 			continue
 		}
 		var orders []order
-		for _, key := range n.errandsOf(func(e *errand) bool { return e.due == dueTogether }) {
+		due := n.errandsOf(func(e *errand) bool { return e.due == dueTogether })
+		for _, key := range due {
 			t, e := k.wants[name][key], n.errand(key)
 			e.due = dueAlone
 			switch v := n.state[key]; {
@@ -171,6 +172,8 @@ func (k *Keeper) change(at time.Time, acts ...Waiting) (time.Time, sent) {
 			to := toNode{n, n.begins, groups(orders, n.alone)}
 			n.acts += len(to.groups)
 			out[name] = to
+		} else if len(due) > 0 {
+			poke(n.wake) // it may rest, and holds what it should: a read is to see that
 		}
 	}
 	return at, out

@@ -107,6 +107,7 @@ func (k *Keeper) Give(inputs map[string][]Input, powerless facts.Powerless) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.inputs = inputs
+	poke(k.moved)
 	k.model.Powerless(powerless)
 }
 

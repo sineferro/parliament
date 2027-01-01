@@ -1146,9 +1146,9 @@ once each time that it is read. So the noise of the readings is not passed on, a
 draw from a bus and none of them has said how much, nobody is told.
 
 A share has no instant of its own. It is told as the readings come, and is never `late` or `missed`. It goes from node to node
-about as fast as they are read, ten times a second, and a platform may show it only with its next tick. A node that is a new run
-is told again. Whoever wants another value holds the signal by the node's `machine-hold`, which parliament leaves alone; one set
-by hand as an input is put right.
+about as fast as they change, up to ten times a second, and a platform may show it only with its next tick. A node that is a new
+run is told again. Whoever wants another value holds the signal by the node's `machine-hold`, which parliament leaves alone; one
+set by hand as an input is put right.
 
 A node that refuses its share, as one whose tyto does not have the act or whose signal takes no input, is `refused`, once, and
 `differs` from then on. It is not asked again until it is another run or life.
@@ -1178,8 +1178,8 @@ goes dark or begins again. The calls of parliament refuse that, as above. The st
 
 ### What one enclosure does to another, and when
 
-Parliament reads each node ten times in a real second, and tells another what follows. So where one enclosure changes by itself,
-what hangs on it changes 0.1 to 0.25 s later in real time: a bus that falls with its shelf, a link,
+Parliament reads a node as it changes, up to ten times in a real second, and tells another what follows. So where one enclosure
+changes by itself, what hangs on it changes up to 0.25 s later in real time: a bus that falls with its shelf, a link,
 [PERST](../reference/site-file.md#an-enclosure-in-another), or [the card that a server
 lists](../reference/site-file.md#the-card-in-a-slot). In site time that is as many times more as the scale is: 1 to 2.5 s
 at a scale of 10. A tool that waits until a server is `Off`, and then does what an enclosure in it takes only in reset, is

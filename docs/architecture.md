@@ -33,8 +33,8 @@ One process holds the site. Each node is a process of its own, which `fleet` sta
    node should hold from then on: AC, the state of its links, the health of its leak detectors.
 3. `snapshot` writes the facts to the run directory, where `--dir` keeps them.
 4. `timing` puts the acts into the schedule of each node for that one instant, and looks whether they were done in time.
-5. The keeper reads the machine of each node ten times a second. A shelf that no longer delivers takes its bus down, and that is a
-   fact again, for which other nodes are told.
+5. The keeper holds a question at each node that is at rest, which the node answers once something happens in its machine, and
+   reads it then. A shelf that no longer delivers takes its bus down, and that is a fact again, for which other nodes are told.
 6. What became of it is in the events, each with its instant of site time and a number.
 
 ## Layers

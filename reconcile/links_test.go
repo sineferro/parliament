@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -270,8 +271,12 @@ func TestAPartOfManyIsTakenOutJustNow(t *testing.T) {
 		r.join("b", b, 2)
 		r.passes(2)
 		r.told()
-		down := r.atFirst(b, func(nodeapi.Act) (error, bool) { return nil, false })
-		r.do(r.b, "machine-remove", map[string]any{"component": "p077"})
+		// It goes as the node is told, so that no read can show it to be out before.
+		remove := sync.OnceFunc(func() { r.do(r.b, "machine-remove", map[string]any{"component": "p077"}) })
+		down := r.atFirst(b, func(nodeapi.Act) (error, bool) {
+			remove()
+			return nil, false
+		})
 		r.act(cable(true))
 		r.passes(3)
 		r.want("b's links down at first", *down, 1)
@@ -345,7 +350,8 @@ func TestANodeThatDoesNotSuitIsNotRead(t *testing.T) {
 		lacks string
 		text  string
 	}{
-		{nodeapi.ErrTooOld, nodeapi.MachineInputs, ErrLost.Error() + ": b: " + nodeapi.ErrTooOld.Error()},
+		{nodeapi.ErrTooOld, nodeapi.MachineInputs,
+			ErrLost.Error() + ": b: " + nodeapi.ErrTooOld.Error() + " (the site needs tyto v0.18.0 or later)"},
 		{refusal, "", ErrLost.Error() + ": b: nodeapi: the node refused"},
 	} {
 		run(t, nil, func(r *rig) {
@@ -405,7 +411,7 @@ func TestANewRunIsAskedWhetherItSuits(t *testing.T) {
 			r.clk.Advance(time.Microsecond)
 			b.Restart()
 			b.Set("x", nodeapi.Value{Text: "3"})
-			r.passes(int(limit/every) + 5)
+			r.passes(int((limit+held)/every) + 5)
 			r.want("told of one that is too old", r.told(), []string{"lost b"})
 			r.want("its state", r.k.State().Enclosures["b"].State, Lost)
 		})

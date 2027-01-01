@@ -48,11 +48,11 @@ func TestWhatWentWrongInANode(t *testing.T) {
 		r.want("told of another before the first is accepted", r.told(), []string(nil))
 		r.k.Accept(since - 1)
 		r.want("accepted by an older status", r.faults("a"), failed)
-		r.k.Accept(since)
-		r.want("accepted", r.faults("a"), none)
+		r.k.Accept(since) // which wakes the node: what it told of since is told as new
 		r.passes(3)
 		r.want("told of what the status did not have", r.told(),
 			[]string{"accepted  =node-failed", "node-failed a scheduleFailed=2"})
+		r.want("accepted, and failed again", r.faults("a"), failed)
 
 		r.k.Accept(r.log.Last())
 		r.a.NewLife()
@@ -140,7 +140,9 @@ func TestALevelIsNoFault(t *testing.T) {
 	run(t, nil, func(r *rig) {
 		r.want("done", r.give(to(fake.Level, `{"bundle":"b2"}`, "a"))["a"].Done, true)
 		r.passes(2)
-		r.want("told", r.told(), []string{"operator a level=", "back a =new-life"})
+		told := r.told()
+		slices.Sort(told) // the node may be read as it begins anew, before its answer to the act is here
+		r.want("told", told, []string{"back a =new-life", "operator a level="})
 		r.want("after a level", r.faults("a"), []any{[]string(nil), []string(nil)})
 		r.a.NewLife()
 		r.passes(1)

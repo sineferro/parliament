@@ -6,6 +6,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sineferro/tyto/nodeapi"
 	"github.com/sineferro/tyto/nodeapi/fake"
@@ -33,6 +34,14 @@ func (w *wary) Status(ctx context.Context) (nodeapi.Status, error) {
 
 func (w *wary) Changes(ctx context.Context, after uint64) (nodeapi.Changes, error) {
 	c, err := w.Node.Changes(ctx, after)
+	return c, w.err(err)
+}
+
+func (w *wary) ChangesWait(ctx context.Context, after uint64, mark string, wait time.Duration) (nodeapi.Changes, error) {
+	if wait == 0 {
+		return w.Changes(ctx, after)
+	}
+	c, err := w.Node.ChangesWait(ctx, after, mark, wait)
 	return c, w.err(err)
 }
 

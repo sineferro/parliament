@@ -143,9 +143,9 @@ func TestNoInputOutlastsARestore(t *testing.T) {
 		r.k.Give(inputs(25, 6), nil)
 		r.passes(3)
 		r.has("in", "25.000")
+		r.k.Hold()                                       // or the node is read, and told 25 again
 		r.one.Set("i:in", nodeapi.Value{Text: "40.000"}) // as the machine was
 		m, _ := r.one.Node.Machine(r.Context())
-		r.k.Hold()
 		r.k.Restore(saved, nil, r.log.Last(), map[string]Restored{"a": {was, m}})
 		r.passes(5)
 		r.has("in", "40.000")

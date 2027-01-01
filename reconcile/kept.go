@@ -187,6 +187,9 @@ func (k *Keeper) Accept(since uint64) {
 	defer k.mu.Unlock()
 	k.log.Accept(now, since)
 	k.forget(since)
+	for _, n := range k.nodes {
+		poke(n.wake) // what it told before may be to tell again
+	}
 	poke(k.dirt) // so that it is tried again where this save fails
 }
 

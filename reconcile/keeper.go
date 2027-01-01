@@ -62,9 +62,9 @@ type Timing interface {
 	Found() map[string]timing.Found
 }
 
-// Pace is how often each node is read, and how long one may not answer before it is lost. It is lost up to 10 s later than
-// that where a look at its clock was under way. Both are of the base clock, and zero is for DefaultPace's. A program has that
-// one, and only tests another.
+// Pace is how often a node is read while there is something to do there, and how long one may not answer before it is lost.
+// It is lost up to 10 s later than that where a look at its clock was under way. Both are of the base clock, and zero is for
+// DefaultPace's. A program has that one, and only tests another.
 type Pace struct{ Every, Limit time.Duration }
 
 // DefaultPace is the Pace of a site that asks for none.
@@ -104,6 +104,7 @@ type Keeper struct {
 	ended chan struct{} // closed once Run is over
 	stir  chan struct{} // Run has something new to look at
 	dirt  chan struct{} // what is kept may have changed
+	moved chan struct{} // what a node should hold may have changed by what did not come from it
 
 	// mu guards all that follows, and the nodes in it. It is never held over a call to a node, to a network or to save. What the
 	// keeper tells the log of a change it tells under mu, so that the order of the log is that of the changes.
@@ -158,7 +159,7 @@ func New(s *site.Site, m *facts.Model, t Timing, log *events.Log, base clock.Clo
 	pace = Pace{cmp.Or(pace.Every, DefaultPace.Every), cmp.Or(pace.Limit, DefaultPace.Limit)}
 	k := &Keeper{site: s, timing: t, log: log, base: base, pace: pace, keys: m.Keys(), sources: map[string][]string{},
 		standIns: standIns(s, nil), cards: cardsOf(s), edges: edgesOf(s),
-		ended: make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1),
+		ended: make(chan struct{}), stir: make(chan struct{}, 1), dirt: make(chan struct{}, 1), moved: make(chan struct{}, 1),
 		storing: make(chan struct{}, 1),
 		model:   m, wants: map[string]map[string]target{}, powerAt: map[string]instant{},
 		told: map[fact]instant{}, news: map[string]instant{}, cabled: make(chan struct{}),
@@ -218,6 +219,7 @@ func (k *Keeper) Run(ctx context.Context) {
 		tell(left) // which gives them up
 	}()
 	wg.Go(func() { k.storeChanges(ctx) })
+	wg.Go(func() { k.watchMoves(ctx) })
 	for ctx.Err() == nil {
 		k.mu.Lock()
 		starting, changed := k.starting, k.changed
@@ -248,8 +250,8 @@ func (k *Keeper) Run(ctx context.Context) {
 	}
 }
 
-// sleep returns after d of the base clock, 0 for never, or when woken or ctx ends.
-func (k *Keeper) sleep(ctx context.Context, d time.Duration, wake <-chan struct{}) {
+// sleep returns after d of the base clock, 0 for never, or when woken, which it says, or ctx ends.
+func (k *Keeper) sleep(ctx context.Context, d time.Duration, wake <-chan struct{}) (woken bool) {
 	var over <-chan time.Time
 	if d > 0 {
 		t := k.base.NewTimer(d)
@@ -259,8 +261,10 @@ func (k *Keeper) sleep(ctx context.Context, d time.Duration, wake <-chan struct{
 	select {
 	case <-over:
 	case <-wake:
+		return true
 	case <-ctx.Done():
 	}
+	return false
 }
 
 func poke(c chan struct{}) {

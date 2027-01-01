@@ -130,6 +130,13 @@ func (n *tool) Changes(ctx context.Context, after uint64) (nodeapi.Changes, erro
 	return c, err
 }
 
+func (n *tool) ChangesWait(ctx context.Context, after uint64, mark string, wait time.Duration) (nodeapi.Changes, error) {
+	if wait == 0 {
+		return n.Changes(ctx, after)
+	}
+	return n.Node.ChangesWait(ctx, after, mark, wait)
+}
+
 func (n *tool) Cancel(ctx context.Context, id int) error {
 	n.asked("cancel")
 	return n.Node.Cancel(ctx, id)
@@ -1366,6 +1373,7 @@ func TestAReadUnderWayAsARestoreBegins(t *testing.T) {
 				press(a.Node)
 			}
 		})
+		a.Set("noise", nodeapi.Value{Text: "1"}) // which has it read
 		time.Sleep(reconcile.DefaultPace.Every)
 		r.must(r.Restore(t.Context(), snap))
 		r.pass()

@@ -56,13 +56,14 @@ their limits. These files of the user's are read whole and have no limit: the ce
 | A request of the site's time to a node, and an act once it is due | 2 s | `timing.patience` | `missed` |
 | All that joins a node to the site's time, or checks its clock | 10 s | `timing.settling` | No answer |
 | A request by which the site reads a node or puts it right | 1.67 s | `reconcile.DefaultPace`, `reconcile.minTries` | No answer |
+| A question that a node at rest holds until something happens | 1 s, within the 1.67 s of the request; less for a node that takes long to answer, and none above 0.83 s | `reconcile.DefaultPace`, `reconcile.hold` | It is read ten times a second instead |
 | A request for a snapshot or a restore | 5 s | `snapshot.patience` | `no-answer` |
 | How long a node has for its part of a restore before its clock is moved on by a minute | 1 s, and 4 s after that | `snapshot.nudgeWait`, `snapshot.patience` | It is moved again |
 | How often the nodes take a snapshot for none to be late, and how much earlier they are told of the second, which doubles with each after that | 4, and 250 ms | `snapshot.takes`, `snapshot.moreLead` | `no-snapshot`, with `late` |
 | How often a node is given its part of one restore | 3 | `snapshot.gives` | `moved` |
 | The links that one request sets | 256, and 16 KiB | `nodeapi.MaxLinks`, `nodeapi.MaxLinksBody` | More requests |
 | The changes of a node that are read without a pause | 4 pages of at most 4096 | `reconcile.mostPages`, `nodeapi.MaxChanges` | A `gap`: its machine is read whole, at each read until its changes come to an end |
-| How long a node may not answer | 5 s, and three reads in a row | `reconcile.DefaultPace`, `reconcile.minTries` | It is `lost`: at once, or up to 10 s later where a look at its clock was under way, which has `timing.settling` |
+| How long a node may not answer | 5 s since its last answer, and three requests in a row. A node at rest answers once a second, so one that stands still is found 4 to 5 s later | `reconcile.DefaultPace`, `reconcile.minTries` | It is `lost`: at once, or up to 10 s later where a look at its clock was under way, which has `timing.settling` |
 | How late an act may be | 100 ms | `timing.grace` | `late` |
 | The lead of an act | 100 to 250 ms, and up to 1 s for many acts to one node | `timing.minLead`, `timing.maxLead`, `timing.maxSend` | A node that is slower is `late` |
 | What saves add to that lead with `--dir`: twice the longest of the last 8 | 1 s | `reconcile.maxSaving`, `reconcile.lastSaves` | The nodes are told late, and it is `late`. So is the act of the first save that is much slower than those before it |

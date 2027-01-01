@@ -95,14 +95,18 @@ func (n *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out = object{"now": m.Now, "life": m.Life, "seq": m.Seq, "state": state}
 	case "machine/changes":
 		after, _ := strconv.ParseUint(r.URL.Query().Get("after"), 10, 64)
+		wait, _ := time.ParseDuration(r.URL.Query().Get("wait"))
 		var c nodeapi.Changes
-		c, err = n.Changes(ctx, after)
+		c, err = n.ChangesWait(ctx, after, r.URL.Query().Get("mark"), wait)
+		wrong := map[string]uint64{}
+		maps.Copy(wrong, c.Wrong)
 		changes := []object{}
 		for _, c := range c.Changes {
 			changes = append(changes, object{"seq": c.Seq, "at": c.At, "key": c.Key, "value": c.Value.Text,
 				"validity": c.Value.Validity, "gone": c.Gone})
 		}
 		out = object{"now": c.Now, "life": c.Life, "seq": c.Seq, "whole": c.Whole, "more": c.More, "seed": c.Seed,
+			"mark": c.Mark, "runValidity": wrong,
 			"changes": changes}
 	case "openapi.json":
 		paths := object{}
@@ -319,8 +323,9 @@ func TestANodeThatIsTooOld(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
 			err := Run(ctx, attaching(t, n), func(Ready) { t.Error("it is ready"); stop() })
+			said := ": it has no " + lacks + " (the site needs tyto v0.18.0 or later)"
 			if !errors.Is(err, nodeapi.ErrTooOld) || !strings.Contains(err.Error(), "a: ") ||
-				!strings.HasSuffix(err.Error(), ": it has no "+lacks) || exitcode.Of(err) != NotUp {
+				!strings.HasSuffix(err.Error(), said) || exitcode.Of(err) != NotUp {
 				t.Errorf("it ends with %v, code %d", err, exitcode.Of(err))
 			}
 		})

@@ -225,8 +225,10 @@ func TestWhatIsKeptOfALossOfAC(t *testing.T) {
 	}, func(r *rig) {
 		k := r.keeps()
 		own := func(on bool) facts.Act { return facts.Act{Feed: &facts.FeedAct{Feed: "own", On: on}} }
-		r.join("c", fake.New(r.clk, fake.Config{}), 1)
+		c := fake.New(r.clk, fake.Config{})
+		r.join("c", c, 1)
 		r.passes(2)
+		c.Delay(0, every)
 		r.act(own(false))
 		r.act(own(true))
 		synctest.Wait()
@@ -468,7 +470,7 @@ func TestStoredWithoutAChange(t *testing.T) {
 			t.Error("nothing says that it was not written")
 		}
 		k.fail(nil)
-		time.Sleep(3 * keepAgain)
+		r.passes(int(3 * keepAgain / every)) // the keeper's clock is the driven one
 		if is := k.count(); r.k.State().Unkept || is < was+3 {
 			t.Errorf("it was not tried again: written %d times", is-was)
 		}

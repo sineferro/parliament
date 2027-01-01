@@ -2158,7 +2158,7 @@
             "type": "integer"
           },
           "lastRead": {
-            "description": "When it was last read, in site time.",
+            "description": "When it last told what it holds, or that nothing of it is new.",
             "format": "date-time",
             "type": "string"
           },

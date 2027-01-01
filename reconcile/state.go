@@ -45,7 +45,7 @@ type Enclosure struct {
 	Incarnation int          `json:"incarnation,omitempty" doc:"How often parliament has started or joined a node for it."`
 	Life        int          `json:"life" doc:"The machine's life in the run of the node."`
 	Seed        string       `json:"seed,omitempty" doc:"What tells one run of the node from another. Left out for a token that may only read."` //nolint:lll // a tag is one line
-	LastRead    time.Time    `json:"lastRead,omitzero" doc:"When it was last read, in site time."`
+	LastRead    time.Time    `json:"lastRead,omitzero" doc:"When it last told what it holds, or that nothing of it is new."`
 	Share       *float64     `json:"share,omitempty" doc:"The watts that it was told it gives to its buses."`
 	Differs     []Difference `json:"differs,omitempty" doc:"What is not as it should be."`
 	NewRun      bool         `json:"newRun,omitempty" doc:"Whether it began a run that nobody asked for or has accepted."`

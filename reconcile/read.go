@@ -4,6 +4,8 @@ package reconcile
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -22,6 +24,9 @@ const mostPages = 4
 // needs are the calls of a node that the site cannot do without: a tyto of before some of them does not suit it.
 var needs = []string{nodeapi.MachineLinks, nodeapi.MachineInputs, nodeapi.SnapshotTake, nodeapi.MachineIdentity,
 	nodeapi.RestoreCheck}
+
+// needsTyto is the first tyto that has all that a site needs.
+const needsTyto = "v0.18.0"
 
 // The values of Back and Gap: what the node is since it was last read, "" for the same.
 const (
@@ -42,6 +47,7 @@ type reading struct {
 	machine nodeapi.Machine // where the read was of all of it
 	noScale bool            // the node refused the site's scale
 	wrong   map[string]uint64
+	mark    string
 
 	renumbered bool // a part may have other numbers than at the last read
 }
@@ -58,7 +64,7 @@ type change struct {
 
 func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 	suits := func() error {
-		return nodeapi.Tell(ctx, k.base, k.limit(), func(ctx context.Context) error { return n.api.Suits(ctx, needs...) })
+		return needed(nodeapi.Tell(ctx, k.base, k.limit(), func(ctx context.Context) error { return n.api.Suits(ctx, needs...) }))
 	}
 	begins := !n.known || n.lost
 	if begins {
@@ -69,21 +75,17 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 	// The change that was the last is asked for again: a node that was given its seed has the same one in its next run, and may
 	// have come as far, but not at the same time.
 	from := max(n.seq, 1) - 1
+	began := k.base.Now()
 	c, err := nodeapi.Ask(ctx, k.base, k.limit(), func(ctx context.Context) (nodeapi.Changes, error) {
-		return n.api.Changes(ctx, from)
+		return n.api.ChangesWait(ctx, from, "", 0) // which refuses a node that cannot wait
 	})
 	if err != nil {
-		return reading{}, err
+		return reading{}, needed(err)
 	}
-	s, err := nodeapi.Ask(ctx, k.base, k.limit(), n.api.Status) // which alone has what went wrong
-	if err != nil {
-		return reading{}, err
-	}
+	n.rtt = k.base.Now().Sub(began)
 	// Where a run begins after this, the next read finds that.
-	r := reading{whole: true, renumbered: n.known, behind: c.More, seed: c.Seed, anew: n.known && c.Seed != n.seed}
-	if s.Seed == c.Seed {
-		r.wrong = s.Wrong()
-	}
+	r := reading{whole: true, renumbered: n.known, behind: c.More, seed: c.Seed, anew: n.known && c.Seed != n.seed,
+		wrong: c.Wrong, mark: c.Mark}
 	join := begins || r.anew || c.Life != n.life
 	if n.known && !r.anew && c.Life == n.life {
 		last, seq := n.last, n.seq
@@ -112,7 +114,7 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 				newest := c.Changes[len(c.Changes)-1]
 				last, seq = newest.At, newest.Seq
 			}
-			return reading{seed: n.seed, life: n.life, seq: seq, last: last, behind: r.behind, wrong: r.wrong,
+			return reading{seed: n.seed, life: n.life, seq: seq, last: last, behind: r.behind, wrong: r.wrong, mark: r.mark,
 				changes: k.followed(n, c.Changes), renumbered: slices.ContainsFunc(c.Changes, ofANumber)}, nil
 		}
 	}
@@ -137,6 +139,14 @@ func (k *Keeper) look(ctx context.Context, n *node) (reading, error) {
 	r.life, r.seq, r.machine = m.Life, m.Seq, m
 	r.changes = k.followed(n, differences(n, m))
 	return r, nil
+}
+
+// needed adds to the error of a tyto that is too old which one would do.
+func needed(err error) error {
+	if errors.Is(err, nodeapi.ErrTooOld) {
+		return fmt.Errorf("%w (the site needs tyto %s or later)", err, needsTyto)
+	}
+	return err
 }
 
 // ofANumber says whether a change is of what tells a part from another.
@@ -209,7 +219,11 @@ func (k *Keeper) take(n *node, r reading) []order {
 	if n.pages++; !r.behind {
 		n.pages = 0
 	}
-	n.seed, n.life, n.seq, n.last, n.lastRead = r.seed, r.life, r.seq, r.last, now
+	n.seed, n.life, n.seq, n.last, n.lastRead, n.mark = r.seed, r.life, r.seq, r.last, now, r.mark
+	n.unlisted = r.whole
+	if r.whole || r.renumbered || len(r.changes) > 0 {
+		poke(k.moved)
+	}
 
 	k.judge(n, r.wrong, now)
 

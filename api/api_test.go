@@ -63,6 +63,7 @@ type rig struct {
 	cfg       Config
 	tokens    operator.Tokens
 	nodes     map[string]*fake.Node
+	old       string // the node that joins as a former one
 	records   []fleet.Record
 	base      string
 	stop      func() // ends the site, and returns when Serve did
@@ -151,7 +152,11 @@ func newRigOf(t *testing.T, s *site.Site, change ...func(*rig)) *rig {
 	go func() { defer close(kept); k.Run(keeping) }()
 	t.Cleanup(func() { end(); <-kept })
 	for name, n := range r.nodes {
-		if err := k.Join(limited, reconcile.Newcomer{Enclosure: name, API: n, Incarnation: 1}); err != nil {
+		var api nodeapi.Node = n
+		if name == r.old {
+			api = former{n, r.siteClock}
+		}
+		if err := k.Join(limited, reconcile.Newcomer{Enclosure: name, API: api, Incarnation: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
