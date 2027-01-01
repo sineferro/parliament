@@ -433,10 +433,11 @@ Some things to know:
 
 ### Questions in GraphQL
 
-`POST graphql` answers a question about the structure of the site and the shared facts, in [GraphQL](https://graphql.org/learn/).
-It is for whoever wants to follow what hangs on what, and to get just that. [The schema](../reference/schema.graphql) has
-everything that can be asked. A client can read it from a running site too, by the questions that GraphQL has for that, but for
-`description` of `__Schema` and `isOneOf` of `__Type`, which parliament does not know.
+`POST graphql`, or `GET graphql?query=...`, answers a question about the structure of the site and the shared facts, in
+[GraphQL](https://graphql.org/learn/). It is for whoever wants to follow what hangs on what, and to get just that. [The
+schema](../reference/schema.graphql) has everything that can be asked. A client can read it from a running site too, by
+the questions that GraphQL has for that, but for `description` of `__Schema` and `isOneOf` of `__Type`, which parliament
+does not know.
 
 This asks what `whip-1` of [the example rack](../../examples/rack/README.md) is for, and which InfiniBand cables hang on that:
 

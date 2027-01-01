@@ -34,13 +34,6 @@ var reasonTexts = map[string]string{
 	"not-started": "The enclosure's node did not come up. `cause` has the word for it.",
 	"not-ended":   "What the network ran has not ended yet. Ask again.",
 
-	graphqlOff:  "Parliament was started with `--graphql=false`.",
-	badQuestion: "The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.",
-	tooDeep:     "The question has fields within fields more than 16 deep.",
-	tooMuch: "The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or " +
-		"be of more than 8 MiB. Or the question has more than 1000 fields, more than 16 operations and fragments, or so many " +
-		"variables, spreads and lists that it would take long to check. Ask for less at once.",
-
 	"no-act":    "The tyto of the nodes of `enclosures` has no such act, and no node was told of it.",
 	"no-answer": "The node did not answer.",
 

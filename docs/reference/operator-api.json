@@ -2011,7 +2011,7 @@
       "Moment": {
         "properties": {
           "now": {
-            "description": "The site's time.",
+            "description": "The simulated time that the answer is of.",
             "format": "date-time",
             "type": "string"
           },
@@ -5191,8 +5191,164 @@
       }
     },
     "/v0/graphql": {
+      "get": {
+        "description": "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, which is in `extensions`, but for the BMCs, which are those of now. As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+        "operationId": "graphql-get",
+        "parameters": [
+          {
+            "description": "The question, in the language of GraphQL.",
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The operation to answer, where the question has several.",
+            "in": "query",
+            "name": "operationName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The values of the variables of the question, as a JSON object.",
+            "in": "query",
+            "name": "variables",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              }
+            },
+            "description": "It is done."
+          },
+          "400": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "bad-question",
+                        "too-deep",
+                        "too-much"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "bad-body",
+                        "bad-question",
+                        "too-deep",
+                        "too-much"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document says.\n- `bad-question`: The question is not GraphQL, or does not fit the schema. `errors` says where.\n- `too-deep`: The question has more than 16 fields within one another.\n- `too-much`: The question asks for more than one question may."
+          },
+          "401": {
+            "description": "The token is not the API's. There is no body.",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "graphql-off"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "graphql-off"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: No questions are answered here."
+          },
+          "503": {
+            "content": {
+              "application/graphql-response+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reason",
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
+          }
+        },
+        "summary": "Ask what hangs on what",
+        "tags": [
+          "Site"
+        ],
+        "x-read-only-token": true
+      },
       "post": {
-        "description": "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, whose number is in `extensions`, but for the BMCs, which are those of now. As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
+        "description": "Answers a question in [GraphQL](../guides/operator.md#questions-in-graphql) about the structure of the site and the shared facts. [The schema](schema.graphql) has what can be asked. Nothing can be changed.\n\nAll of an answer is of one moment, which is in `extensions`, but for the BMCs, which are those of now. As in the status, a fact may have changed here up to the `lead` before its instant. There is an answer to the whole question or a refusal, which has `errors` as GraphQL has them beside its `reason`. Both are of the type `application/graphql-response+json` for a client that accepts that and does not prefer `application/json`.",
         "operationId": "graphql",
         "requestBody": {
           "content": {
@@ -5256,7 +5412,7 @@
                 }
               }
             },
-            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The call is not as it is to be: a member is missing, unknown or of another type, or a value is out of its range or no word, instant or length of time that the call knows.\n- `bad-question`: The question is no GraphQL, or does not fit the schema. `errors` says where and how, for people.\n- `too-deep`: The question has fields within fields more than 16 deep.\n- `too-much`: The answer would visit more than 30000 parts of the site, each counted as often as the question comes by it, or be of more than 8 MiB. Or the question has more than 1000 fields, more than 16 operations and fragments, or so many variables, spreads and lists that it would take long to check. Ask for less at once."
+            "description": "Bad Request, with one of these reasons:\n\n- `bad-body`: The body or the query is not as this document says.\n- `bad-question`: The question is not GraphQL, or does not fit the schema. `errors` says where.\n- `too-deep`: The question has more than 16 fields within one another.\n- `too-much`: The question asks for more than one question may."
           },
           "401": {
             "description": "The token is not the API's. There is no body.",
@@ -5295,7 +5451,7 @@
                 }
               }
             },
-            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: Parliament was started with `--graphql=false`."
+            "description": "Not Found, with one of these reasons:\n\n- `graphql-off`: No questions are answered here."
           },
           "408": {
             "content": {
@@ -5382,7 +5538,7 @@
                 }
               }
             },
-            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The site is being stopped."
+            "description": "Service Unavailable, with one of these reasons:\n\n- `stopping`: The program is being stopped."
           }
         },
         "summary": "Ask what hangs on what",

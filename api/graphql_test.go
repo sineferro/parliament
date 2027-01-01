@@ -411,21 +411,22 @@ func TestGraphQLRefusals(t *testing.T) {
 		status             int
 		want               any
 	}{
-		{"no question", "POST", `{}`, 400, refusedAs(t, "bad-body", reasonTexts["bad-body"])},
+		{"no question", "POST", `{}`, 400, refusedAs(t, "bad-body", "expected required property query to be present")},
 		{"an unknown member", "POST", `{"query": "{feeds {on}}", "after": "1s"}`, 400,
-			refusedAs(t, "bad-body", reasonTexts["bad-body"])},
+			refusedAs(t, "bad-body", "there is a member that this call does not have")},
 		{"extensions that are none", "POST", `{"query": "{feeds {on}}", "extensions": 1}`, 400,
-			refusedAs(t, "bad-body", reasonTexts["bad-body"])},
+			refusedAs(t, "bad-body", "extensions: expected object")},
 		{"what the schema does not have", "POST", question(t, "{feeds {token}}"), 400, jsonOf(t, `{"reason": "bad-question",
 			"errors": [{"message": "Cannot query field \"token\" on type \"Feed\".",
 				"locations": [{"line": 1, "column": 9}]}]}`)},
 		{"too deep", "POST", question(t, "{enclosures {"+deep+"}}"), 400,
-			refusedAs(t, "too-deep", "The question has fields within fields more than 16 deep.")},
+			refusedAs(t, "too-deep", "The question has more than 16 fields within one another.")},
 		{"too much", "POST", question(t, "{enclosures {"+strings.Repeat("name ", 1000)+"}}"), 400,
-			refusedAs(t, "too-much", reasonTexts["too-much"])},
+			refusedAs(t, "too-much", "The question asks for more than one question may.")},
 		{"too long", "POST", question(t, "{feeds {on}}"+strings.Repeat(" ", 64<<10)), 413,
-			refusedAs(t, "too-large", "The body has more than 65536 bytes.")},
-		{"another method", "GET", "", 405, refusedAs(t, "no-method", "A question is asked by POST.")},
+			refusedAs(t, "too-large", "It was refused: too-large.")},
+		{"a GET without a question", "GET", "", 400, jsonOf(t, `{"reason": "bad-body",
+			"errors": [{"message": "query: expected a value"}]}`)},
 	} {
 		status, got := r.call(c.method, "/v0/graphql", c.body)
 		if status != c.status || !reflect.DeepEqual(apart(got), c.want) {
@@ -500,7 +501,7 @@ func TestAFaultInGraphQLIsTold(t *testing.T) {
 	})
 	status, got := r.call("POST", "/v0/graphql", question(t, "{enclosures {bmcs {user}}}"))
 	r.stop()
-	if status != 500 || !reflect.DeepEqual(got, refusedAs(t, "internal-error", "It is a fault of parliament itself.")) ||
+	if status != 500 || !reflect.DeepEqual(got, refusedAs(t, "internal-error", "It was refused: internal-error.")) ||
 		!strings.Contains(said.String(), "a fault") {
 		t.Errorf("answered %d %v and said %q", status, got, said.String())
 	}
@@ -514,7 +515,7 @@ func TestAQuestionAtTheEndOfTheSite(t *testing.T) {
 	w := httptest.NewRecorder()
 	newServer(ended, r.cfg).handler(r.tokens).ServeHTTP(w, r.request(ended, "POST", "/v0/graphql", question(t, "{feeds {on}}")))
 	if got := jsonOf(t, w.Body.String()); w.Code != 503 ||
-		!reflect.DeepEqual(got, refusedAs(t, "stopping", "The site is being stopped.")) {
+		!reflect.DeepEqual(got, refusedAs(t, "stopping", "The program is being stopped.")) {
 		t.Errorf("it is answered %d %v", w.Code, got)
 	}
 }
@@ -548,7 +549,7 @@ func TestGraphQLTurnedOff(t *testing.T) {
 		ask := func() {
 			status, got := r.call("POST", "/v0/graphql", question(t, "{feeds {on}}"))
 			if !on && (status != 404 || !reflect.DeepEqual(got, refusedAs(t, "graphql-off",
-				"Parliament was started with `--graphql=false`."))) || on && status != 200 {
+				"No questions are answered here."))) || on && status != 200 {
 				t.Errorf("on is %v, and it is answered %d %v", on, status, got)
 			}
 		}

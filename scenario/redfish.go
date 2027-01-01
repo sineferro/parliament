@@ -164,3 +164,6 @@ func text(value any) string {
 	b, _ := json.Marshal(value)
 	return string(b)
 }
+
+// stay follows no redirect, which would take a login and a body to where it says.
+func stay(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

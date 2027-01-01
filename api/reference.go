@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/sineferro/libhootl/api/eventlog"
+	"github.com/sineferro/libhootl/api/gqlcall"
 	"github.com/sineferro/libhootl/api/gqlguard"
 	"github.com/sineferro/libhootl/api/operator"
 	updraft "github.com/sineferro/updraft/plant"
@@ -58,10 +59,11 @@ func (s *server) api() *operator.API {
 		Refusal: refusal{}, Refuse: s.refuse,
 		Write: func(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) },
 	})
-	question := a.Document().(object)["paths"].(object)[graphqlPath].(object)["post"].(object)
-	for _, response := range question["responses"].(object) {
-		if content, is := response.(object)["content"].(object); is {
-			content[gqlguard.ContentType] = content[jsonType]
+	for _, question := range a.Document().(object)["paths"].(object)[gqlcall.Path].(object) {
+		for _, response := range question.(object)["responses"].(object) {
+			if content, is := response.(object)["content"].(object); is {
+				content[gqlguard.ContentType] = content["application/json"]
+			}
 		}
 	}
 	return a

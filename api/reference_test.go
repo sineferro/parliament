@@ -494,6 +494,7 @@ func TestEveryCallAnswersAsTheReferenceSays(t *testing.T) {
 		{"POST", "/v0/snapshot", file, 200}, {"POST", "/v0/snapshot", file, 409},
 		{"POST", "/v0/restore", file, 200}, {"POST", "/v0/restore", `{"file": "s"}`, 400},
 		{"GET", "/v0/changes", ``, 200},
+		{"GET", "/v0/graphql?query=%7Bfeeds%7Bon%7D%7D", ``, 200}, {"GET", "/v0/graphql", ``, 400},
 		{"GET", "/v0/plant", ``, 200},
 		{"POST", "/v0/plant/act", `{"do": "feed/off", "of": "power"}`, 204}, {"POST", "/v0/plant/act", `{}`, 400},
 	} {
